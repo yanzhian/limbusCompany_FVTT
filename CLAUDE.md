@@ -130,6 +130,19 @@ Activity messages are **collected, never sent individually**. `ctx._actMsgs` is 
 
 Special tremors (`specialTremor: true`) follow 【震颤】's rules wholesale: 0 层即消失 (`_pruneZeroTremors`), and `_addBuff` treats a passed-in 0 as 1 for the whole tremor family, not just base `tremor`.
 
+### Attack VFX (`module/helpers/vfx/`)
+
+`attack-vfx.mjs` is a self-contained Canvas 2D renderer (no assets, no CDN): 斩击 7 式 / 打击 5 式 / 突刺 5 式, one picked at random per call, plus a garnish layer (命中定格 / 特效自抖 / 接触辉光 / 冲击环 / 余烬 / 地面尘扫). It is tuned in `scratchpad-attack-garnish.html` and `scratchpad-clash-sequence.html` — the `GARNISH` and `WIND` constants are those labs' exports, so **re-tune there, paste back**, don't hand-edit numbers.
+
+`vfx-stage.mjs` puts it on the Foundry canvas. Four things about it are easy to get wrong:
+
+- **It is a viewport-fixed canvas re-projected every frame** through `canvas.stage.worldTransform`, not a child of `#hud`. Effects therefore store **world** coordinates and follow pan/zoom for free, and stay crisp when zoomed in (a `#hud` child gets CSS-scaled and goes blurry).
+- **One canvas per 罪孽.** Sin colour is a hue rotation, and CSS `filter` is a whole-canvas property — attacker and defender colliding at the midpoint can only be tinted separately if they draw on separate canvases. `_deck(sin)` creates them on demand. White cores are unaffected by hue-rotate, which is why highlights stay white.
+- **Shake never touches the camera.** It is a translate applied *inside* the world transform, so only the effect jitters. Driving `canvas.stage.pivot` fights the player's own panning, leaves the view permanently offset if it ever throws mid-animation, and desyncs across clients with different viewports.
+- **`play(x, y)` means "hit here", not "origin here".** Slash variants carry an internal `h.impact` offset (e.g. `[187, 6]`), so `build()` shifts the effect origin back by the rotated impact. Without that the whole slash lands ~190px past the target.
+
+Call sites are in `clash.mjs` via `ClashVFX.broadcastClash` / `broadcastStrike` (same socket channel and dispatch as the older burst/dash/pan effects): each 交锋 plays both sides colliding at the midpoint, the coin breaks on the exchange that actually destroys a coin, and the final blow swings `_vfxSwings(item)` times — the **dice count** of the formula (3D6 → 3), not the roll. Everything is gated by the world setting `vfxLevel` (完整/简化/关闭); `vfxShake` is per-client and `vfxScale` multiplies the grid-derived size.
+
 ### Canvas overlays (`module/helpers/token-ring-hud.mjs`, `ready-sparkle.mjs`)
 
 `TokenRingHUD` draws the under-token 生命环 + 生命值 / 理智圆 / BUFF 图标行. Two things about it are easy to get wrong:
@@ -145,7 +158,7 @@ All cross-cutting constants (sin types/labels/icon paths, damage types, EGO grad
 
 ### Design docs (authoritative for game rules)
 
-`开发总览.md` is the project's own index/table-of-contents for design docs — read it first when you need the *rules rationale* behind a mechanic, not just its data shape. `策划文件/` holds the detailed rule specs (character sheet layout, clash/contest flow, item card specs per type) that this codebase implements; when a game-mechanic question isn't answerable from code alone, check the matching file there before guessing. `assets/icons/GUI/` has UI mockup screenshots used as pixel-reference during sheet/dialog implementation.
+`开发总览.md` is the project's own index/table-of-contents for design docs — read it first when you need the *rules rationale* behind a mechanic, not just its data shape. `策划文件/` now holds only the two live docs — `规则书.md` (the player-facing rules) and `效果JSON批量制作规范.md` (**the** authority for Activity JSON: triggers, preconditions, costs, effects, BUFF registry keys). Everything else moved to `策划文件/归档/` (character sheet layout, clash/contest flow, item card specs per type): those are **older than the code** and are history, not rules — read them for intent, but when they disagree with the code, the code wins. `assets/icons/GUI/` has UI mockup screenshots used as pixel-reference during sheet/dialog implementation.
 
 ## Core data model quick-reference
 
@@ -160,7 +173,7 @@ Full formulas and constants: `module/config.mjs` (`LIMBUSCOMPANY.*`) and `Charac
 - **Panic cards** (`PanicData`): `panicType` splits them into 士气低落 (`lowMorale`) and 陷入恐慌 (`panic`), one per slot in `system.panicSlots`; `""` means unset (legacy data) and is accepted by both slots. 士气低落 fires once per encounter when sanity first drops ≤30 (latched by the `lowMoraleFiredEncounter` flag, cleared on `combatStart`/`deleteCombat`); 陷入恐慌 runs the 1d10 vs 智力 坚定/恐慌 rolls at round end once sanity ≤10. The ④ effect `panicCardSwap` swaps a card in by name (searched across world items **and every compendium**, since panic cards aren't carried by the actor).
 - **No 平局**: a dodge that ties counts as a successful dodge. There is no tie-break path — don't reintroduce one.
 - **Level-up** (`LimbusActor.getLevelUpPreview()` / `.levelUpByXp()`, dialog in `module/sheets/level-up-dialog.mjs`): preview is a pure read (no mutation) so the dialog can show before/after values before the player confirms. `LEVEL_XP[N]` = XP to go from Lv N to N+1 (`MAX_LEVEL` 50; read it via `getXpForLevel()`, which also handles past-table-end). XP **≥** the threshold levels up; each level **deducts** its own threshold and the remainder carries over, so one big XP grant can chain several levels at once — which is why attribute points count every multiple of 10 *crossed* and `levelRewards` are collected for **every** level crossed, not just the final one. The dialog is 3 steps: values → 训练等级 强化 (only when this level-up granted any) → reward items.
-- **训练等级 强化 quota**: one per `LIMBUSCOMPANY.TRAIN_UPGRADE_EVERY` (3) levels, computed as `floor(next/N) - floor(cur/N)` so multi-level jumps grant several. Nothing is banked on the actor — the player spends it inside the level-up dialog or forfeits it. Candidates come from `getTrainUpgradeCandidates()`: **all** non-E.G.O skills the actor owns, with the 6 basic + 1 defense equipped ones sorted first and slot-labelled (a skill only in the list can be upgraded too). A stage with no authored `trainForms.lvN` data is shown disabled, since spending the quota there would change nothing.
+- **训练等级 强化 is bought with 学习点数**:每升 1 级得 `LEARN_POINTS_PER_LEVEL` (1) 点, banked on the actor as `system.learnPoints` — **points carry over**, unspent points are never forfeited (this replaced an older "one free quota per 3 levels, use it or lose it" rule). Upgrading one stage costs by the **skill's own level**, not the target stage: `TRAIN_UPGRADE_COST {1:1, 2:2, 3:5}` via `LIMBUSCOMPANY.trainUpgradeCost(level)`. `applyTrainUpgrade()` is where the charge happens (not the dialog), so macros and any other entry point pay too. There are two UIs over it: step 2 of `LevelUpDialog`, and the standalone `LearnPointsDialog` (角色卡等级旁的【学】按钮, always visible) — the latter exists because points are a *balance*, not a per-level-up quota: a player who clicked past step 2 can come back, and points can also come from quests or NPC tutelage, which the GM grants by editing the number there (logged to chat). Candidates come from `getTrainUpgradeCandidates()`: **all** non-E.G.O skills the actor owns, with the 6 basic + 1 defense equipped ones sorted first and slot-labelled (a skill only in the list can be upgraded too); each row carries `cost` / `affordable`. A stage with no authored `trainForms.lvN` data is shown disabled, since spending points there would change nothing.
 
 ## Foundry v14 升级
 

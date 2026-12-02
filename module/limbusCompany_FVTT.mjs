@@ -12,6 +12,7 @@ import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
 import { registerTurnBanner } from "./helpers/turn-banner.mjs";
 import { registerRulebook } from "./helpers/rulebook.mjs";
+import { VfxStage }         from "./helpers/vfx/vfx-stage.mjs";
 import { LimbusActor, CharacterData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
 import {
   LimbusItem,
@@ -30,6 +31,7 @@ import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
+import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
 import { GMConsole }          from "./sheets/gm-console.mjs";
 import { SquadHUD }           from "./sheets/squad-hud.mjs";
 import { ClashManager }     from "./helpers/clash.mjs";
@@ -77,6 +79,11 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
   const _RE = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
 
   // ① 过滤 console.error 直接输出
+  //
+  // 【副作用，排查时注意】包装之后，Chrome 的控制台会把**所有** console.error
+  // 的来源都标成这一行（limbusCompany_FVTT.mjs:84）——因为我们是最后一个调用者。
+  // 真正的出错位置在堆栈的**下一行**（例如 `load @ foundry.mjs:...`）。
+  // 看到「本文件抛了个八竿子打不着的错」时，先往下看一行再怀疑本系统。
   const _origError = console.error.bind(console);
   console.error = (...args) => {
     if (args.length > 0 && typeof args[0] === "string" && _RE.test(args[0])) return;
@@ -102,6 +109,7 @@ Hooks.once("init", () => {
   // 击退系统：ClashKnockback.ENABLED = false 可随时整套关掉
   globalThis.ClashKnockback = ClashKnockback;
   globalThis.ClashVFX = ClashVFX;
+  globalThis.VfxStage = VfxStage;      // 控制台里可直接 VfxStage.strike({...}) 试招
 
   // 注册全局罪孽资源 setting（需在 init 阶段注册 setting）
   SinResourceHUD.init();
@@ -238,6 +246,20 @@ Hooks.once("ready", () => {
   ]);
 
   console.log("limbusCompany_FVTT | 系统已就绪。");
+
+  // 距离判定调试开关：控制台里 limbusProximityDebug(true) 打开，
+  // 之后每次开设施面板都会打出完整判定过程（哪一条短路放的行）。
+  globalThis.limbusProximityDebug = (on = true) => setProximityDebug(on);
+  globalThis.limbusProximityCheck = (actor) => {
+    const a = actor
+      ?? canvas?.tokens?.controlled?.[0]?.actor
+      ?? canvas?.tokens?.placeables?.find(t => ["camp", "merchant", "loot"].includes(t.actor?.type))?.actor;
+    if (!a) return console.warn("没找到设施 Actor：选中一块设施 Token 再跑，或者传进来。");
+    const was = setProximityDebug(true);
+    const r = isWithinInteractRange(a);
+    setProximityDebug(was && false);
+    return r;
+  };
 
   // 【展示稀有度】：开关状态落到 body 上
   _applyRarityDisplay(game.settings.get("limbusCompany_FVTT", "showRarity"));
@@ -376,6 +398,9 @@ async function _clampBuffStacks() {
 }
 
 // 画布每次就绪时再次确保双击补丁存在（重连/重载场景后仍生效）
+// 换场景：旧场景残留的特效连同它们的画布一起丢掉，坐标系已经不是同一个了
+Hooks.on("canvasReady", () => VfxStage.destroy());
+
 Hooks.on("canvasReady", () => {
   _installTokenDoubleClickOpenActorSheet();
 });
@@ -676,6 +701,7 @@ Hooks.on("updateToken", (token) => {
 const _refreshHudOnCombat = () => QuickActionHUD.onCombatChange();
 Hooks.on("updateCombat",  _refreshHudOnCombat);
 Hooks.on("deleteCombat",  _refreshHudOnCombat);
+Hooks.on("deleteCombat",  () => VfxStage.clear());   // 脱战清场
 Hooks.on("createCombat",  _refreshHudOnCombat);
 
 /* ─── 战斗钩子 ───────────────────────────────────────────────────────────── */
@@ -1106,13 +1132,142 @@ function _installTokenDoubleClickOpenActorSheet() {
         return;
       }
 
+      // 场景设施（战利品 / 营地 / 商人）：**不看权限**。这些卡本来就是给全队
+      // 用的，逐个调「观察者」太琐碎，而且权限一给，玩家在侧边栏也就能翻到
+      // 它们了。这里只放开"打开这张卡"；卡里的写操作（揭晓 / 拾取 / 存取 /
+      // 买卖）一律还是走 GM socket 代执行，权限该拦的仍然拦得住。
+      // 走近才能开的限制由各 Sheet 的 _render 守卫负责（见 helpers/proximity.mjs）。
+      if (["loot", "camp", "merchant"].includes(baseActor?.type)) {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        this.release?.();
+        baseActor.sheet?.render(true, { focus: true, limbusToken: this });
+        return;
+      }
+
     } catch (err) {
       console.warn("limbusCompany_FVTT | Token 双击打开角色卡失败，回退默认行为", err);
     }
     return original.call(this, event, ...args);
   };
 
+  // 设施 Token 是不是这三类之一（原型 Actor 为准：非 linked 的 Token
+  // 自带一份 actor 副本，type 一样，但取原型更稳）
+  const _isFacility = (tokenObj) => {
+    const base = game.actors?.get(tokenObj.document?.actorId) ?? tokenObj.actor;
+    return ["loot", "camp", "merchant"].includes(base?.type);
+  };
+  tokenProto.__limbusIsFacility = _isFacility;
+
+  // 悬停也要放行：不放行的话指针根本不认这块 Token（没有 hover 就没有
+  // "光标在我身上"这件事），双击自然也点不到。
+  const originalCanHover = tokenProto._canHover;
+  if (typeof originalCanHover === "function") {
+    tokenProto._canHover = function(user, event) {
+      if (_isFacility(this)) return true;
+      return originalCanHover.call(this, user, event);
+    };
+  }
+
+  // 双击是"两次被接受的单击"叠出来的：MouseInteractionManager 先按 _canControl
+  // 判第一次左键，判不过就不进 CLICKED 状态，第二次也就永远凑不成 clickLeft2。
+  // 悬停有框、双击没反应，卡的就是这一步。设施 Token 放行"选中"，但——
+  const originalCanControl = tokenProto._canControl;
+  if (typeof originalCanControl === "function") {
+    tokenProto._canControl = function(user, event) {
+      if (_isFacility(this)) return true;
+      return originalCanControl.call(this, user, event);
+    };
+  }
+  // ——不放行"拖动"：设施摆在哪儿是 GM 的事，玩家能点开不等于能搬走。
+  const originalCanDrag = tokenProto._canDrag;
+  if (typeof originalCanDrag === "function") {
+    tokenProto._canDrag = function(user, event) {
+      if (_isFacility(this) && !game.user.isGM) return false;
+      return originalCanDrag.call(this, user, event);
+    };
+  }
+
+  // 双击的前提是这块 Token "看得见"：MouseInteractionManager 用 _canView 决定
+  // 要不要派发 clickLeft2。权限为「无」时 Foundry 的 _canView 直接 false，
+  // 上面那段补丁根本没机会跑——这才是"PL 双击设施 Token 没反应"的真正原因。
+  // 对三种场景设施放行；能不能真打开仍由各 Sheet 的距离守卫说了算。
+  const originalCanView = tokenProto._canView;
+  if (typeof originalCanView === "function") {
+    tokenProto._canView = function(user, event) {
+      if (_isFacility(this)) return true;
+      return originalCanView.call(this, user, event);
+    };
+  }
+
   tokenProto.__limbusDblClickPatched = true;
+
+  // 最后一道：Foundry 会把玩家管不着的 Token 的 eventMode 关掉（"none"），
+  // 关掉之后 PIXI 连命中测试都不做，指针从它身上划过去什么都不会发生——
+  // 这就是"根本点不到那个 Token"。每次刷新后把设施 Token 重新打开成可交互。
+  Hooks.on("refreshToken", (token) => {
+    try {
+      if (!_isFacility(token)) return;
+      if (token.eventMode === "none") token.eventMode = "static";
+      token.cursor = "pointer";
+    } catch { /* 刷新期取不到 actor 就算了，下一帧还会再来 */ }
+  });
+
+  /**
+   * 直接改这块 Token 活着的交互管理器。
+   *
+   * 前面几处补丁改的是**原型**，而 MouseInteractionManager 的回调是在 Token
+   * 画出来那一刻 `this._onClickLeft2.bind(this)` **抓死**的：画得比补丁早，
+   * 抓走的就是原版方法，之后再怎么改原型都没用——现象正是
+   * 「_canHover/_canControl/_canView 全 true，双击依然没反应」。
+   * 所以这里连回调带权限一起换成我们自己的。
+   */
+  const _wireFacilityToken = (t) => {
+    if (!_isFacility(t)) return;
+    if (t.eventMode === "none") t.eventMode = "static";
+    t.cursor = "pointer";
+
+    const mim = t.mouseInteractionManager;
+    if (!mim || mim.__limbusFacilityWired) return;
+    if (mim.permissions) {
+      mim.permissions.clickLeft  = () => true;
+      mim.permissions.clickLeft2 = () => true;
+      mim.permissions.hoverIn    = () => true;
+      // 拖动仍旧只有 GM：能点开不等于能搬走
+      mim.permissions.dragStart  = () => game.user.isGM;
+    }
+    if (mim.callbacks) {
+      mim.callbacks.clickLeft2 = (event) => {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        // 顺手取消选中：设施被选中会挤掉"我的角色 Token"的位置，
+        // 也没人需要选中一个箱子
+        t.release?.();
+        const base = game.actors?.get(t.document?.actorId) ?? t.actor;
+        // 把"点的是哪一块"一并交给 Sheet：距离守卫按这块算，
+        // 同名设施摆好几处时才不会拿最近的那块顶包
+        base?.sheet?.render(true, { focus: true, limbusToken: t });
+      };
+    }
+    mim.__limbusFacilityWired = true;
+  };
+
+  // 进场景时先扫一遍：refreshToken 只在"有变化"时触发，
+  // 已经画好躺在那儿的设施 Token 等不到它。
+  Hooks.on("canvasReady", () => {
+    for (const t of canvas?.tokens?.placeables ?? []) {
+      try { _wireFacilityToken(t); } catch { /* 单块出错不影响其它 */ }
+    }
+  });
+  // 后来才放上去 / 重画的 Token
+  Hooks.on("drawToken", (t) => { try { _wireFacilityToken(t); } catch { /* 同上 */ } });
+
+  // 补丁装得比 canvasReady 晚时（本函数在 ready 里还会再调一次），当场补扫
+  if (canvas?.ready) {
+    for (const t of canvas.tokens?.placeables ?? []) {
+      try { _wireFacilityToken(t); } catch { /* 同上 */ }
+    }
+  }
 }
 
 /* ─── Token linked 迁移（GM 启动时自动修复）────────────────────────────── */
@@ -1182,8 +1337,8 @@ function _registerSettings() {
 
   // 营地 / 商人的「站得够近才能开」判定半径
   game.settings.register("limbusCompany_FVTT", "interactRange", {
-    name:    "营地 / 商人 交互距离（格）",
-    hint:    "玩家的 Token 与营地 / 商人 Token 之间不超过这个格数才能打开面板"
+    name:    "营地 / 商人 / 战利品 交互距离（格）",
+    hint:    "玩家的 Token 与营地 / 商人 / 战利品 Token 之间不超过这个格数才能打开面板"
            + "（按 Token 占地的边缘算，紧贴＝1 格，斜向也算 1 格）。"
            + "填 0 关闭距离限制。GM 永远不受限；任一方在当前场景没有 Token 时也放行。",
     scope:   "world",
@@ -1193,23 +1348,46 @@ function _registerSettings() {
     default: 3,
   });
 
-  // 角色卡改良版外观：并行的试验模板，方便边用边调，默认关闭
-  game.settings.register("limbusCompany_FVTT", "sheetRedesign", {
-    name:    "角色卡·改良版外观（调试）",
-    hint:    "换用 character-sheet-redesign.hbs / .css 这套试验外观："
-           + "三层视觉层级（身份区 / 主导航 / 工作区）、带图标的 Tab、底部资源栏。"
-           + "功能与旧版完全一致（复用同一批 parts），只是外框与样式不同；"
-           + "改样式只需刷新页面，不用重启世界。",
+  // ── 演出特效 ────────────────────────────────────────────────────────────
+  // 招式本体（斩击/打击/突刺）与拼刀对撞的总开关。三档而不是开关，是因为
+  // 低配机器、或者纯粹嫌花的桌，往往只想留「打中了」这一下。
+  game.settings.register("limbusCompany_FVTT", "vfxLevel", {
+    name:    "演出特效",
+    hint:    "对抗时在场上画出招式：交锋时双方兵器在两个 token 的中点对撞，"
+           + "最后一击按骰式里的骰子数量连挥（3D6 挥三次）。"
+           + "【完整】挥舞、风、命中、余韵全画；【简化】只留命中闪光；"
+           + "【关闭】一律不画，聊天框照常出结果。由 GM 设定，对全场生效。",
+    scope:   "world",
+    config:  true,
+    type:    String,
+    choices: { full: "完整", lite: "简化", off: "关闭" },
+    default: "full",
+    onChange: () => VfxStage.clear(),
+  });
+
+  // 震动是**特效自己抖**，不动镜头——接 canvas.stage.pivot 会跟玩家平移打架，
+  // 异常一次就永久偏，而且每个客户端视野不同、震幅也不一致。
+  // 即便如此仍留一个客户端开关：晕动症因人而异。
+  game.settings.register("limbusCompany_FVTT", "vfxShake", {
+    name:    "特效震动",
+    hint:    "命中瞬间让特效自身轻微抖动。**镜头与地图不会移动**，"
+           + "所以不会打断你正在拖动画布的操作。仅影响你自己这一端。",
     scope:   "client",
     config:  true,
     type:    Boolean,
-    default: false,
-    onChange: () => {
-      // 立刻把已打开的角色卡换成另一套模板
-      for (const app of Object.values(ui.windows)) {
-        if (app?.actor?.type === "character") app.render(true);
-      }
-    },
+    default: true,
+  });
+
+  // 招式是按「一格 100px」画的，所以默认跟着场景格子缩放；这里是额外的手调系数
+  game.settings.register("limbusCompany_FVTT", "vfxScale", {
+    name:    "演出特效缩放",
+    hint:    "特效尺寸已经跟着场景格子走，这里再乘一个系数。"
+           + "觉得一刀扫掉半张地图就调小，觉得不够有存在感就调大。",
+    scope:   "world",
+    config:  true,
+    type:    Number,
+    range:   { min: 0.3, max: 1.6, step: 0.05 },
+    default: 0.7,
   });
 
   // 形象（纸娃娃）系统：整套功能的总开关，默认关闭
@@ -1268,7 +1446,6 @@ async function _preloadTemplates() {
     // Actor sheets
     "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
-    "systems/limbusCompany_FVTT/templates/actor/character-sheet-redesign.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/header.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-items.hbs",
@@ -1285,6 +1462,7 @@ async function _preloadTemplates() {
     "systems/limbusCompany_FVTT/templates/item/background-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/apps/background-wizard.hbs",
     "systems/limbusCompany_FVTT/templates/apps/level-up-dialog.hbs",
+    "systems/limbusCompany_FVTT/templates/apps/learn-points-dialog.hbs",
     "systems/limbusCompany_FVTT/templates/apps/csv-import.hbs",
     // Partials
     "systems/limbusCompany_FVTT/templates/partials/title-card.hbs",

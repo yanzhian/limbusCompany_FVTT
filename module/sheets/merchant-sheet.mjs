@@ -54,7 +54,9 @@ export class LimbusMerchantSheet extends ActorSheet {
    * GM 不受限；设置里把「交互距离」调成 0 即可整场关闭。见 helpers/proximity.mjs。
    */
   async _render(force, options = {}) {
-    if (!guardInteractRange(this.actor, "商人")) return;
+    // limbusToken：双击进来的那一块 Token（见主入口 _wireFacilityToken）。
+    // 同名设施可能摆好几处，指名道姓地比才不会"站在 A 箱旁边开了 B 箱"。
+    if (!guardInteractRange(this.actor, "商人", { token: options.limbusToken ?? null })) return;
     return super._render(force, options);
   }
 
@@ -79,6 +81,11 @@ export class LimbusMerchantSheet extends ActorSheet {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       classes:  ["limbuscompany", "sheet", "actor", "merchant-sheet"],
+      // 权限为「无」的玩家也要能开这张卡：Foundry 的 DocumentSheet.render
+      // 会先拿 viewPermission（默认 LIMITED）挡一道，挡下来就是那句
+      // 「你没有足够的权限来查看角色卡」。设施类卡片改由**距离守卫**把门，
+      // 写操作照旧走 GM socket 代执行，所以这里把观看门槛降到 NONE。
+      viewPermission: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE,
       template: "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
       width:    600,
       height:   650,
@@ -505,8 +512,16 @@ export class LimbusMerchantSheet extends ActorSheet {
     if (!item) return;
     const card = buildItemTitleCard(item);
     if (!card) return;
-    const r = event.currentTarget.getBoundingClientRect();
-    card.css({ position: "fixed", left: `${r.right + 8}px`, top: `${r.top}px`, zIndex: 200 });
+    // z-index 用 99998，与营地 / 战利品 / 角色卡的 Title 卡一致。
+    // 原来是 200：Foundry 的窗口从 100 起跳、每次点击还会往上抬，
+    // 开几扇窗之后商人卡自己就爬过 200，卡片于是被压在商人卡下面。
+    // 右边放不下就翻到左边，免得贴着屏幕边缘被裁掉。
+    const r     = event.currentTarget.getBoundingClientRect();
+    const cardW = 280;
+    let left = r.right + 8;
+    if (left + cardW > window.innerWidth - 8) left = Math.max(8, r.left - cardW - 8);
+    const top = Math.max(8, Math.min(r.top, window.innerHeight - 500 - 8));
+    card.css({ position: "fixed", left: `${left}px`, top: `${top}px`, zIndex: 99998 });
     $("body").append(card);
     this._titleCard = card;
   }

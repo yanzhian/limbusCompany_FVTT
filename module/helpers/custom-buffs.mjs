@@ -74,6 +74,12 @@
  *                                             // dealDamage 的 category（物理分类）与 sinType（罪孽）均可留空，
  *                                             // 分别按物理抗性 / 罪孽抗性结算
  *                                             // 返回字符串则并入本次结算的 ⚡ 活动消息
+ *     onAttackEnd(actor, buff, ctx) {},      // 自己 [攻击后] 调用（异步，与同名 Activity 同一时点）；
+ *                                             // 与 onHit 的区别：**没打中也会触发**。
+ *                                             // ctx = { item, category, sinType, target,
+ *                                             //          addBuff, addBuffTo, getBuff }
+ *                                             // 每回合限次同样用 _consumeRoundUse(actor, key, max)
+ *                                             // 返回字符串则并入本次结算的活动消息
  *   });
  *
  * 以上所有钩子均为可选。未提供的钩子不会被调用。
@@ -604,32 +610,201 @@ registerCustomBuff("shield", {
 /**
  * 【刺入之矢】
  * - 最大值：1 层
- * - 持有时斩击抗性强制为 x2.0
+ * - 若自己的斩击抗性不是 x2.0，则转换为 x1.5
+ *   （已经是 x2.0 的不动——那是更糟的处境，这条不该把它变好）
  */
 registerCustomBuff("piercingArrow", {
   label:       "刺入之矢",
-  description: "- 最大值：1 层\n- 将自己的斩击抗性转换为 x2.0",
+  description: "- 最大值：1 层\n- 若自己的斩击抗性不为 x2.0，将其转换为 x1.5",
   maxStacks:   1,
 
-  modifyResistances(_actor, _buff, _res) {
-    return { slash: "x2.0" };
+  modifyResistances(_actor, _buff, res) {
+    // res.slash 是 "xN.0" 形式的字符串；只在它不等于 x2.0 时才改写
+    return String(res?.slash ?? "") === "x2.0" ? undefined : { slash: "x1.5" };
+  },
+});
+
+/**
+ * 【瞄准目标】
+ * - 最大值：4 层
+ * 纯层数资源，由【狙击姿势】按消耗掉的行动值产出，具体怎么用由技能效果决定。
+ */
+registerCustomBuff("aimTarget", {
+  label:       "瞄准目标",
+  description: "- 最大值：4 层",
+  maxStacks:   4,
+});
+
+/**
+ * 【狙击姿势】
+ * - 回合开始时：消耗**全部**行动值，每消耗 1 点为自己添加 1 层【瞄准目标】
+ *
+ * 行动币在这套规则里是「拼点时能输几次」，全部押上去换瞄准层数＝这一回合
+ * 放弃拼点韧性去换一次准头。所以这里清的是 ap.value 而不是扣固定值。
+ */
+registerCustomBuff("snipeStance", {
+  label:       "狙击姿势",
+  description: "- 回合开始时：消耗全部行动值，每消耗 1 点行动值为自己添加 1 层【瞄准目标】",
+
+  async onRoundStart(actor, _buff) {
+    const ap = actor.system?.ap?.value ?? 0;
+    if (ap <= 0) return;
+    const { ClashManager } = await import("./clash.mjs");
+    await ClashManager._safeDocUpdate(actor, { "system.ap.value": 0 });
+    await ClashManager._addBuff(actor, "aimTarget", 0, ap, "本回合");
+    return `消耗 <strong>${ap}</strong> 点行动值，获得 <strong>${ap}</strong> 层【瞄准目标】。`;
+  },
+});
+
+/**
+ * 【充能力场】
+ * - 回合开始时：获得 5 层【护盾】；背景标签含「W公司」时额外获得 10 层
+ * - 回合结束时：每有 1 层为自己添加 1 层【充能】，并解除本效果
+ */
+registerCustomBuff("chargeField", {
+  label:       "充能力场",
+  description: "- 回合开始时：获得 5 层【护盾】，背景标签为「W公司」额外获得 10 层\n"
+    + "- 回合结束时：每有 1 层为你添加 1 层【充能】，并解除本效果",
+
+  async onRoundStart(actor, _buff) {
+    const { ClashManager } = await import("./clash.mjs");
+    const tags  = await ClashManager._getBackgroundTags(actor);
+    const bonus = tags.includes("W公司") ? 10 : 0;
+    const total = 5 + bonus;
+    await ClashManager._addBuff(actor, "shield", 0, total, "本回合");
+    return `获得 <strong>${total}</strong> 层【护盾】`
+      + (bonus ? `（W公司 +${bonus}）` : "") + "。";
+  },
+
+  async onRoundEnd(actor, buff) {
+    const stacks = buff.stacks ?? 0;
+    const { ClashManager } = await import("./clash.mjs");
+    // 用「本回合」而不是「下回合」：充能是持续资源，本轮的 -1 衰减在自定义
+    // onRoundEnd 钩子**之前**就跑完了，所以这里加的不会被当场扣掉；
+    // 而「下回合」会另起一行，要等下回合开始才并回去，玩家当场看不到。
+    if (stacks > 0) await ClashManager._addBuff(actor, "charge", 0, stacks, "本回合");
+    await ClashManager._removeBuff(actor, buff.type ?? "chargeField");
+    return stacks > 0
+      ? `转化为 <strong>${stacks}</strong> 层【充能】，【充能力场】解除。`
+      : "【充能力场】解除。";
+  },
+});
+
+/**
+ * 【载荷】
+ * - 最大值：6 层
+ * - 攻击时：每有 2 层获得 1 层【攻击等级提升】（最多 3 层，每回合 1 次）；
+ *   背景标签为「W公司」时额外添加 3 层（同样每回合 1 次）
+ * - 回合结束时：解除本效果
+ *
+ * 两笔加成各自独立限次：主加成没触发（层数不足 2）时，W公司 那 3 层照给——
+ * 它的条件是背景而不是层数。
+ */
+registerCustomBuff("payload", {
+  label:       "载荷",
+  description: "- 最大值：6 层\n"
+    + "- 攻击时：每有 2 层获得 1 层【攻击等级提升】（最大 3 层，每回合 1 次）；"
+    + "背景标签为「W公司」额外添加 3 层（每回合 1 次）\n"
+    + "- 回合结束时：解除本效果",
+  maxStacks:   6,
+
+  async onAttack(actor, buff, ctx) {
+    const { ClashManager } = await import("./clash.mjs");
+    const notes = [];
+
+    // 每 2 层 → 1 层，最多 3 层（6 层封顶正好 3 层）
+    const times = Math.min(Math.floor((buff.stacks ?? 0) / 2), 3);
+    if (times > 0 && await _consumeRoundUse(actor, "payload")) {
+      await ctx.addBuff("atkLevelUp", 0, times, "本回合");
+      notes.push(`每 2 层【载荷】→ <strong>${times}</strong> 层【攻击等级提升】`);
+    }
+
+    // W公司 的额外 3 层：条件是背景不是层数，所以单独限次、单独判定
+    const tags = await ClashManager._getBackgroundTags(actor);
+    if (tags.includes("W公司") && await _consumeRoundUse(actor, "payloadWCorp")) {
+      await ctx.addBuff("atkLevelUp", 0, 3, "本回合");
+      notes.push("W公司 额外 <strong>3</strong> 层【攻击等级提升】");
+    }
+    return notes.join("，") ? notes.join("，") + "。" : undefined;
+  },
+
+  async onRoundEnd(actor, buff) {
+    const { ClashManager } = await import("./clash.mjs");
+    await ClashManager._removeBuff(actor, buff.type ?? "payload");
+    return "【载荷】解除。";
   },
 });
 
 /**
  * 【血炎】
- * - 最大值：3 层
+ * - 最大值：3 层，获得时刷新不叠加
+ * - 不会因【烧伤】伤害陷入混乱，且【烧伤】伤害不会把自己压到 1 点以下
+ * - [命中时]：为目标添加 1 级【破裂】和 1 级【烧伤】，自己恢复 3 理智值
+ * - [攻击后]：理智值为 95 时，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）
  * - 回合结束时层数 -1，归零时移除
  */
 registerCustomBuff("bloodFlame", {
   label:         "血炎",
-  description:   "- 最大值：3 层\n- 获得层数时刷新（替换），不叠加\n- 回合结束时层数减少 1，归零时移除\n- 不会因【烧伤】伤害而陷入混乱",
+  description:   "- 最大值：3 层\n"
+    + "- 获得层数时刷新（替换），不叠加\n"
+    + "- 不会因【烧伤】伤害陷入混乱，【烧伤】伤害不会使自身生命值降至 1 点以下\n"
+    + "- 回合结束时层数减少 1，归零时移除\n"
+    + "[命中时]：为目标添加 1 级【破裂】和 1 级【烧伤】，为自己恢复 3 理智值\n"
+    + "[攻击后]：若理智值为 95，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）",
   maxStacks:     3,
   refreshOnGain: true,
 
   /** 仅免疫来自烧伤的混乱触发 */
   beforeChaos(_actor, _buff, ctx) {
     if (ctx?.source === "burn") return { immune: true };
+  },
+
+  /** 烧伤打不死人：跳动伤害路径下把本次伤害的血线钉在 1 点 */
+  modifyIncomingDamage(_actor, _buff, ctx) {
+    if (ctx?.source !== "burn") return;
+    return { hpFloor: 1, note: "【血炎】：【烧伤】伤害不会使生命值降至 1 点以下。" };
+  },
+
+  /**
+   * 命中：给目标 1 级【破裂】+ 1 级【烧伤】，自己回 3 理智。
+   * 两个 debuff 都只加**强度**不加层，所以不能走 addBuffTo——
+   * 基础 BUFF 那条路径会把 0 层订正成 1 层（同【黎明之火】的坑）。
+   */
+  async onHit(actor, buff, ctx) {
+    const target = ctx?.target;
+    const { ClashManager } = await import("./clash.mjs");
+
+    if (target) {
+      const buffs = foundry.utils.deepClone(target.system?.buffs ?? []);
+      for (const [type, name] of [["rupture", "破裂"], ["burn", "烧伤"]]) {
+        const bi = buffs.findIndex(b => b.type === type && (b.whenAdded ?? "本回合") !== "下回合");
+        if (bi >= 0) buffs[bi].intensity = (buffs[bi].intensity ?? 0) + 1;
+        else buffs.push({
+          id: foundry.utils.randomID(), type, name,
+          icon: `systems/limbusCompany_FVTT/assets/icons/Buff_icon/${name}.webp`,
+          intensity: 1, stacks: 1, whenAdded: "本回合",
+        });
+      }
+      await ClashManager._safeDocUpdate(target, { "system.buffs": buffs });
+    }
+
+    const cur = actor.system?.sanity?.value ?? 50;
+    const next = Math.min(95, cur + 3);
+    if (next !== cur) await _safeUpdate(actor, { "system.sanity.value": next });
+
+    const parts = [];
+    if (target) parts.push(`为 <strong>${target.name}</strong> 添加 <strong>1</strong> 级【破裂】与 <strong>1</strong> 级【烧伤】`);
+    if (next !== cur) parts.push(`自身理智 +${next - cur}（${cur} → <strong>${next}</strong>）`);
+    return parts.length ? `【血炎】：${parts.join("，")}。` : undefined;
+  },
+
+  /** 攻击后：理智满值（95）时，下回合拿【迅捷】与【攻击等级提升】各 1 层 */
+  async onAttackEnd(actor, _buff, ctx) {
+    if ((actor.system?.sanity?.value ?? 0) < 95) return;
+    if (!await _consumeRoundUse(actor, "bloodFlameFull", 3)) return;
+    await ctx.addBuff("swift",      0, 1, "下回合");
+    await ctx.addBuff("atkLevelUp", 0, 1, "下回合");
+    return "【血炎】：理智值 95 —— 下回合获得 <strong>1</strong> 层【迅捷】与 <strong>1</strong> 层【攻击等级提升】。";
   },
 
   async onRoundEnd(actor, buff) {
@@ -643,6 +818,81 @@ registerCustomBuff("bloodFlame", {
       buffs[idx].stacks = newStacks;
     }
     await _safeUpdate(actor, { "system.buffs": buffs });
+  },
+});
+
+/**
+ * 【护卫姿态】
+ * - 最大值：2 层
+ * - [回合开始时]：每有 1 级【呼吸法】为自己添加 1 层【护盾】（护盾总量最多 20）
+ * - [回合结束时]：为自己添加 1 层 3 级【呼吸法】，下回合添加 1 层【援护防御】
+ * - 回合结束时本效果层数 -1，归零移除
+ *
+ * 顺序要紧：回合结束先发呼吸法与援护防御，再给自己掉一层——不然最后一层
+ * 那回合会白白少一次收益。
+ */
+registerCustomBuff("guardStance", {
+  label:       "护卫姿态",
+  description: "- 最大值：2 层\n"
+    + "[回合开始时]：自己每拥有 1 级【呼吸法】，为自己添加 1 层【护盾】（最多 20 点）\n"
+    + "[回合结束时]：为自己添加 1 层 3 级【呼吸法】，下回合为自己添加 1 层【援护防御】\n"
+    + "- 回合结束时本效果层数减少 1 层",
+  maxStacks:   2,
+
+  /** 回合开始：按呼吸法**强度**发护盾，并把护盾总量压在 20 以内 */
+  async onRoundStart(actor, buff) {
+    const { ClashManager } = await import("./clash.mjs");
+    const breathing = (actor.system?.buffs ?? [])
+      .filter(b => b.type === "breathing")
+      .reduce((sum, b) => sum + (b.intensity ?? 0), 0);
+    if (breathing <= 0) return;
+
+    // 上限是**护盾总量**而不是本次发放量：已经有 15 层时最多再补 5 层
+    const cur  = (actor.system?.buffs ?? [])
+      .filter(b => b.type === "shield")
+      .reduce((sum, b) => sum + (b.stacks ?? 0), 0);
+    const add = Math.max(0, Math.min(breathing, 20 - cur));
+    if (add <= 0) return "【护卫姿态】：护盾已达 20 点上限。";
+
+    await ClashManager._addBuff(actor, "shield", 0, add, "本回合");
+    return `【护卫姿态】：按 <strong>${breathing}</strong> 级【呼吸法】获得 <strong>${add}</strong> 层【护盾】。`;
+  },
+
+  /** 回合结束：先结算收益，再掉自己一层 */
+  async onRoundEnd(actor, buff) {
+    const { ClashManager } = await import("./clash.mjs");
+    await ClashManager._addBuff(actor, "breathing", 3, 1, "本回合");
+    await ClashManager._addBuff(actor, "coverDefense", 0, 1, "下回合");
+
+    const buffs = foundry.utils.deepClone(actor.system?.buffs ?? []);
+    const idx   = buffs.findIndex(b => b.id === buff.id);
+    if (idx >= 0) {
+      const left = (buffs[idx].stacks ?? 1) - 1;
+      if (left <= 0) buffs.splice(idx, 1);
+      else buffs[idx].stacks = left;
+      await _safeUpdate(actor, { "system.buffs": buffs });
+    }
+    return "【护卫姿态】：获得 <strong>1</strong> 层 3 级【呼吸法】，下回合获得 <strong>1</strong> 层【援护防御】。";
+  },
+});
+
+/**
+ * 【血斗本能】
+ * - 最大值：20 层
+ * - [回合结束时]：每有 10 层，下回合为自己添加 1 层【迅捷】
+ * 层数不自然衰减，靠技能自己加减（与【动力：鬼怪之火】同一套路）。
+ */
+registerCustomBuff("bloodDuelInstinct", {
+  label:       "血斗本能",
+  description: "- 最大值：20 层\n[回合结束时]：每有 10 层，下回合为自己添加 1 层【迅捷】",
+  maxStacks:   20,
+
+  async onRoundEnd(actor, buff) {
+    const times = Math.floor((buff.stacks ?? 0) / 10);
+    if (times <= 0) return;
+    const { ClashManager } = await import("./clash.mjs");
+    await ClashManager._addBuff(actor, "swift", 0, times, "下回合");
+    return `【血斗本能】（${buff.stacks} 层）：下回合获得 <strong>${times}</strong> 层【迅捷】。`;
   },
 });
 

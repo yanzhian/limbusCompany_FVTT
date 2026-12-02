@@ -25,13 +25,13 @@
       {{!-- 顶部：图标（100×100 八角形）+ 右侧信息列 --}}
       <div class="equip-header">
 
-        {{!-- 右上角：训练等级（默认Ⅲ / 精通Ⅳ / 强化Ⅴ）。
+        {{!-- 右上角：训练等级（Ⅰ～Ⅴ；规则书里常用的三档是 默认Ⅲ / 精通Ⅳ / 强化Ⅴ）。
               同一张卡挂多阶数值，点击在本卡已有的几阶之间轮转；
               解锁状态下点最后一阶会以当前数值打底新开一阶，右键删除当前阶。 --}}
         {{#if showTrainLevel}}
-          <div class="skill-train-badge{{#if trainMulti}} multi{{/if}}{{#unless trainIsBase}} derived{{/unless}}"
+          <div class="skill-train-badge{{#if trainMulti}} multi{{/if}}{{#unless trainIsBase}} derived{{/unless}}{{#unless trainCanToggle}} locked{{/unless}}"
                data-level="{{trainLevel}}"
-               title="训练等级 {{trainNumeral}}{{#if trainMulti}}（本卡有 {{trainLevels.length}} 阶，左键切换）{{/if}}&#10;Shift+左键：新开一阶　右键：删除当前阶">
+               title="训练等级 {{trainNumeral}}{{#if trainCanToggle}}{{#if trainMulti}}（本卡有 {{trainLevels.length}} 阶，左键切换）{{/if}}&#10;Shift+左键：新开一阶　右键：删除当前阶{{else}}&#10;（已锁定，解锁后才能切换训练等级）{{/if}}">
             <img src="{{trainIcon}}" alt="{{trainNumeral}}" draggable="false"
                  onerror="this.closest('.skill-train-badge').classList.add('no-art'); this.remove();">
             <span class="train-numeral">{{trainNumeral}}</span>
@@ -99,6 +99,9 @@
               {{#if system.noClash}}
                 <span class="dice-type-badge no-clash-badge">无法拼点</span>
               {{/if}}
+              {{#if system.duality}}
+                <span class="dice-type-badge duality-badge">二元性</span>
+              {{/if}}
               {{#if form.indiscriminate}}
                 <span class="dice-type-badge indiscriminate-badge">无差别攻击</span>
               {{/if}}
@@ -129,6 +132,11 @@
               <label class="no-equip-toggle" title="被这张技能锁定的目标只能【承受】：不能对抗，也不会询问【援护防御】">
                 <input type="checkbox" name="{{fpDice}}noClash" {{#if system.noClash}}checked{{/if}}>
                 无法拼点
+              </label>
+              {{!-- 二元性：指向友方时不投骰、不造成伤害、不让对方对抗，只跑辅助那一面 --}}
+              <label class="no-equip-toggle" title="【二元性】：指向友方时不投骰、不造成伤害、目标也不会被要求对抗，只派发 [使用时] / [攻击前] / [攻击后]；指向敌方时与普通技能一样">
+                <input type="checkbox" name="{{fpDice}}duality" {{#if system.duality}}checked{{/if}}>
+                二元性
               </label>
               {{!-- 无差别攻击：容量扩散敌我不分，友方同样会被打到（常见于 EGO 侵蚀形态） --}}
               <label class="no-equip-toggle" title="【无差别攻击】：容量扩散时敌我不分，范围内的友方也会被打到（自己除外）">
@@ -328,11 +336,9 @@
       {{!-- ── 描述区 ──────────────────────────────────────────────── --}}
       <div class="item-desc-block">
         {{#if (and isEditable (not isLocked))}}
-          {{#if isCorrode}}
-            {{editor form.effectDesc target="system.corrode.effectDesc" button=false editable=true engine="prosemirror"}}
-          {{else}}
-            {{editor form.effectDesc target="system.effectDesc" button=false editable=true engine="prosemirror"}}
-          {{/if}}
+          {{!-- target 必须跟着当前形态走（觉醒/侵蚀、训练等级各存一份描述）：
+                写死 system.effectDesc 会把高阶的描述存进打底那一阶。 --}}
+          {{editor form.effectDesc target=fpDescTarget button=false editable=true engine="prosemirror"}}
         {{else}}
           <div class="item-desc-display">{{{linkify form.effectDesc}}}</div>
         {{/if}}

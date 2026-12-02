@@ -17,6 +17,8 @@
  *       await Item.createDocuments(items);
  */
 
+import { PENDING_REFS } from "./item-lookup.mjs";
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  分隔符文本解析
 // ═══════════════════════════════════════════════════════════════════════════
@@ -106,8 +108,25 @@ const V_RANGE     = "__range";
 const V_DONE      = "__done";
 /** 打在物品数据上的临时标记：这一行要走「覆盖已有」而不是「新建」。写库前会被剥掉 */
 export const UPDATE_FLAG = "__csvUpdate";
-/** 「训练等级」列：基础/守备填 Ⅲ/Ⅳ/Ⅴ，E.G.O 填 觉醒/侵蚀 —— 同一列两种含义 */
+/** 「训练等级」列：基础/守备填 Ⅰ～Ⅴ，E.G.O 填 觉醒/侵蚀 —— 同一列两种含义 */
 const V_TRAIN     = "__train";
+/** 「效果/描述」列：字段名逐类型不同（技能是 effectDesc，装备/消耗品/材料是 effect，
+ *  恐慌卡/背景是 description），固定路径会写进不存在的字段，交给 parseEffectText 按类型定 */
+const V_EFFECT    = "__effect";
+/** 背景「初始物品」列：按名字引用已存在的物品，解析推迟到导入时（查合集包是异步的） */
+const V_BG_ITEMS  = "__bgItems";
+/** 背景「等级奖励」列：`15：A，B，20：C` → 两组奖励 */
+const V_BG_REWARD = "__bgReward";
+/** 技能书「技能」列：`"鹤斩"x3"芒流"x2` → 收录 3 份鹤斩、2 份芒流 */
+const V_SB_SKILLS = "__sbSkills";
+/* ── 配方表：一行一个配方，靠「配方清单」列归到同一本书 ────────────────
+ * 「量 / 数量」的含义随它前面那一列走（产出后面的是产出数量，材料后面的是
+ * 该材料的用量），所以这几个标记要在读列头时按位置改写，见 _pairRecipeHeaders。 */
+const V_RCP_OUT     = "__rcpOut";        // 产出
+const V_RCP_OUT_QTY = "__rcpOutQty";     // 产出后面那个 数量/量
+const V_RCP_STATION = "__rcpStation";    // 建筑/设备（写成排在最前的一条材料）
+const V_RCP_ING     = "__rcpIng";        // 材料N（改写成 __rcpIng:N）
+const V_RCP_ING_QTY = "__rcpIngQty";     // 材料N 后面那个 量（改写成 __rcpIngQty:N）
 
 /** 抗性 / 弱性列的倍率写法 */
 const RESIST_MULT = "x0.5";
@@ -135,8 +154,14 @@ export const COLUMN_ALIASES = {
   // ── 通用 ──────────────────────────────────────────────────────────────
   "分类": V_CATEGORY,               // 技能：斩击 / 反击-打击 / 可拼点反击-斩击；其余：自由文本
   "标签": "system.tags",
-  "效果": "system.effect", "描述": "system.effect", "效果描述": "system.effect",
+  "效果": V_EFFECT, "描述": V_EFFECT, "效果描述": V_EFFECT,
   "副标题": "system.subtitle",
+  "初始物品": V_BG_ITEMS, "起始物品": V_BG_ITEMS,
+  "技能": V_SB_SKILLS, "收录技能": V_SB_SKILLS,
+  "配方清单": "name",               // 配方表的书名：同名的几行整合成一本
+  "产出": V_RCP_OUT, "成品": V_RCP_OUT,
+  "建筑/设备": V_RCP_STATION, "建筑": V_RCP_STATION, "设备": V_RCP_STATION,
+  "等级奖励": V_BG_REWARD, "升级奖励": V_BG_REWARD,
   "简介": "system.description", "背景描述": "system.description",
   "星芒": "system.stellarCost", "星芒费用": "system.stellarCost",
   "容量": V_CAPACITY,               // "2x3" → capacity.w / capacity.h
@@ -170,6 +195,7 @@ export const COLUMN_ALIASES = {
   "无法装备": "system.noEquip",
   "援护防御": "system.coverDefense",
   "无法拼点": "system.noClash",
+  "二元性": "system.duality",
   "无差别攻击": "system.indiscriminate", "无差别": "system.indiscriminate",
 
   // ── 容器：存放限制（两条 AND，留空 = 不限制，多个用 / 分隔）─────────
@@ -183,7 +209,7 @@ export const COLUMN_ALIASES = {
   "武器限制": "system.weaponRestriction",
   "技能描述": "system.effectDesc",
   // 训练等级：同名的几行会合并成同一张卡的多套数值，见 mergeSkillVariants
-  //   基础/守备 → Ⅲ/Ⅳ/Ⅴ（训练等级）
+  //   基础/守备 → Ⅰ～Ⅴ（训练等级，规则书常用的是 Ⅲ/Ⅳ/Ⅴ）
   //   E.G.O     → 觉醒/侵蚀（形态）
   "训练等级": V_TRAIN, "阶段等级": V_TRAIN, "形态": V_TRAIN,
 
@@ -198,8 +224,9 @@ export const COLUMN_ALIASES = {
 /** 训练等级：罗马数字 / 阿拉伯数字 / 规则书里的叫法都收 */
 const TRAIN_LEVEL_ALIASES = {
   "Ⅰ": 1, "I": 1, "1": 1,
-  "Ⅱ": 2, "II": 2, "2": 2,
-  "Ⅲ": 3, "III": 3, "3": 3, "默认": 3, "基础": 3,
+  // 基线是 Ⅱ：「基础」指卡面顶层那一套，也就是 Ⅱ 阶
+  "Ⅱ": 2, "II": 2, "2": 2, "基础": 2, "默认": 2,
+  "Ⅲ": 3, "III": 3, "3": 3, "熟练": 3,
   "Ⅳ": 4, "IV": 4, "4": 4, "精通": 4,
   "Ⅴ": 5, "V": 5, "5": 5, "强化": 5,
 };
@@ -438,6 +465,9 @@ const isBlank = (t) => t === "" || t === "-" || t === "—" || t === "/";
  */
 const DONE_FALSE = new Set([
   "否", "假", "未", "未完成", "没有", "no", "n", "false", "f", "0", "x", "×", "✗", "✘",
+  // 空复选框：表格里常见的「还没做」写法。少了它们，一整列 ☐ 会被全判成已完成，
+  // 于是新建变成覆盖——找不到同名物品倒还好，找得到就把人家改了。
+  "☐", "□", "▢", "◻", "◽", "⬜", "[]", "[ ]", "( )", "〇", "○",
 ]);
 function isDoneMark(text) {
   const t = String(text ?? "").trim();
@@ -617,7 +647,7 @@ function parseEgoRes(text) {
 /**
  * 「训练等级」列：一列两用，按填的内容自己判断是哪一种。
  *   觉醒 / 侵蚀 → E.G.O 形态（system.egoForm）
- *   Ⅲ/Ⅳ/Ⅴ…    → 训练等级（system.trainLevel）
+ *   Ⅰ～Ⅴ       → 训练等级（system.trainLevel）
  * 两者都是"同一张卡的另一套数值"，合并逻辑也共用一套（见 mergeSkillVariants）。
  */
 function parseTrainCell(text) {
@@ -627,11 +657,183 @@ function parseTrainCell(text) {
   if (ego) return { "system.egoForm": ego };
   const lv = TRAIN_LEVEL_ALIASES[t] ?? TRAIN_LEVEL_ALIASES[t.toUpperCase()];
   if (lv) return { "system.trainLevel": lv };
-  return { __error: `「${t}」既不是训练等级（Ⅲ/Ⅳ/Ⅴ）也不是 E.G.O 形态（觉醒/侵蚀）` };
+  return { __error: `「${t}」既不是训练等级（Ⅰ～Ⅴ / 1～5 / 基础·熟练·精通·强化）也不是 E.G.O 形态（觉醒/侵蚀）` };
+}
+
+/**
+ * 「效果 / 描述」列：同一列在不同物品类型上落到不同字段。
+ * 容器 / 技能书 / 配方表 的 schema 里没有任何描述字段，返回空对象 = 整列忽略。
+ */
+const EFFECT_FIELD_BY_TYPE = {
+  skill:      "system.effectDesc",
+  equipment:  "system.effect",
+  consumable: "system.effect",
+  material:   "system.effect",
+  panic:      "system.description",
+  background: "system.description",
+};
+
+/**
+ * 「初始物品」：物品名列表，逗号 / 顿号 / 分号分隔。
+ * 这里只把名字拆出来挂着，真正找物品在 item-lookup.mjs 的 resolvePendingRefs——
+ * 查合集包是异步的，而 CSV 预览必须同步出结果。
+ */
+function parseBgItems(text) {
+  const names = String(text ?? "").split(/[,，、;；]/).map(s => s.trim()).filter(Boolean);
+  if (!names.length) return {};
+  return { [`${PENDING_REFS}.startingItems`]: names };
+}
+
+/**
+ * 「等级奖励」：`15：花札组，20：强化技能书`，一组可以给多件：`15：A，B，20：C`。
+ *
+ * 分隔符不做硬性要求——「等级：」出现一次就开一组，后面的名字都算这一组的，
+ * 直到下一个「N：」为止。这样 15：A，B，20：C 和 15：A、B；20：C 都能解析。
+ */
+function parseBgRewards(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return {};
+  const groups = [];
+  let cur = null;
+  for (const tok of raw.split(/[,，、;；]/).map(s => s.trim()).filter(Boolean)) {
+    const m = tok.match(/^(\d+)\s*[:：]\s*(.*)$/);
+    if (m) {
+      cur = { level: parseInt(m[1]), names: [] };
+      groups.push(cur);
+      if (m[2].trim()) cur.names.push(m[2].trim());
+      continue;
+    }
+    if (!cur) return { __error: `「${raw}」缺少等级前缀，应写成「15：物品名，20：物品名」` };
+    cur.names.push(tok);
+  }
+  if (!groups.length) return {};
+  return { [`${PENDING_REFS}.levelRewards`]: groups };
+}
+
+/**
+ * 技能书「技能」列：`"鹤斩"x3"芒流"x2"樱闪"x1` → 每个名字带一个份数。
+ *
+ * 写法故意收得很宽——引号可有可无、分隔符可有可无、xN 省略就是 1 份，
+ * 少打一个引号（"樱闪"x1花札洗切"x1）也照样能拆对。做法是先把引号和常见
+ * 分隔符统统当成断点，再走一遍 token：形如 xN 的就贴给前一个名字。
+ */
+/**
+ * 配方表的列头按位置配对：「量 / 数量」跟着它**前面**那一列走。
+ *
+ *   产出 | 数量 | 建筑/设备 | 材料1 | 量 | 材料2 | 量 …
+ *          ↑产出数量                    ↑材料1用量  ↑材料2用量
+ *
+ * 材料列数不限（材料1…材料N 都认，编号以列头里的数字为准，没数字就按出现次序）。
+ * 表里没有「产出」也没有「材料N」时本函数什么都不改，所以对其它类型无副作用
+ * （别的表里的「数量」还是 system.quantity）。
+ *
+ * @param {string[]} headerRow 原始列头
+ * @param {(string|null)[]} paths resolveColumnPath 的结果，就地改写
+ */
+function _pairRecipeHeaders(headerRow, paths) {
+  let ingSeq = 0;
+  let ctx = null;                        // "out" | { idx } | null
+  for (let c = 0; c < headerRow.length; c++) {
+    const h = String(headerRow[c] ?? "").trim();
+
+    const ing = h.match(/^材料\s*(\d*)$/);
+    if (ing) {
+      const idx = ing[1] ? parseInt(ing[1]) : ++ingSeq;
+      ingSeq = Math.max(ingSeq, idx);
+      paths[c] = `${V_RCP_ING}:${idx}`;
+      ctx = { idx };
+      continue;
+    }
+    if (paths[c] === V_RCP_OUT) { ctx = "out"; continue; }
+
+    if (/^(量|数量)$/.test(h)) {
+      if (ctx === "out")        { paths[c] = V_RCP_OUT_QTY; ctx = null; continue; }
+      if (ctx && ctx.idx != null) { paths[c] = `${V_RCP_ING_QTY}:${ctx.idx}`; ctx = null; continue; }
+      continue;                          // 不跟在产出/材料后面的「数量」保持原意
+    }
+    ctx = null;                          // 隔了一列就断开，避免跨列误配
+  }
+}
+
+/** 配方：产出 / 产出数量 / 设备 / 材料N / 材料N用量，统统先挂在待解析结构上 */
+function parseRecipeCell(marker, text) {
+  const t = String(text ?? "").trim();
+  const base = `${PENDING_REFS}.recipe`;
+  if (marker === V_RCP_OUT)     return t ? { [`${base}.outputName`]: t } : {};
+  // 建筑/设备当成一条材料写在最前面（编号 000，材料 1..N 是 001 起）。
+  // schema 因此不用新增字段；「合成时到底消不消耗它」交给营地那边的开关管。
+  if (marker === V_RCP_STATION) {
+    return t ? { [`${base}.ing.000.name`]: t, [`${base}.ing.000.quantity`]: 1 } : {};
+  }
+  if (marker === V_RCP_OUT_QTY) {
+    if (!t) return {};
+    const n = parseInt(t);
+    if (!Number.isFinite(n)) return { __error: `「${t}」不是数字` };
+    return { [`${base}.outputQuantity`]: Math.max(1, n) };
+  }
+  const ing = marker.match(/^(__rcpIng|__rcpIngQty):(\d+)$/);
+  if (!ing) return {};
+  const [, kind, idxStr] = ing;
+  const key = `${base}.ing.${idxStr.padStart(3, "0")}`;   // 补零，Object.entries 才按序
+  if (kind === "__rcpIng") return t ? { [`${key}.name`]: t } : {};
+  if (!t) return {};
+  const n = parseInt(t);
+  if (!Number.isFinite(n)) return { __error: `「${t}」不是数字` };
+  return { [`${key}.quantity`]: Math.max(1, n) };
+}
+
+function parseSkillBookSkills(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw || raw === "-") return {};
+  const tokens = raw
+    .replace(/[""“”]/g, "\n")
+    .split(/[\n,，、;；]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  const out = [];                          // [{ name, count }]
+  for (const tok of tokens) {
+    // 单独的 x3：份数贴给上一个名字
+    const only = tok.match(/^[x×*]\s*(\d+)$/i);
+    if (only) {
+      if (!out.length) return { __error: `「${tok}」前面没有技能名` };
+      out[out.length - 1].count = Math.max(1, parseInt(only[1]));
+      continue;
+    }
+    // x3名字：份数属于上一个（少打一个引号时会长这样），名字另起一条
+    const lead = tok.match(/^[x×*]\s*(\d+)\s*(.+)$/i);
+    if (lead) {
+      if (out.length) out[out.length - 1].count = Math.max(1, parseInt(lead[1]));
+      out.push({ name: lead[2].trim(), count: 1 });
+      continue;
+    }
+    // 名字x3 连写
+    const both = tok.match(/^(.+?)\s*[x×*]\s*(\d+)$/i);
+    if (both) { out.push({ name: both[1].trim(), count: Math.max(1, parseInt(both[2])) }); continue; }
+    out.push({ name: tok, count: 1 });
+  }
+  if (!out.length) return {};
+  return { [`${PENDING_REFS}.skills`]: out };
+}
+
+function parseEffectText(text, itemType) {
+  const path = EFFECT_FIELD_BY_TYPE[itemType];
+  if (!path) return {};                      // 这类物品没有描述字段
+  const t = String(text ?? "").trim();
+  if (!t || t === "-") return {};
+  // 虚拟列绕过 coerceValue，所以富文本处理要在这里自己做一遍——
+  // 少了它，整段效果会挤成一行（自动断行原本挂在 coerceValue 的 HTMLField 分支上）
+  return { [path]: richTextFromCsv(t) };
 }
 
 function parseVirtualColumn(marker, text, itemType) {
   switch (marker) {
+    case V_EFFECT:   return parseEffectText(text, itemType);
+    case V_BG_ITEMS:  return parseBgItems(text);
+    case V_BG_REWARD: return parseBgRewards(text);
+    case V_SB_SKILLS: return parseSkillBookSkills(text);
+    case V_RCP_OUT: case V_RCP_OUT_QTY: case V_RCP_STATION:
+      return parseRecipeCell(marker, text);
     case V_CATEGORY: return parseCategory(text, itemType);
     case V_DICE:     return parseDice(text);
     case V_LEVEL:    return parseLevel(text);
@@ -642,6 +844,10 @@ function parseVirtualColumn(marker, text, itemType) {
     case V_RANGE:    return parseRange(text);
     case V_EGO_RES:  return parseEgoRes(text);
     case V_TRAIN:    return parseTrainCell(text);
+    default: break;
+  }
+  if (marker.startsWith(V_RCP_ING)) return parseRecipeCell(marker, text);
+  switch (marker) {
     case V_CAPACITY: {
       const r = parseWxH(text);
       if (!r) return {};
@@ -685,6 +891,8 @@ export function buildItemData(rows, defaultType) {
     if (t === "类型" || t.toLowerCase() === "type") return "type";
     return resolveColumnPath(h);
   });
+  // 「量 / 数量」的含义随前一列走，先把配方表的列头配对好
+  _pairRecipeHeaders(headerRow, paths);
 
   if (!paths.some(p => p === "name")) {
     errors.push("缺少「名称」列（列头写 名称 或 name）。");
@@ -793,14 +1001,15 @@ export function buildItemData(rows, defaultType) {
       + `（激活效果不会被覆盖）；找不到对应物品的则新建。`);
   }
 
-  return { items: mergeSkillVariants(items, warnings), errors, warnings };
+  const merged = mergeRecipeRows(mergeSkillVariants(items, warnings), warnings);
+  return { items: merged, errors, warnings };
 }
 
 /**
  * 把「同名 + 填了训练等级列」的几行技能合并成**同一张卡**的多套数值。
  *
  * 「训练等级」这一列一列两用：
- *   基础 / 守备 → Ⅲ / Ⅳ / Ⅴ，合并成 system.trainForms.lvN
+ *   基础 / 守备 → Ⅰ ～ Ⅴ，合并成 system.trainForms.lvN
  *   E.G.O       → 觉醒 / 侵蚀，合并成 system.corrode
  *
  * 规则书里 Ⅲ→Ⅳ→Ⅴ 是同一个技能被练上去，不是三张不同的卡；因此走和
@@ -808,18 +1017,72 @@ export function buildItemData(rows, defaultType) {
  * 更高的几阶写进 system.trainForms.lvN。
  *
  * 留空的单元格不会写进 form —— 于是"没填的字段自动沿用低阶"这件事天然成立，
- * 表里只需要填 Ⅳ 阶真正变了的那几列。
+ * 表里只需要填高一阶真正变了的那几列。
  *
  * @param {object[]} items    解析出来的物品数据
  * @param {string[]} warnings 合并情况写回这里给导入面板显示
  * @returns {object[]} 合并后的物品数据
  */
+/**
+ * 配方表：一行一个配方，同一个「配方清单」名下的几行整合成**一本书**。
+ *
+ * 书本身的字段（稀有度 / 价格 / 容量 / 分类 / 标签）取第一行的；
+ * 每行的 产出·数量·设备·材料N 变成 recipes 里的一条，等导入时再把名字
+ * 换成图（resolvePendingRefs）。「完成」只要有一行标了，整本就走覆盖。
+ *
+ * @param {object[]} items
+ * @param {string[]} warnings
+ * @returns {object[]} 合并后的物品数组
+ */
+export function mergeRecipeRows(items, warnings = []) {
+  const groups = new Map();                      // 书名 → 行下标数组
+  items.forEach((it, i) => {
+    if (it?.type !== "recipebook") return;
+    if (!it[PENDING_REFS]?.recipe) return;       // 没有配方内容的行按普通物品处理
+    const key = String(it.name ?? "").trim();
+    if (!key) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  if (!groups.size) return items;
+
+  const dropped = new Set();
+  for (const [name, idxs] of groups) {
+    const base    = items[idxs[0]];
+    const recipes = [];
+    for (const i of idxs) {
+      const r = items[i][PENDING_REFS].recipe;
+      delete items[i][PENDING_REFS].recipe;
+      // ing 是 { "000": {name, quantity}, "001": … }，补零过所以键序即列序
+      const ing = Object.keys(r.ing ?? {}).sort()
+        .map(k => r.ing[k])
+        .filter(x => x?.name)
+        .map(x => ({ name: x.name, quantity: Math.max(1, x.quantity ?? 1) }));
+      if (!r.outputName) {
+        warnings.push(`「${name}」有一行没填「产出」，该行已跳过。`);
+        continue;
+      }
+      recipes.push({ outputName: r.outputName,
+                     outputQuantity: Math.max(1, r.outputQuantity ?? 1),
+                     ingredients: ing });
+      if (i !== idxs[0] && items[i][UPDATE_FLAG]) base[UPDATE_FLAG] = true;
+      if (i !== idxs[0]) dropped.add(i);
+    }
+    base[PENDING_REFS] ??= {};
+    base[PENDING_REFS].recipes = recipes;
+    if (idxs.length > 1) {
+      warnings.push(`「${name}」的 ${recipes.length} 条配方已整合为同一本配方表。`);
+    }
+  }
+  return items.filter((_, i) => !dropped.has(i));
+}
+
 export function mergeSkillVariants(items, warnings = []) {
   // ── 基础/守备：训练等级 Ⅲ→Ⅳ→Ⅴ ──────────────────────────────────────
   // 名称 / 类型 / 分类 / 罪孽 / 等级 / 标签 跨阶共用，一律取最低那一阶的
   const TRAIN_OVERRIDABLE = ["baseValue", "diceCount", "diceFaces", "negativeDice",
                        "diceType", "counterType", "weight", "spreadMode", "spreadRange",
-                       "indiscriminate", "noEquip", "coverDefense", "noClash",
+                       "indiscriminate", "noEquip", "coverDefense", "noClash", "duality",
                        "sanityCost", "stellarCost", "weaponRestriction",
                        "effectDesc", "activities"];
   const TRAIN_SHARED = { name: "名称", type: "类型", category: "分类",
@@ -921,7 +1184,7 @@ export function mergeSkillVariants(items, warnings = []) {
     const strayForm = idxs.filter(i => items[i].system.egoForm !== undefined);
     if (strayForm.length) {
       warnings.push(`「${name}」不是 E.G.O，「训练等级」列里的觉醒/侵蚀已忽略——`
-        + `这一列对基础/守备技能应填 Ⅲ/Ⅳ/Ⅴ。`);
+        + `这一列对基础/守备技能应填 Ⅰ～Ⅴ。`);
       for (const i of strayForm) delete items[i].system.egoForm;
     }
     const lvIdxs = idxs.filter(i => items[i].system.trainLevel !== undefined);
@@ -973,9 +1236,10 @@ const TEMPLATE_COLUMNS = {
   equipment:  ["完成", "名称", "类型", "攻击等级", "防御等级", "速度",
                "抗性", "弱性", "分类", "稀有度", "星芒", "容量", "标签", "效果",
                "价格", "攻击范围"],
-  skill:      ["名称", "类型", "分类", "罪孽", "等级", "训练等级", "骰数",
+  // 技能也要有 图标/完成：少了「完成」这一列，做好的技能就只能新建不能覆盖
+  skill:      ["图标", "完成", "名称", "类型", "分类", "罪孽", "等级", "训练等级", "骰数",
                "攻击容量", "容量扩散", "骰子类型", "无法装备", "无法拼点", "援护防御",
-               "无差别攻击", "标签", "效果", "理智消耗", "罪孽资源消耗", "抗性修改"],
+               "二元性", "无差别攻击", "标签", "效果", "理智消耗", "罪孽资源消耗", "抗性修改"],
   consumable: ["图标", "完成", "名称", "类型", "分类", "稀有度", "可复用", "无限耐久",
                "可堆叠", "数量", "容量", "标签", "效果", "价格",
                "内部数量", "允许类型", "允许分类"],
@@ -985,10 +1249,16 @@ const TEMPLATE_COLUMNS = {
   material:   ["图标", "完成", "名称", "类型", "分类", "稀有度", "可复用", "无限耐久",
                "可堆叠", "数量", "容量", "标签", "效果", "价格",
                "内部数量", "允许类型", "允许分类"],
-  skillbook:  ["图标", "完成", "名称", "类型", "分类", "标签", "效果", "价格", "容量"],
-  recipebook: ["图标", "完成", "名称", "类型", "分类", "标签", "效果", "价格", "容量"],
+  // 技能书/配方表的 schema 里没有描述字段，所以不列「效果」——书里装什么
+  // （技能 / 配方）只能在卡上编辑，CSV 建的是空书
+  skillbook:  ["图标", "完成", "名称", "类型", "分类", "标签", "技能", "价格", "容量"],
+  // 配方表：一行一个配方，靠「配方清单」归到同一本书。材料列数不限，
+  // 按 材料N + 量 成对往后加即可
+  recipebook: ["配方清单", "稀有度", "价格", "完成", "产出", "数量", "建筑/设备",
+               "材料1", "量", "材料2", "量", "材料3", "量", "材料4", "量"],
   panic:      ["图标", "完成", "名称", "类型", "标签", "效果"],
-  background: ["图标", "完成", "名称", "类型", "副标题", "分类", "标签", "简介"],
+  background: ["图标", "完成", "名称", "类型", "副标题", "分类", "标签", "简介",
+               "初始物品", "等级奖励", "容量"],
 };
 
 /** 模板示例行：给出各类型最典型的一条，照着改即可 */
@@ -1010,7 +1280,20 @@ const TEMPLATE_EXAMPLE = {
   material:   { "名称": "绳索", "类型": "材料", "分类": "建材", "稀有度": "平装",
                 "可堆叠": "TRUE", "数量": "1", "容量": "1x1" },
   background: { "名称": "中指", "类型": "背景", "副标题": "中指-长兄", "分类": "帮派",
-                "标签": "中指/手指", "简介": "永不遗忘。中指的核心理念就是记仇。" },
+                "标签": "中指/手指", "简介": "永不遗忘。中指的核心理念就是记仇。",
+                "初始物品": "中指-怨恨纹身，中指-长兄",
+                "等级奖励": "15：中指-墨镜，20：中指-技能书",
+                "容量": "1x1" },
+  skillbook:  { "名称": "定事务所-技能书", "类型": "技能书", "分类": "剑术",
+                "标签": "收尾人/定事务所",
+                "技能": '"鹤斩"x3"芒流"x2"樱闪"x1"花札洗切"x1',
+                "价格": "120", "容量": "1x1" },
+  recipebook: { "配方清单": "加工材料 · 熔炉", "稀有度": "平装", "价格": "0",
+                "产出": "铁锭", "数量": "1", "建筑/设备": "熔炉",
+                "材料1": "金属片", "量#1": "3",
+                "材料2": "煤",     "量#2": "1" },
+  panic:      { "名称": "深渊的低语", "类型": "恐慌卡", "标签": "陷入恐慌",
+                "效果": "回合开始时，对最近的一名单位发起一次攻击。" },
 };
 
 /**
@@ -1025,7 +1308,14 @@ export function buildTemplateCSV(itemType) {
     const t = String(v ?? "");
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
-  const example = cols.map(c => esc(sample[c] ?? ""));
+  // 列头会重复（配方表的「量」出现好几次），所以示例值支持 `量#2` 这种按出现次序
+  // 定位的键；没写编号的键作为兜底
+  const seen = new Map();
+  const example = cols.map(c => {
+    const n = (seen.get(c) ?? 0) + 1;
+    seen.set(c, n);
+    return esc(sample[`${c}#${n}`] ?? sample[c] ?? "");
+  });
   return "﻿" + [cols.join(","), example.join(",")].join("\r\n") + "\r\n";
 }
 
@@ -1042,14 +1332,25 @@ const COLUMN_NOTES = {
   "容量":     "形如 2x3（背包占格）",
   "内部数量": "形如 4x8（容器内部网格）",
   "标签":     "用 / 或 、分隔",
+  "效果":     "落到哪个字段随类型走：技能→效果描述、装备/消耗品/材料→效果、恐慌卡/背景→简介；容器/技能书/配方表没有描述字段，填了也不写",
+  "副标题":   "仅背景：显示在背景名下方，如「中指-长兄」",
+  "技能":     "仅技能书：收录哪些技能，写**已存在技能的名字**。`\"鹤斩\"x3\"芒流\"x2` 表示收 3 份鹤斩、2 份芒流；xN 省略＝1 份，引号和分隔符都可省",
+  "配方清单": "仅配方表：这本配方表的名字。同名的几行会整合成同一本书；覆盖导入时同名配方替换、新配方追加，书里原有的别的配方保留",
+  "产出":     "仅配方表：合成产物的名字（也用作配方名）。按名字找已存在的物品取图与快照，找不到也能建，只是没有图",
+  "建筑/设备": "仅配方表：写成排在最前的一条材料（熔炉、制药台…）。要不要真的消耗它由营地那边的开关决定",
+  "材料1":    "仅配方表：材料名，后面紧跟一列「量」写用量。材料列数不限，材料1/材料2/… 一直加下去",
+  "初始物品": "仅背景：建卡时直接获得的物品，写**已存在物品的名字**，多件用 ，或、分隔。找不到名字会在导入前报错",
+  "等级奖励": "仅背景：形如「15：花札组，20：强化技能书」；一级给多件就接着写「15：A，B，20：C」。同样按名字找已存在的物品",
+  "简介":     "仅背景：背景卡正文（富文本）",
   "罪孽资源消耗": "形如 暴怒2，怠惰2，傲慢4（分隔符可省）",
   "抗性修改": "形如 暴怒x0.5傲慢x0.5怠惰x2.0（分隔符可省）",
   "容量扩散": "攻击容量≥2 时生效，形如 [链式扩散3] / 广域乱射2，数字为范围格数（留空=链式1格）",
   "无法装备": "填 是/否、TRUE/FALSE",
   "援护防御": "填 是/否、TRUE/FALSE；标记为【援护防御】专属技能",
   "价格":     "物品的「眼」价——卡面上显示、商人也按它报价（写入 system.cost）",
-  "训练等级": "一列两用：基础/守备填 Ⅲ/Ⅳ/Ⅴ（或 3/4/5、默认/精通/强化），E.G.O 填 觉醒/侵蚀。同名的几行会合并成同一张卡的多套数值，留空的格子沿用打底那一行——基础/守备沿用低一阶，侵蚀沿用觉醒。共用列（基础/守备：名称·类型·分类·罪孽·等级·标签；E.G.O：名称·罪孽·EGO等级·罪孽资源消耗·抗性修改·标签·骰子类型）一律取打底那一行的值",
+  "训练等级": "一列两用：基础/守备填 Ⅰ～Ⅴ（或 1～5；Ⅱ/Ⅲ/Ⅳ/Ⅴ 也可写作 基础/熟练/精通/强化，基线是 Ⅱ），E.G.O 填 觉醒/侵蚀。同名的几行会合并成同一张卡的多套数值，留空的格子沿用打底那一行——基础/守备沿用低一阶，侵蚀沿用觉醒。共用列（基础/守备：名称·类型·分类·罪孽·等级·标签；E.G.O：名称·罪孽·EGO等级·罪孽资源消耗·抗性修改·标签·骰子类型）一律取打底那一行的值",
   "无法拼点": "填 是/否、TRUE/FALSE；被锁定的目标只能【承受】，不能对抗",
+  "二元性":   "填 是/否、TRUE/FALSE；指向友方时不投骰、不造成伤害、不进行对抗，只跑 [使用时]/[攻击前]/[攻击后]",
   "攻击范围": "仅武器：留空=近战1格；填数字=近战N格（长矛/锁链）；填「远程6」=远程6格",
   "允许类型": "容器存放限制·类型，多个用 / 分隔（消耗品/材料），留空=不限制",
   "允许分类": "容器存放限制·分类，多个用 / 分隔（医疗/食材），与类型同时满足才收",

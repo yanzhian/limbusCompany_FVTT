@@ -15,13 +15,30 @@
 import { buildItemTitleCard, closeTitleCardUnlessLocked, toggleTitleCardLock } from "./item-sheet.mjs";
 import { buildPlacementGrid, canPlace, autoPlace } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
+import { guardInteractRange } from "../helpers/proximity.mjs";
 
 export class LimbusLootSheet extends ActorSheet {
+
+  /**
+   * 距离守卫：玩家的 Token 得走到宝箱旁边（默认 3 格内）才能开面板。
+   * GM 不受限；设置里把「交互距离」调成 0 即可整场关闭。见 helpers/proximity.mjs。
+   */
+  async _render(force, options = {}) {
+    // limbusToken：双击进来的那一块 Token（见主入口 _wireFacilityToken）。
+    // 同名设施可能摆好几处，指名道姓地比才不会"站在 A 箱旁边开了 B 箱"。
+    if (!guardInteractRange(this.actor, "战利品", { token: options.limbusToken ?? null })) return;
+    return super._render(force, options);
+  }
 
   /** @override */
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       classes:   ["limbuscompany", "sheet", "actor", "loot"],
+      // 权限为「无」的玩家也要能开这张卡：Foundry 的 DocumentSheet.render
+      // 会先拿 viewPermission（默认 LIMITED）挡一道，挡下来就是那句
+      // 「你没有足够的权限来查看角色卡」。设施类卡片改由**距离守卫**把门，
+      // 写操作照旧走 GM socket 代执行，所以这里把观看门槛降到 NONE。
+      viewPermission: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE,
       template:  "systems/limbusCompany_FVTT/templates/actor/loot-sheet.hbs",
       width:     game.user?.isGM ? 700 : 400,
       height:    520,
@@ -132,6 +149,8 @@ export class LimbusLootSheet extends ActorSheet {
 
     ctx.isGM         = isGM;
     ctx.editUnlocked = this._editUnlocked;
+    // 标题栏的图标与名称：解锁后才可改，和其它编辑项同一把锁（与营地一致）
+    ctx.canEditTitle = isGM && this._editUnlocked;
     ctx.currency     = sys.currency ?? 0;
 
     const cols = Math.max(1, Math.min(20, sys.gridSize?.width  ?? 5));
@@ -347,15 +366,11 @@ export class LimbusLootSheet extends ActorSheet {
       const $t = $(tile);
       // 揭晓中：保持剪影 + 旋转 ♻（期间 revealed 仍为 false，无法拾取）
       $t.addClass("loot-tile--searching");
-      setTimeout(() => {
+      setTimeout(async () => {
         this._revealingSet.delete(idx);
         $t.removeClass("loot-tile--silhouette loot-tile--searching")
           .addClass("loot-tile--revealing");
-        game.socket.emit("system.limbusCompany_FVTT", {
-          type: "lootRevealItem",
-          lootActorId: this.actor.id, placementIdx: idx, itemUuid: uuid,
-          userId: game.user.id,
-        });
+        await this._requestReveal(idx, uuid);
       }, 800);
       return;
     }
@@ -376,11 +391,59 @@ export class LimbusLootSheet extends ActorSheet {
     await this._executeItemTake(this.actor.id, uuid, idx, qty);
   }
 
+  /**
+   * 请求把这一格标记为已揭晓。
+   *
+   * 原来一律 `socket.emit` 交给 GM，于是有两种情况会静默失败——而且失败得
+   * 很像"双击没反应"：动画照跑，随后 Actor 一重渲染，剪影又贴回来。
+   *   ① **没有 GM 在线**：消息发出去没人接；
+   *   ② 玩家其实对这个战利品 Actor 有 OWNER 权限（不少桌会这么配），
+   *      本可以自己写，却还是绕道找不存在的 GM。
+   * 现在能自己写就自己写，写不了才发 socket，并在没有 GM 在线时明说。
+   */
+  async _requestReveal(placementIdx, itemUuid) {
+    if (this.actor.canUserModify(game.user, "update")) {
+      return void await LimbusLootSheet._gmExecuteRevealItem({
+        lootActorId: this.actor.id, placementIdx, itemUuid,
+      });
+    }
+    if (!game.users.some(u => u.isGM && u.active)) {
+      return void ui.notifications.warn("需要有 GM 在线才能揭晓战利品。");
+    }
+    game.socket.emit("system.limbusCompany_FVTT", {
+      type: "lootRevealItem",
+      lootActorId: this.actor.id, placementIdx, itemUuid,
+      userId: game.user.id,
+    });
+  }
+
   _activateGMListeners(html) {
     // 编辑锁切换
     html.find(".loot-lock-toggle").on("click", () => {
       this._editUnlocked = !this._editUnlocked;
       this.render(false);
+    });
+
+    // 解锁后：点标题图标换图
+    html.find(".loot-title-icon.editable").on("click", (ev) => {
+      ev.preventDefault();
+      const cur = this.actor.img || "";
+      const FP  = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
+      new FP({
+        type: "image", current: cur,
+        callback: (path) => this.actor.update({ img: path }),
+      }).browse(cur);
+    });
+
+    // 解锁后：改名称（回车或失焦保存；没改动就不写，免得白刷一次渲染）
+    const saveName = async (ev) => {
+      const next = (ev.currentTarget.value ?? "").trim();
+      if (!next || next === this.actor.name) return;
+      await this.actor.update({ name: next });
+    };
+    html.find(".loot-title-input").on("change", saveName);
+    html.find(".loot-title-input").on("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); }
     });
 
     if (this._editUnlocked) {
@@ -788,6 +851,10 @@ export class LimbusLootSheet extends ActorSheet {
     } else {
       const myChar = game.user.character;
       if (!myChar) { ui.notifications.warn("找不到你的角色，无法拿走物品。"); return; }
+      // 与揭晓同理：没有 GM 在线时消息没人接，表现是"点了确认但什么都没发生"
+      if (!game.users.some(u => u.isGM && u.active)) {
+        return void ui.notifications.warn("需要有 GM 在线才能拿走战利品。");
+      }
       game.socket.emit("system.limbusCompany_FVTT", {
         type: "lootTakeItem",
         lootActorId, itemUuid, placementIdx, quantity,
@@ -920,7 +987,12 @@ export class LimbusLootSheet extends ActorSheet {
 
     // 玩家发起的取出必须先揭晓（GM 不受限制）
     const triggerUser = game.users.get(userId);
-    const placement   = (lootActor.system.lootContents ?? [])[placementIdx];
+    const shelf       = lootActor.system.lootContents ?? [];
+    // 下标只当线索：期间有人取走别的格子，整张表会前移（与揭晓同一个坑）
+    let placement = shelf[placementIdx];
+    if (!placement || placement.uuid !== itemUuid) {
+      placement = shelf.find(p => p.uuid === itemUuid) ?? placement;
+    }
     if (!triggerUser?.isGM && !(placement?.revealed ?? false)) {
       ui.notifications.warn(`[战利品] ${item.name} 尚未揭晓，无法拾取。`);
       return;
@@ -1005,8 +1077,13 @@ export class LimbusLootSheet extends ActorSheet {
     const lootActor = game.actors.get(lootActorId);
     if (!lootActor) return;
     const contents = foundry.utils.deepClone(lootActor.system.lootContents ?? []);
-    const p = contents[placementIdx];
-    if (!p || p.uuid !== itemUuid) return; // 防竞态：索引已变
+    // 索引只是线索：这中间可能有人取走了别的格子，下标全体前移。
+    // 原来只认下标、uuid 对不上就默默 return，表现就是"双击了但还是 ???"。
+    let p = contents[placementIdx];
+    if (!p || (itemUuid && p.uuid !== itemUuid)) {
+      p = itemUuid ? contents.find(c => c.uuid === itemUuid) : null;
+    }
+    if (!p) return;
     if (p.revealed) return;
     p.revealed = true;
     await lootActor.update({ "system.lootContents": contents });

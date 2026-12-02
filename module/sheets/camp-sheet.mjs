@@ -29,7 +29,9 @@ export class LimbusCampSheet extends ActorSheet {
    * GM 不受限；设置里把「交互距离」调成 0 即可整场关闭。见 helpers/proximity.mjs。
    */
   async _render(force, options = {}) {
-    if (!guardInteractRange(this.actor, "营地")) return;
+    // limbusToken：双击进来的那一块 Token（见主入口 _wireFacilityToken）。
+    // 同名设施可能摆好几处，指名道姓地比才不会"站在 A 箱旁边开了 B 箱"。
+    if (!guardInteractRange(this.actor, "营地", { token: options.limbusToken ?? null })) return;
     return super._render(force, options);
   }
 
@@ -38,9 +40,16 @@ export class LimbusCampSheet extends ActorSheet {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       classes:   ["limbuscompany", "sheet", "actor", "camp"],
+      // 权限为「无」的玩家也要能开这张卡：Foundry 的 DocumentSheet.render
+      // 会先拿 viewPermission（默认 LIMITED）挡一道，挡下来就是那句
+      // 「你没有足够的权限来查看角色卡」。设施类卡片改由**距离守卫**把门，
+      // 写操作照旧走 GM socket 代执行，所以这里把观看门槛降到 NONE。
+      viewPermission: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE,
       template:  "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
-      width:     1080,   /* 265(角色) + 400(仓库) + 400(配方) + 边距 */
-      height:    580,
+      // 窗口化：按内容需要的宽度开（配方 420 + 仓库 900 + 背包 ~330 + 边距），
+      // 但不超过视口的 92%——2K 上铺满整屏只会让三栏之间空出一大片。
+      width:     Math.min(Math.round(window.innerWidth * 0.92), 1720),
+      height:    Math.min(Math.round(window.innerHeight * 0.92), 1200),
       resizable: true,
       // 重渲染时保持这些容器的滚动位置（拖动仓库物品后不回顶）
       scrollY:   [".camp-warehouse-grid-wrap", ".camp-char-grid-wrap", ".camp-recipe-list"],
@@ -77,7 +86,21 @@ export class LimbusCampSheet extends ActorSheet {
   async close(options = {}) {
     for (const [hook, id] of Object.entries(this._charWatchIds ?? {})) Hooks.off(hook, id);
     this._charWatchIds = null;
+    this._onCgTileHoverEnd(null, true);   // 收走还钉着的 Title 卡（可能被锁定）
     return super.close(options);
+  }
+
+  /**
+   * 图层钉死在 90：画布与侧边栏之上、其他窗口之下。
+   * 营地是全屏幕的一层幕布，跟着 Foundry 默认行为往上抬的话，点一下就把
+   * 物品卡、聊天栏全盖住了；普通窗口的 z-index 从 100 起跳，所以 90 正好是
+   * "盖住界面、盖不住窗口"。CSS 的 `!important` 拦得住样式表，拦不住这里的
+   * **内联** z-index，两边都要做。
+   */
+  bringToTop() {
+    const el = this.element?.[0];
+    if (el) el.style.zIndex = "90";
+    ui.activeWindow = this;
   }
 
   /* ─── 状态 ──────────────────────────────────────────────────────────── */
@@ -135,6 +158,8 @@ export class LimbusCampSheet extends ActorSheet {
 
     ctx.isGM            = isGM;
     ctx.editUnlocked    = this._editUnlocked;
+    // 标题栏的图标与名称：解锁后才可改，和其它编辑项同一把锁
+    ctx.canEditTitle    = isGM && this._editUnlocked;
     ctx.description     = sys.description ?? "";
     ctx.warehouseSearch = this._warehouseSearch ?? "";
 
@@ -157,10 +182,8 @@ export class LimbusCampSheet extends ActorSheet {
     // ── 配方列表 ──────────────────────────────────────────────────────────
     // 只统计实际放置在仓库格中的物品（warehouseContents 有记录的），
     // 避免已删除但缓存未刷新的孤立物品，或同名产出物品被错误计入原料。
-    const _placedIds = new Set(
-      (sys.warehouseContents ?? []).map(p => p.uuid.split(".").pop())
-    );
-    const _warehouseItems = actor.items.contents.filter(i => _placedIds.has(i.id));
+    // 原料统计连箱子内部一起数（见 _collectWarehouseStock）
+    const _warehouseItems = LimbusCampSheet._collectWarehouseStock(actor).items;
 
     ctx.recipes = (sys.recipes ?? [])
       .filter(r => isGM || !r.hidden)
@@ -253,6 +276,42 @@ export class LimbusCampSheet extends ActorSheet {
 
   /* ─── 配方检查 ──────────────────────────────────────────────────────── */
 
+  /**
+   * 仓库里"能用来制作的全部原料"。
+   *
+   * 原来只数网格上直接摆着的那些，于是**放进箱子就等于退出流水线**——
+   * 而营地的正常用法恰恰是把建材收进建材箱。现在连箱子内部一起数，
+   * 并记下每件东西的宿主容器（`null` = 直接摆在网格上），扣料时要靠它
+   * 回头把容器里的占位记录一并摘掉。
+   *
+   * @param {Actor} campActor
+   * @returns {{ items: Item[], hostOf: Map<string, Item|null> }}
+   */
+  static _collectWarehouseStock(campActor) {
+    const items  = [];
+    const hostOf = new Map();
+    const seen   = new Set();          // 防环：箱子套箱子万一写成了自指
+
+    const idOf = (uuid) => String(uuid ?? "").split(".").pop();
+
+    const walk = (itemIds, host) => {
+      for (const id of itemIds) {
+        if (!id || seen.has(id)) continue;
+        const item = campActor.items.get(id);
+        if (!item) continue;           // 孤儿记录：物品早没了，格子还占着
+        seen.add(id);
+        items.push(item);
+        hostOf.set(id, host);
+        if (item.type === "container") {
+          walk((item.system?.contents ?? []).map(c => idOf(c.uuid)), item);
+        }
+      }
+    };
+
+    walk((campActor.system?.warehouseContents ?? []).map(p => idOf(p.uuid)), null);
+    return { items, hostOf };
+  }
+
   _getIngredientDetails(recipe, warehouseItems) {
     return (recipe.ingredients ?? []).map(ing => {
       const matches = warehouseItems.filter(i => i.name === ing.name);
@@ -275,6 +334,14 @@ export class LimbusCampSheet extends ActorSheet {
   activateListeners(html) {
     super.activateListeners(html);
 
+    // Foundry 基类在 !isEditable 时会禁用卡内所有 <button>。营地的制作 / 取出
+    // 本来就不依赖对营地 Actor 的编辑权限（写操作走 GM socket 代执行），
+    // 权限为「无 / 查看」的玩家进来会发现按钮全灰，所以手动恢复。
+    // 「制作」自身还有原料是否够的禁用态，那个由模板决定，这里不碰。
+    if (!game.user.isGM && !this.isEditable) {
+      html.find("button.camp-craft-btn:not(.camp-craft-disabled)").prop("disabled", false);
+    }
+
     // 恢复水平滚动位置（垂直由 defaultOptions.scrollY 处理）
     this._restoreScrollX(html);
 
@@ -282,6 +349,28 @@ export class LimbusCampSheet extends ActorSheet {
     html.find(".camp-lock-toggle").on("click", () => {
       this._editUnlocked = !this._editUnlocked;
       this.render(false);
+    });
+
+    // 解锁后：点标题图标换图
+    html.find(".camp-title-icon.editable").on("click", (ev) => {
+      ev.preventDefault();
+      const cur = this.actor.img || "";
+      const FP  = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
+      new FP({
+        type: "image", current: cur,
+        callback: (path) => this.actor.update({ img: path }),
+      }).browse(cur);
+    });
+
+    // 解锁后：改营地名称（回车或失焦保存；没改动就不写，免得白刷一次渲染）
+    const saveName = async (ev) => {
+      const next = (ev.currentTarget.value ?? "").trim();
+      if (!next || next === this.actor.name) return;
+      await this.actor.update({ name: next });
+    };
+    html.find(".camp-title-input").on("change", saveName);
+    html.find(".camp-title-input").on("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); ev.currentTarget.blur(); }
     });
 
     // 仓库搜索
@@ -336,6 +425,8 @@ export class LimbusCampSheet extends ActorSheet {
             uuid: tile.dataset.itemUuid ?? "",
             x: p.x, y: p.y, w: p.w ?? 1, h: p.h ?? 1,
             placementIdx: idx,
+            // 取出到背包时按这个朝向落地（不带就会"转回去"）
+            rotated: !!p.rotated,
             fromCampWarehouse: {
               campActorId:  this.actor.id,
               placementIdx: idx,
@@ -389,6 +480,14 @@ export class LimbusCampSheet extends ActorSheet {
       event.preventDefault();
       this._showRecipeBookMenu(event, item);
     });
+    // 背包里的容器图块：拖到它上面 = 存入该容器（和仓库那侧同一套规则）
+    html.find(".camp-char-cg .cg-item-tile.cg-tile-container").on("dragover", (event) => {
+      event.preventDefault();
+      event.originalEvent.dataTransfer.dropEffect = "move";
+    });
+    html.find(".camp-char-cg .cg-item-tile.cg-tile-container")
+      .on("drop", this._onCharTileDropOnContainer.bind(this));
+
     // 背包图块悬停：Title 卡
     html.find(".camp-char-cg .cg-item-tile").on("mouseenter", this._onCgTileHoverStart.bind(this));
     html.find(".camp-char-cg .cg-item-tile").on("mousedown", (ev) => {
@@ -440,6 +539,9 @@ export class LimbusCampSheet extends ActorSheet {
             type: "Item", uuid,
             x: t.x, y: t.y, w: t.w, h: t.h,
             placementIdx: (charGrid.tiles ?? []).indexOf(t),
+            // 旋转态必须跟着 payload 走：落进仓库时要按转过的尺寸算，
+            // 否则物品一跨栏就"转回去"了
+            rotated: !!t.rotated,
             fromBag: { actorId: charGrid.actorId, itemId: t.id },
           };
         },
@@ -532,9 +634,16 @@ export class LimbusCampSheet extends ActorSheet {
     const item = await fromUuid(raw.uuid ?? "").catch(() => null);
     if (!item) return;
     const qty = item.system?.quantity ?? 1;
-    // 取出后物品会以新 id 进入角色背包，落点交给渲染时的自动补位；
-    // 这里先记下期望落点，_executeItemTake 完成后由角色卡侧写实。
-    await this._executeItemTake(this.actor.id, raw.uuid, idx, qty);
+
+    // 落点与旋转一路带到取出流程：取出后物品是**新 id**，不写一条 bagLayout
+    // 的话渲染时只能自动补位，于是"放哪儿它都自己找地方"。抓取偏移与 R 的
+    // 口径与仓库内移动一致（按过 R 则偏移作废，按转后的尺寸落地）。
+    const srcRot = !!raw.rotated;
+    const rot    = raw.rotatePending ? !srcRot : srcRot;
+    const offX   = raw.rotatePending ? 0 : (raw.fromCampWarehouse.offX ?? 0);
+    const offY   = raw.rotatePending ? 0 : (raw.fromCampWarehouse.offY ?? 0);
+    await this._executeItemTake(this.actor.id, raw.uuid, idx, qty,
+      { x: x - offX, y: y - offY, rotated: rot });
   }
 
   /* ─── 网格尺寸编辑（GM） ─────────────────────────────────────────────── */
@@ -638,17 +747,22 @@ export class LimbusCampSheet extends ActorSheet {
         sourceActorId: sourceActor.id,
         itemData:      dropped.toObject(),
         targetX, targetY,
+        rotated:       raw.rotatePending ? !raw.rotated : !!raw.rotated,
         userId: game.user.id,
       });
       return;
     }
 
-    // GM 直接执行
-    const cap = dropped.system?.capacity ?? { w: 1, h: 1 };
-    const w = Math.max(1, cap.w ?? 1), h = Math.max(1, cap.h ?? 1);
+    // GM 直接执行。旋转态来自 payload（背包图块转过 90°）再叠加拖动中按下的 R——
+    // 两个都不看的话，转过的物品一进仓库就变回原来的朝向。
+    const cap    = dropped.system?.capacity ?? { w: 1, h: 1 };
+    const srcRot = !!raw.rotated;
+    const rot    = raw.rotatePending ? !srcRot : srcRot;
+    const w = Math.max(1, rot ? (cap.h ?? 1) : (cap.w ?? 1));
+    const h = Math.max(1, rot ? (cap.w ?? 1) : (cap.h ?? 1));
 
     const place = this._whCanPlace(targetX, targetY, w, h, cols, rows)
-      ? { x: targetX, y: targetY, w, h, rotated: false }
+      ? { x: targetX, y: targetY, w, h, rotated: rot }
       : this._whAutoPlace(w, h);
     if (!place) return void ui.notifications.warn("仓库空间不足，无法放置该物品。");
 
@@ -719,6 +833,15 @@ export class LimbusCampSheet extends ActorSheet {
     const tile = event.currentTarget;
     $(tile).addClass("cg-tile-hover");
 
+    // 拖动中不建卡：一次拖拽会扫过十几个图块，每扫一个就重建一整张 Title 卡
+    // （解析 BUFF 图标、拼描述），这正是拖动发卡顿的原因。
+    if (GridDnD.dragging || document.body.classList.contains("cg-dragging-active")) return;
+
+    // 轻微防抖：鼠标快速掠过一排图块时只建最后停住的那一张
+    clearTimeout(this._campHoverTimer);
+    await new Promise((r) => { this._campHoverTimer = setTimeout(r, 70); });
+    if (!tile.isConnected || !tile.matches(":hover")) return;
+
     // 序号守卫：await 期间若已 hoverEnd/dragstart（序号推进），放弃追加，
     // 避免拖动中出现无法关闭的孤儿 Title 卡
     const seq = this._campHoverSeq = (this._campHoverSeq ?? 0) + 1;
@@ -751,6 +874,7 @@ export class LimbusCampSheet extends ActorSheet {
    */
   _onCgTileHoverEnd(event, force = false) {
     if (event?.currentTarget) $(event.currentTarget).removeClass("cg-tile-hover");
+    clearTimeout(this._campHoverTimer);
     if (!force) {
       clearTimeout(this._campCloseTimer);
       this._campCloseTimer = setTimeout(() => this._onCgTileHoverEnd(null, true), 150);
@@ -833,6 +957,56 @@ export class LimbusCampSheet extends ActorSheet {
     } else {
       game.socket.emit("system.limbusCompany_FVTT", payload);
     }
+  }
+
+  /* ─── 背包里的容器：接住"存入容器"的拖放 ─────────────────────────────
+   *
+   * 仓库那侧一直支持容器套容器（由容器自己的类型限制决定），营地里的背包却
+   * 没有这条路——图块连 cg-tile-container 类都没有，更没有 drop 监听，于是
+   * 同一个包在角色卡里能塞、在营地里塞不进去。这里补齐，规则与
+   * actor-sheet 的 _onBagTileDropOnContainer 完全一致（限制 + 环检测 + 自动寻位）。
+   */
+  async _onCharTileDropOnContainer(event) {
+    const grid  = this._charGridCache;
+    const actor = grid ? game.actors.get(grid.actorId) : null;
+    if (!actor?.isOwner) return;
+
+    const container = await fromUuid(event.currentTarget.dataset.itemUuid ?? "").catch(() => null);
+    if (container?.type !== "container") return;
+
+    let raw;
+    try { raw = JSON.parse(event.originalEvent.dataTransfer.getData("text/plain")); }
+    catch { return; }
+    if (raw?.type !== "Item" || !raw.uuid) return;
+
+    const dragged = await fromUuid(raw.uuid).catch(() => null);
+    if (!dragged || dragged.id === container.id) return;
+    // 只处理这个角色背包内的物品；仓库 → 背包容器请先取出再塞，
+    // 否则要在一次操作里同时改两个 Actor，权限与竞态都不好收拾
+    if (dragged.parent?.id !== actor.id) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    this._onCgTileHoverEnd(null, true);
+
+    const verdict = canContainerAccept(container, dragged);
+    if (!verdict.ok) return void ui.notifications.warn(verdict.reason);
+    if (await wouldNest(container, dragged)) {
+      return void ui.notifications.warn("不能把容器放进它自己或它内部的容器里。");
+    }
+
+    const gw       = container.system.gridSize?.width  ?? 3;
+    const gh       = container.system.gridSize?.height ?? 3;
+    const contents = foundry.utils.deepClone(container.system.contents ?? []);
+    if (contents.some(p => p.uuid === dragged.uuid)) return;   // 已在里面
+    const cap = dragged.system?.capacity ?? { w: 1, h: 1 };
+    const place = autoPlace(contents, Math.max(1, cap.w ?? 1), Math.max(1, cap.h ?? 1), gw, gh, {
+      lockedSet: makeLockedSet(container.system.lockedCells ?? []),
+    });
+    if (!place) return void ui.notifications.warn(`【${container.name}】容量空间已满，无法存入。`);
+
+    contents.push({ uuid: dragged.uuid, x: place.x, y: place.y, w: place.w, h: place.h, rotated: place.rotated });
+    await container.update({ "system.contents": contents });
   }
 
   /* ─── 仓库图块旋转（GM） ─────────────────────────────────────────────── */
@@ -957,10 +1131,10 @@ export class LimbusCampSheet extends ActorSheet {
   /**
    * 取出物品执行：GM 直接执行，玩家通过 socket 委托 GM。
    */
-  async _executeItemTake(campActorId, itemUuid, placementIdx, quantity) {
+  async _executeItemTake(campActorId, itemUuid, placementIdx, quantity, place = null) {
     if (game.user.isGM) {
       await LimbusCampSheet._gmExecuteTakeItem({
-        campActorId, itemUuid, placementIdx, quantity, userId: game.user.id,
+        campActorId, itemUuid, placementIdx, quantity, place, userId: game.user.id,
         charId: game.user.character?.id ?? null,
       });
     } else {
@@ -968,7 +1142,7 @@ export class LimbusCampSheet extends ActorSheet {
       if (!myChar) { ui.notifications.warn("找不到你的角色。"); return; }
       game.socket.emit("system.limbusCompany_FVTT", {
         type: "campTakeItem",
-        campActorId, itemUuid, placementIdx, quantity,
+        campActorId, itemUuid, placementIdx, quantity, place,
         userId: game.user.id,
         charId: myChar.id,
       });
@@ -1193,11 +1367,8 @@ export class LimbusCampSheet extends ActorSheet {
     _CRAFTING.add(campActorId);
     try {
 
-    // ── 1. 检查原料（只计算实际放置在仓库格中的物品，与 getData 逻辑一致） ──
-    const placedIds    = new Set(
-      (campActor.system.warehouseContents ?? []).map(p => p.uuid.split(".").pop())
-    );
-    const currentItems = campActor.items.contents.filter(i => placedIds.has(i.id));
+    // ── 1. 检查原料（网格上的 + 仓库里各容器内部的，与 getData 同一套） ──
+    const { items: currentItems, hostOf } = LimbusCampSheet._collectWarehouseStock(campActor);
     const ingDetails   = (recipe.ingredients ?? []).map(ing => {
       const matches = currentItems.filter(i => i.name === ing.name);
       const hasInfinite = matches.some(i => i.system?.infinite);
@@ -1245,6 +1416,25 @@ export class LimbusCampSheet extends ActorSheet {
     }
 
     // ── 3. 执行原料消耗 ──────────────────────────────────────────────
+    // 删物品之前先把容器里的占位记录摘掉：留着就成了孤儿格，
+    // 箱子里会空出一块点不动的位置（仓库那侧的记录在第 4 步统一处理）
+    if (idsToDelete.length) {
+      const byHost = new Map();
+      for (const id of idsToDelete) {
+        const host = hostOf.get(id);
+        if (!host) continue;                       // 直接摆在网格上的走仓库那条路
+        if (!byHost.has(host.id)) byHost.set(host.id, []);
+        byHost.get(host.id).push(id);
+      }
+      for (const [hostId, ids] of byHost) {
+        const host = campActor.items.get(hostId);
+        if (!host) continue;
+        const dead = new Set(ids);
+        const kept = (host.system?.contents ?? [])
+          .filter(c => !dead.has(String(c.uuid ?? "").split(".").pop()));
+        await host.update({ "system.contents": kept });
+      }
+    }
     if (idsToDelete.length)
       await campActor.deleteEmbeddedDocuments("Item", idsToDelete);
     if (bulkUpdates.length)
@@ -1400,7 +1590,7 @@ export class LimbusCampSheet extends ActorSheet {
 
   /* ─── 静态：GM 端执行取出物品 ──────────────────────────────────────── */
 
-  static async _gmExecuteTakeItem({ campActorId, itemUuid, placementIdx, quantity, userId, charId }) {
+  static async _gmExecuteTakeItem({ campActorId, itemUuid, placementIdx, quantity, place = null, userId, charId }) {
     const campActor = game.actors.get(campActorId);
     if (!campActor) return;
 
@@ -1444,12 +1634,35 @@ export class LimbusCampSheet extends ActorSheet {
       await LimbusCampSheet._migrateContainerContents(playerChar, newItem, campActorId);
     }
 
+    // 落点：拖到哪格就摆哪格。新物品是新 id，不写 bagLayout 的话
+    // packBagGrid 只能自动补位——那正是"放哪儿它都自己找地方"的原因。
+    // 放不下（越界 / 压住别人）就不写，让自动补位兜底。
+    if (newItem && place) {
+      const cap  = newItem.system?.capacity ?? {};
+      const rot  = !!place.rotated;
+      const w    = Math.max(1, rot ? (cap.h ?? 1) : (cap.w ?? 1));
+      const h    = Math.max(1, rot ? (cap.w ?? 1) : (cap.h ?? 1));
+      const grid = packBagGrid(getBagItems(playerChar), BAG_COLS, BAG_ROWS,
+        playerChar.system.bagLayout ?? []);
+      const others = (grid.tiles ?? [])
+        .filter(t => t.id !== newItem.id)
+        .map(t => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
+      const x = Math.max(0, place.x ?? 0), y = Math.max(0, place.y ?? 0);
+      if (canPlace(others, x, y, w, h, BAG_COLS, Math.max(BAG_ROWS, grid.rows ?? BAG_ROWS))) {
+        const layout = foundry.utils.deepClone(playerChar.system.bagLayout ?? []);
+        const hit = layout.find(e => e.itemId === newItem.id);
+        if (hit) { hit.x = x; hit.y = y; hit.rotated = rot; }
+        else layout.push({ itemId: newItem.id, x, y, rotated: rot });
+        await playerChar.update({ "system.bagLayout": layout });
+      }
+    }
+
     ui.notifications.info(`${item.name} ×${qty} 已移至 ${playerChar.name} 的背包。`);
   }
 
   /* ─── 静态：GM 端执行玩家拖入物品 ─────────────────────────────────── */
 
-  static async _gmExecuteDropItem({ campActorId, itemUuid, sourceActorId, itemData, targetX, targetY }) {
+  static async _gmExecuteDropItem({ campActorId, itemUuid, sourceActorId, itemData, targetX, targetY, rotated = false }) {
     const campActor = game.actors.get(campActorId);
     if (!campActor) return;
 
@@ -1474,11 +1687,13 @@ export class LimbusCampSheet extends ActorSheet {
     const data = foundry.utils.deepClone(itemData);
     delete data._id;
     const cap = data.system?.capacity ?? { w: 1, h: 1 };
-    const w = Math.max(1, cap.w ?? 1), h = Math.max(1, cap.h ?? 1);
+    // 旋转态由拖动侧传来，这里照着摆——否则玩家拖进来的物品会转回原朝向
+    const w = Math.max(1, rotated ? (cap.h ?? 1) : (cap.w ?? 1));
+    const h = Math.max(1, rotated ? (cap.w ?? 1) : (cap.h ?? 1));
 
     // 优先放目标格，否则自动寻位
     let place = canPlace(targetX, targetY, w, h)
-      ? { x: targetX, y: targetY, w, h, rotated: false }
+      ? { x: targetX, y: targetY, w, h, rotated }
       : null;
     if (!place) {
       outer: for (let y = 0; y < rows; y++) {

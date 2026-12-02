@@ -58,15 +58,7 @@ export class LimbusActorSheet extends ActorSheet {
   }
 
   get template() {
-    // 【角色卡·改良版外观（调试）】：设置里打开时换用并行的试验模板。
-    // 两套模板复用同一批 parts（header / tab-items / tab-skills / tab-combat），
-    // 功能逻辑与监听完全一致，只有外框和样式不同。
-    let redesign = false;
-    try { redesign = !!game.settings.get("limbusCompany_FVTT", "sheetRedesign"); }
-    catch { /* 设置未注册时用旧版 */ }
-    return redesign
-      ? "systems/limbusCompany_FVTT/templates/actor/character-sheet-redesign.hbs"
-      : "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs";
+    return "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs";
   }
 
   /* ─── 数据准备 ──────────────────────────────────────────────────────────── */
@@ -727,6 +719,7 @@ export class LimbusActorSheet extends ActorSheet {
 
     // ── 升级按钮（经验值 > 升级阈值） ───────────────────────────────────
     html.find(".level-up-btn").on("click", this._onLevelUpClick.bind(this));
+    html.find(".learn-points-btn").on("click", this._onLearnPointsClick.bind(this));
 
     // ── 长休 ─────────────────────────────────────────────────────────────
     html.find(".long-rest-btn").on("click", () => this.actor.longRest());
@@ -1303,91 +1296,9 @@ export class LimbusActorSheet extends ActorSheet {
     const attrVal = this.actor.system.attributes[attr] ?? 0;
     const label = this._getAttributeLabel(attr);
 
-    const { AttributeCheckDialog } = await import("../helpers/dice.mjs").catch(() => ({ AttributeCheckDialog: null }));
-    if (AttributeCheckDialog) {
-      return AttributeCheckDialog.show(this.actor, attr, attrVal, label);
-    }
-
-    // Fallback: 简易骰子弹窗
-    const content = `
-      <div class="limbuscompany check-dialog">
-        <p><strong>${label}鉴定</strong>（属性值：${attrVal}）</p>
-        <div class="form-group">
-          <label>加值修正</label>
-          <input type="number" name="bonus" value="0" style="width:60px"/>
-        </div>
-      </div>`;
-
-    new Dialog({
-      title: `${label}鉴定`,
-      content,
-      buttons: {
-        roll: {
-          label: "鉴定",
-          callback: async (html) => {
-            const bonus = parseInt(html.find("[name='bonus']").val()) || 0;
-            const coins  = Math.max(2, attrVal + bonus);
-            // 每枚硬币：Roll 1d10，结果 < 属性值 = 正面
-            const rollFormula = Array.from({ length: coins }, () => "1d10").join("+");
-            const roll = new Roll(rollFormula);
-            await roll.evaluate();
-
-            // 统计正面
-            let headCount = 0;
-            for (const term of roll.terms) {
-              if (term.results) {
-                headCount += term.results.filter(r => r.result < attrVal).length;
-              }
-            }
-
-            const difficulty = 3; // 默认难度
-            const success     = headCount >= difficulty;
-            const resultText  = success ? "成功" : "失败";
-            const resultClass = success ? "result-success" : "result-fail";
-
-            const COIN_FACE = "systems/limbusCompany_FVTT/assets/icons/Base_icon/硬币_正面.webp";
-            const COIN_TAIL = "systems/limbusCompany_FVTT/assets/icons/Base_icon/硬币_反面.webp";
-            // Collect per-coin results
-            const coinResults = [];
-            for (const term of roll.terms) {
-              if (!term.results) continue;
-              for (const r of term.results) {
-                coinResults.push(r.result < attrVal);
-              }
-            }
-            const coinRowHtml = coinResults.map(isHeads =>
-              `<img src="${isHeads ? COIN_FACE : COIN_TAIL}" width="28" height="28"
-                    class="${isHeads ? "coin-heads" : "coin-tails"}" alt="${isHeads ? "正面" : "反面"}">`
-            ).join("");
-
-            const actorImg  = this.actor.img || "icons/svg/mystery-man.svg";
-            const ownerUser = game.users?.find(u => !u.isGM && u.character?.id === this.actor.id);
-            const playerName = ownerUser?.name ?? this.actor.name ?? game.user?.name ?? "未知玩家";
-
-            ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-              content: `
-              <div class="limbus-check-card ${resultClass}">
-                <div class="check-card-header">
-                  <img class="check-actor-avatar" src="${actorImg}" alt="${this.actor.name}">
-                  <div class="check-actor-info">
-                    <div class="check-title">${label}鉴定结果</div>
-                    <div class="check-player">${playerName}</div>
-                  </div>
-                </div>
-                <div class="check-gold-divider"></div>
-                <div class="check-difficulty-text">难度等级 <span class="check-difficulty-num">${difficulty}</span></div>
-                <div class="check-result-text">${resultText}</div>
-                <div class="check-coins-label">骰掷结果</div>
-                <div class="check-coin-row">${coinRowHtml}</div>
-                <div class="check-gold-divider"></div>
-              </div>`,
-            });
-          },
-        },
-      },
-      default: "roll",
-    }).render(true);
+    // 判定规则只在 dice.mjs 一处（规则书 §2.1），这里不再保留备用实现
+    const { AttributeCheckDialog } = await import("../helpers/dice.mjs");
+    return AttributeCheckDialog.show(this.actor, attr, attrVal, label);
   }
 
   /* ─── 背景创建向导 ──────────────────────────────────────────────────────── */
@@ -2410,6 +2321,17 @@ export class LimbusActorSheet extends ActorSheet {
     event.preventDefault();
     const { LevelUpDialog } = await import("./level-up-dialog.mjs");
     new LevelUpDialog(this.actor).render(true);
+  }
+
+  /**
+   * 【学习等级】：升级对话框第 2 步的常驻版本。
+   * 升级时点太快跳过了强化那一步，或者点数来自任务/高人指点（GM 手发），
+   * 都从这里花。按钮常驻——点数是存量，跟这次能不能升级无关。
+   */
+  async _onLearnPointsClick(event) {
+    event.preventDefault();
+    const { LearnPointsDialog } = await import("./learn-points-dialog.mjs");
+    new LearnPointsDialog(this.actor).render(true);
   }
 
   /* ─── 编辑锁 ─────────────────────────────────────────────────────────────── */

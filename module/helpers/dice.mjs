@@ -3,6 +3,11 @@
  *
  * 提供交互式鉴定弹窗和聊天框结果卡片。
  * 由 actor-sheet.mjs 的 _onAttributeCheck 动态导入。
+ *
+ * 规则（规则书 §2.1）：
+ *   - 硬币数 = 属性值 + 加值修正（最少 2 枚）
+ *   - 每枚硬币投 1d100，结果 < 当前理智值 = 正面
+ *   - 正面数 > 难度等级 = 成功（相等算失败）
  */
 
 const COIN_FACE = "systems/limbusCompany_FVTT/assets/icons/Base_icon/硬币_正面.webp";
@@ -16,7 +21,7 @@ export class AttributeCheckDialog {
    * 显示鉴定弹窗
    * @param {LimbusActor} actor     - 执行鉴定的角色
    * @param {string}      attr      - 属性键名（str/agi/con/int/per/cha）
-   * @param {number}      attrVal   - 当前属性值（决定投掷硬币数）
+   * @param {number}      attrVal   - 当前属性值（决定投掷硬币数；正面判定看理智值）
    * @param {string}      label     - 属性中文名（显示用）
    */
   static async show(actor, attr, attrVal, label) {
@@ -107,9 +112,11 @@ export class AttributeCheckDialog {
 
   static async _executeRoll(actor, label, attrVal, difficulty, bonus) {
     const totalCoins = Math.max(2, attrVal + bonus);
+    // 投掷时的当前理智值（不是上限）
+    const sanity     = Number(actor.system?.sanity?.value ?? 0);
 
-    // 每枚硬币：Roll 1d10，结果 < 属性值 = 正面（成功）
-    const formula = Array.from({ length: totalCoins }, () => "1d10").join("+");
+    // 每枚硬币：Roll 1d100，结果 < 当前理智值 = 正面
+    const formula = Array.from({ length: totalCoins }, () => "1d100").join("+");
     const roll    = new Roll(formula);
     await roll.evaluate();
 
@@ -124,22 +131,23 @@ export class AttributeCheckDialog {
     for (const term of roll.terms) {
       if (!term.results) continue;
       for (const r of term.results) {
-        const isHeads = r.result < attrVal;
+        const isHeads = r.result < sanity;
         if (isHeads) headCount++;
-        coinResults.push(isHeads);
+        coinResults.push({ isHeads, value: r.result });
       }
     }
 
-    // 判断结果（正面数 ≥ 难度即成功）
-    const success     = headCount >= difficulty;
+    // 判断结果（正面数 > 难度即成功，相等算失败）
+    const success     = headCount > difficulty;
     const resultText  = success ? "成功" : "失败";
     const resultClass = success ? "result-success" : "result-fail";
 
     // 构建结果硬币行 HTML
     const coinRowHtml = coinResults
-      .map(isHeads => {
+      .map(({ isHeads, value }) => {
         const src = isHeads ? COIN_FACE : COIN_TAIL;
-        return `<img src="${src}" width="28" height="28" alt="${isHeads ? "正面" : "反面"}" class="${isHeads ? "coin-heads" : "coin-tails"}">`;
+        const tip = `${value} ${isHeads ? "<" : "≥"} 理智 ${sanity}`;
+        return `<img src="${src}" width="28" height="28" alt="${isHeads ? "正面" : "反面"}" title="${tip}" class="${isHeads ? "coin-heads" : "coin-tails"}">`;
       })
       .join("");
 

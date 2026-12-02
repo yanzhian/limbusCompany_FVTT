@@ -686,7 +686,7 @@ export class ClashManager {
    * 它们直接改写技能物品自身（会被持久化），连击时重复执行就会累积。
    */
   static COMBO_ONCE_EFFECTS = new Set([
-    "diceAdj", "diceFacesAdj", "baseValue", "weightAdj", "diceTypeChg",
+    "diceAdj", "diceFacesAdj", "baseValue", "weightAdj", "diceTypeChg", "noClashChg",
   ]);
 
   /**
@@ -762,6 +762,32 @@ export class ClashManager {
         }
       }
     }
+
+    // ── 自定义 BUFF onAttackEnd 钩子（如【血炎】）───────────────────────
+    // 与 [攻击后] Activity 同一时点：所有对抗路径的 [攻击后] 都从这里过，
+    // 挂在这儿就不用去每条分支各插一行。命中与否都会触发，这正是
+    // [攻击后] 与 [命中时] 的区别。
+    if (trigger === "攻击后") {
+      for (const buff of foundry.utils.deepClone(owner.system?.buffs ?? [])) {
+        const handler = resolveBuffHandler(buff);
+        if (typeof handler?.onAttackEnd !== "function") continue;
+        const note = await handler.onAttackEnd(owner, buff, {
+          item,
+          category: item?.system?.category ?? "",
+          sinType:  item?.system?.sinType ?? "",
+          target:   ctx.other ?? null,
+          addBuff:  (type, intensity, stacks, whenAdded) => ClashManager._addBuff(owner, type, intensity, stacks, whenAdded),
+          addBuffTo: (targetActor, type, intensity, stacks, whenAdded) =>
+            ClashManager._addBuff(targetActor, type, intensity, stacks, whenAdded),
+          getBuff:  (type) => ClashManager._getBuff(owner, type),
+        });
+        if (typeof note === "string" && note) {
+          (ctx._actMsgs ??= []).push({
+            trigger: "攻击后", itemName: handler.label ?? buff.name ?? buff.type, msgs: [note],
+          });
+        }
+      }
+    }
   }
 
   static _buffLabel(type) {
@@ -779,7 +805,19 @@ export class ClashManager {
     if (CustomBuffRegistry.has(type)) {
       return CustomBuffRegistry.get(type).label ?? type;
     }
-    return labels[type] ?? type;
+    if (labels[type]) return labels[type];
+
+    // 上面那张表是手写的，漏掉了 config 里派生出来的 20 条条件威力 BUFF
+    //（slashPowerUp…envyPowerDown）。漏了的后果不只是名字：_addBuff 里 name 和
+    // icon 都取这个返回值，取不到就把原始 key 当名字显示成「slashPowerUp」，
+    // 图标也跑去找 Custom_buffs/slashPowerUp.webp（实际在 Buff_icon/斩击威力提升.webp）。
+    // 所以这里兜到 BUFF_TYPES —— 那是所有类型的全集，新增类型不必再来改这张表。
+    const conf = CONFIG?.LIMBUSCOMPANY?.BUFF_TYPES?.[type];
+    if (conf) {
+      // 值可能是 i18n key（LIMBUSCOMPANY.Buff.Xxx），也可能已经是中文字面量
+      return conf.startsWith("LIMBUSCOMPANY.") ? (game.i18n?.localize?.(conf) ?? conf) : conf;
+    }
+    return type;
   }
 
   /** 给角色添加或叠加 BUFF。已有同类型则层数和强度均累加；无则新增。 */
@@ -1504,6 +1542,19 @@ export class ClashManager {
           if (!precTgt) { precondFail = true; break; }
           const curVal   = ClashManager._getAttrVal(precTgt, pre.attrType ?? "hp");
           const threshold = ClashManager._parseThreshold(pre.attrValue ?? "0", precTgt, pre.attrType ?? "hp");
+
+          // 【每】：属性值本身当倍数来源，与 perN / equipped 同一套口径。
+          // 勾了「每」之后 attrValue 是「每 N」里的 N，比较符不再参与——
+          // 「每 1 行动值 +1」问的是有几个 1，不是"是否大于 1"。
+          if (pre.perEach) {
+            const n = Math.max(1, threshold || 1);
+            if (curVal < n) { precondFail = true; break; }
+            let times = Math.floor(curVal / n);
+            if ((pre.maxTimes ?? 0) > 0) times = Math.min(times, pre.maxTimes);
+            perMultipliers.push(times);
+            continue;
+          }
+
           if (!ClashManager._cmp(curVal, pre.comparison ?? "lt", threshold)) { precondFail = true; break; }
           continue;
         }
@@ -1513,6 +1564,13 @@ export class ClashManager {
         // 目标（bgTag / bgTagOther / allTeamOther…），人数门槛复用 targetTagCount。
         // _resolveTargets 在人数不足时本就返回空数组，所以这里只需判空。
         if (pre.type === "allyTag") {
+          // 目标选「本队全部」时语义变成**判定本次目标是不是友方**（【二元性】用它）：
+          // 场上有没有队友是另一回事——「若目标为友方」问的是这一发打向谁。
+          // 其余目标值（bgTag / bgTagOther / allTeamOther…）维持原义：场上有没有人。
+          if ((pre.target ?? "") === "allTeam") {
+            if (!other || !ClashManager._isAllyOf(owner, other)) { precondFail = true; break; }
+            continue;
+          }
           const allies = await ClashManager._resolveTargets(
             pre.target ?? "bgTagOther", owner, other, pre, ctx);
           if (!allies.length) { precondFail = true; break; }
@@ -2271,6 +2329,23 @@ export class ClashManager {
               : `替换恐慌卡：无法写入【${effTgt.name}】`;
             break;
           }
+          case "noClashChg": {
+            // 【无法拼点】：卡面的布尔字段，不是骰子类型，所以单开一条。
+            // 默认**临时**（登记 tempMods，[攻击后] 自动还原）；
+            // 勾了「永久」就直接写死，并把该路径从 tempMods 里摘掉——
+            // 同一次攻击里若先有临时改动记过原值，不摘的话 [攻击后] 会拿
+            // 那个旧原值把永久改动一起抹平。
+            if (item) {
+              const on   = eff.noClashVal !== false;      // 缺省视为"变成无法拼点"
+              const perm = eff.durMode === "permanent";
+              const _p   = ClashManager._modPath(item, "system.noClash");
+              if (perm) await ClashManager._forgetItemMod(item, _p);
+              else      await ClashManager._stashItemMod(item, _p);
+              await ClashManager._safeDocUpdate(item, { [_p]: on });
+              descStr = `【${item.name}】${on ? "变为" : "解除"}【无法拼点】${perm ? "（永久）" : ""}`;
+            }
+            break;
+          }
           case "diceTypeChg": {
             const newDiceType = eff.diceTypeVal ?? "normal";
             if (item) {
@@ -2311,9 +2386,14 @@ export class ClashManager {
             if (!name) { descStr = "相关技能转换：未配置技能名字"; break; }
             const newItem = (relOwner.items ?? []).find(it => it.type === "skill" && it.name === name && it.id !== item.id);
             if (!newItem) { descStr = `相关技能转换：背包中找不到技能【${name}】`; break; }
-            // 转换时长：permanent（默认，老数据）/ afterUse（转换后的技能被用掉一次）/
-            //           afterClash（本次结算后）/ endOfTurn（本回合结束时）
-            const relUntil = ["afterUse", "afterClash", "endOfTurn"].includes(eff.relDuration)
+            // 转换时长：permanent（字段缺省值，老数据；**长休也不还原**）/
+            //           afterUse（转换后的技能被用掉一次）/ afterClash（本次结算后）/
+            //           endOfTurn（本回合结束时）/ untilRest（长休时还原）
+            //
+            // untilRest 不需要自己的到期检查：它只登记进临时转换表，而长休调的是
+            // _revertTempSkillConverts(actor, "all")，会把表里剩下的全部还原。
+            // 换句话说"没有更早的到期条件"就是它的语义。
+            const relUntil = ["afterUse", "afterClash", "endOfTurn", "untilRest"].includes(eff.relDuration)
               ? eff.relDuration : "";
             // 换掉的槽位由 replaceSkillSlot 直接报回来（它自己最清楚动了哪几格）。
             // 事后再 findSkillSlot 找是错的：那时槽位里装的已经是新技能，同一 tick 里
@@ -2336,7 +2416,14 @@ export class ClashManager {
             }
             const relUntilLabel = relUntil === "afterUse"   ? "（使用一次后还原）"
                                 : relUntil === "afterClash" ? "（本次结算后还原）"
-                                : relUntil === "endOfTurn"  ? "（本回合结束时还原）" : "永久";
+                                : relUntil === "endOfTurn"  ? "（本回合结束时还原）"
+                                : relUntil === "untilRest"  ? "（长休时还原）" : "永久";
+            // 换掉的正是**本次实际打出的那一骰**时，告诉结算流程一声：
+            // 它手里攥的还是老卡的引用，图标、名字、骰式都会停在转换前。
+            // （只在 [攻击前] 之后那一处生效——再往后骰子已经投完了。）
+            if (replaced && ctx && (ctx._currentItemId ?? item.id) === item.id) {
+              ctx._convertedActingId = newItem.id;
+            }
             descStr = replaced
               ? `【${item.name}】${relUntil ? "临时" : relUntilLabel}转换为【${newItem.name}】${relUntil ? relUntilLabel : ""}`
               : `相关技能转换：未找到【${item.name}】所在的技能槽位`;
@@ -2695,6 +2782,10 @@ export class ClashManager {
       const count = eff.count ?? 1;
       return `为${tgt}随机抽取 ${count} 个BUFF（${pool || "未配置"}）`;
     }
+    if (t === "noClashChg") {
+      const on = eff.noClashVal !== false;
+      return `本技能${on ? "变为" : "解除"}【无法拼点】${eff.durMode === "permanent" ? "（永久）" : ""}`;
+    }
     if (t === "diceTypeChg") {
       const label = eff.diceTypeVal === "unbreakable" ? "不可摧毁" : "一般骰子";
       return `技能骰子类型变更为【${label}】`;
@@ -2910,6 +3001,18 @@ export class ClashManager {
                 if (effectiveSanityCost > 0) {
                   await actor.setSanity?.((sanCur - effectiveSanityCost));
                 }
+              }
+
+              // ── 【二元性】指向友方：走辅助那一面 ───────────────────────
+              // 不投骰、不发对抗卡、不让对方对抗，也不结算伤害；
+              // 只派发 [使用时] / [攻击前] / [攻击后]（见 _resolveDualitySupport）。
+              if (sys.duality && targetActorId
+                  && ClashManager._isAllyOf(actor, game.actors.get(targetActorId))) {
+                await ClashManager._resolveDualitySupport(actor, item, game.actors.get(targetActorId));
+                if (isEgo) await ClashManager._applyEgoResistanceChanges(actor, item);
+                if (sys.sinType) await SinResourceHUD.addSin(sys.sinType, 1);
+                resolve(true);
+                return;
               }
 
               const roll = new Roll(full);
@@ -3573,7 +3676,8 @@ export class ClashManager {
 
     // 攻击方技能物品（用于 activity 触发）
     // 若技能由反应的 UUID 触发（非角色自有物品），需通过 fromUuid 回退查找
-    const atkItem = atkActor?.items?.get(initFlags.itemId)
+    // let 而非 const：[攻击前] 里若把这一骰转换成了别的技能，下面会换成新卡
+    let atkItem = atkActor?.items?.get(initFlags.itemId)
       ?? (initFlags.itemUuid ? await fromUuid(initFlags.itemUuid).catch(() => null) : null)
       ?? null;
     // 共享的 perTurn 计数器（攻守双方共用，本次对抗内全程共享）
@@ -3616,6 +3720,33 @@ export class ClashManager {
     // ── [攻击前]：玩家B点击【对抗】后，拼点/结算前触发 ──────────────────
     await ClashManager._applyActivitiesAndEquip(atkItem, "攻击前", atkCtx);
     await ClashManager._applyActivitiesAndEquip(defItem, "攻击前", defCtx);
+
+    // [攻击前] 里把这一骰转换成了别的技能时，把引用换成新卡。
+    // 不换的话后面全程攥着老卡：图标、名字、骰式、[命中时] 效果都还是转换前的，
+    // 表现就是"卡换了、结算没换"。换成新卡之后，下面那段"公式变了就重投"
+    // 自然会按新技能的骰式重投一次——骰数/面数也就跟着变了。
+    // 换下来的老卡仍要参与 [攻击后] 的临时改动还原，所以单独记一份。
+    const _swappedOut = [];
+    for (const [ctx2, setItem] of [[atkCtx, (v) => { atkItem = v; }],
+                                   [defCtx, (v) => { defItem = v; }]]) {
+      const newId = ctx2._convertedActingId;
+      if (!newId) continue;
+      const swapped = ctx2.owner?.items?.get(newId) ?? null;
+      if (!swapped) continue;
+      _swappedOut.push(ctx2.owner?.items?.get(ctx2._currentItemId) ?? null);
+      setItem(swapped);
+      ctx2._currentItemId = swapped.id;
+      // 攻方那张卡的图标/名字是从 initFlags 里读的（宣言时就快照好了），
+      // 不同步改的话卡面还画着老图标
+      if (ctx2 === atkCtx) {
+        initFlags.itemId   = swapped.id;
+        initFlags.itemUuid = swapped.uuid;
+        initFlags.itemName = swapped.name;
+        initFlags.itemImg  = swapped.img;
+      }
+      _actMsgs.push({ trigger: "技能转换", itemName: swapped.name,
+        msgs: [`本骰改由【${swapped.name}】结算（图标与骰式一并替换）`] });
+    }
 
     // ── [攻击时] / [拼点时]：无论对抗类型，攻击时效果均应在此触发 ───────
     // 【流血】挂在 [攻击时] 与 [拼点时] 上，因此连击时每次交锋都会再发作一次
@@ -3784,7 +3915,7 @@ export class ClashManager {
       await ClashManager._applyActivitiesAndEquip(defItem,  "命中时", defCtx);
       await ClashManager._applyActivitiesAndEquip(atkItem,  "攻击后", atkCtx);
       await ClashManager._applyActivitiesAndEquip(defItem,  "攻击后", defCtx);
-      await ClashManager._restoreAllItemMods(atkItem, defItem);
+      await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
       await ClashManager._resolveDirectCounter(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs);
@@ -3802,7 +3933,7 @@ export class ClashManager {
       await ClashManager._applyActivitiesAndEquip(atkItem,  "命中时", atkCtx);
       await ClashManager._applyActivitiesAndEquip(atkItem,  "攻击后", atkCtx);
       await ClashManager._applyActivitiesAndEquip(defItem,  "攻击后", defCtx);
-      await ClashManager._restoreAllItemMods(atkItem, defItem);
+      await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
       await ClashManager._resolveDirectBlock(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs);
@@ -3959,7 +4090,7 @@ export class ClashManager {
     // 骰值改动只影响 item，resolution 里的点数早就算好了，不受影响。
     await ClashManager._applyActivitiesAndEquip(atkItem, "攻击后", atkCtx);
     await ClashManager._applyActivitiesAndEquip(defItem,  "攻击后", defCtx);
-    await ClashManager._restoreAllItemMods(atkItem, defItem);
+    await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
     await ClashManager.restoreItemSnaps(_statSnap);
 
     // 【不可摧毁】反击：建卡之前先算好（只算不发），触发行、结算说明与伤害
@@ -4140,12 +4271,23 @@ export class ClashManager {
           await ClashManager._safeDocUpdate(loserActor,
             { "system.ap.value": apOf(loserActor) - 1 });
           ClashTotalFX._log(`胜方摧毁 ${loserActor?.name ?? "败方"} 1 枚行动币`);
+          // 破币的那一次对撞：硬币碎在败方那一侧
+          ClashVFX.broadcastClash(atkActor, defActor, {
+            sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
+            catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
+            coin: true,
+          });
         }
         break;
       }
 
-      // 续拼——刀剑相击处炸一朵（币不扣，只是把失败次数用掉一次）
+      // 续拼——两边同时朝中点挥出，兵器在那里撞上（币不扣，只是把失败次数用掉一次）
       ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
+      ClashVFX.broadcastClash(atkActor, defActor, {
+        sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
+        catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
+        coin: false,        // 币是对抗结束时才碎的，见下面那处
+      });
       // 一般骰每失败一次累计 -1 拼点威力；【不可摧毁】免惩罚
       if (!loserUnbreak) pen[loserSide] += 1;
       lastRerollSide = loserSide;
@@ -4166,9 +4308,15 @@ export class ClashManager {
         startDice: () => ClashManager._showDiceEach([{ roll: winRoll, actor: winActor }]),
       });
 
-      // 最后一击：刀剑相击处同样炸一朵，随后只震退、不追击
+      // 最后一击：朝败方连挥，次数 = 骰式里的骰子数量（3D6 挥三次）
       const loseActor = winSide === "atk" ? defActor : atkActor;
+      const winItem   = winSide === "atk" ? atkItem : defItem;
       ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
+      ClashVFX.broadcastStrike(winActor, loseActor, {
+        sin:      winItem?.system?.sinType ?? "",
+        category: ClashManager._vfxCategory(winItem),
+        swings:   ClashManager._vfxSwings(winItem),
+      });
       await ClashKnockback.repel({
         winner: winActor, loser: loseActor,
         winScore: winParts.reduce((a, p) => a + (p.value ?? 0), 0),
@@ -4737,7 +4885,7 @@ export class ClashManager {
   /** 会写回物品、因而需要打完还原的字段 */
   static TEMP_MOD_PATHS = [
     "system.diceCount", "system.diceFaces", "system.baseValue",
-    "system.weight", "system.diceType",
+    "system.weight", "system.diceType", "system.noClash",
   ];
 
   /**
@@ -4751,6 +4899,22 @@ export class ClashManager {
     const orig = foundry.utils.getProperty(item, path);
     await ClashManager._safeDocUpdate(item, {
       [`flags.limbusCompany_FVTT.tempMods`]: { ...cur, [path]: orig },
+    });
+  }
+
+  /**
+   * 把某个路径从 tempMods 里摘掉：这条改动要**永久**留下，不参与 [攻击后] 还原。
+   * 同一次攻击里先临时后永久时必须摘，否则还原会拿旧原值把永久改动抹平。
+   */
+  static async _forgetItemMod(item, path) {
+    if (!item) return;
+    const cur = item.getFlag?.("limbusCompany_FVTT", "tempMods") ?? {};
+    if (!Object.prototype.hasOwnProperty.call(cur, path)) return;
+    const next = { ...cur };
+    delete next[path];
+    await ClashManager._safeDocUpdate(item, {
+      "flags.limbusCompany_FVTT.-=tempMods": null,
+      "flags.limbusCompany_FVTT.tempMods": next,
     });
   }
 
@@ -5608,6 +5772,68 @@ export class ClashManager {
     if (t1.includes(actorId)) return t2;
     if (t2.includes(actorId)) return t1;
     return null;
+  }
+
+  /**
+   * 两个角色是不是**友方**。
+   * 先按小队编成判（GM 在【小队编成】里配的那两队），没配小队才退回
+   * Token 阵营——与容量扩散的敌对判定（_foeIdsOf）同一套口径，免得
+   * 「谁是敌人」在两处给出不同答案。自己算自己的友方。
+   */
+  static _isAllyOf(a, b) {
+    if (!a || !b) return false;
+    if (a.id === b.id) return true;
+    const foes = ClashManager._foeIdsOf(a.id);
+    if (foes) return !foes.includes(b.id);
+    const ta = ClashManager._tokenOfActor(a), tb = ClashManager._tokenOfActor(b);
+    if (!ta || !tb) return false;          // 判不出来时不当友方：宁可照常打
+    return ta.document.disposition === tb.document.disposition;
+  }
+
+  /**
+   * 【二元性】指向友方：辅助结算。
+   *
+   * 没有骰、没有对抗、没有伤害，所以整条链路里只剩"效果"这一件事：
+   * 按 [使用时] → [攻击前] → [攻击后] 依次派发，消息收进一张【辅助】卡。
+   * （[攻击时] / [命中时] / [暴击命中时] 一律不派发——这一发压根没打中谁。）
+   */
+  static async _resolveDualitySupport(actor, item, target) {
+    const _actMsgs = [];
+    const ctx = {
+      atkActor: actor, defActor: target,
+      owner: actor, other: target,
+      _fireCounts: {}, _actMsgs, _currentItemId: item?.id ?? "",
+    };
+
+    ClashManager._beginTakeAgg?.();
+    for (const trigger of ["使用时", "攻击前", "攻击后"]) {
+      await ClashManager._applyActivitiesAndEquip(item, trigger, ctx);
+    }
+    // [攻击前] 里改了骰数/面数之类的临时改动，这里一并还原——
+    // 这一发不投骰，留着会污染这张卡的下一次使用
+    await ClashManager._restoreAllItemMods(item);
+
+    const fold = ClashManager._buildDetailsFold(_actMsgs, { label: "详细信息" });
+    await ClashManager._safeChatCreate({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="limbus-clash-card" data-clash-type="support">
+          ${ClashManager._chatHeader(actor, "二元性")}
+          ${ClashManager._goldDivider()}
+          <div style="display:flex;align-items:center;gap:10px;margin:8px 0;">
+            <img src="${item.img}" style="width:44px;height:44px;object-fit:cover;border-radius:3px;" alt="">
+            <div style="flex:1;">
+              <div style="font-size:15px;color:#E8C9A2;font-weight:bold;">${item.name}</div>
+              <div style="font-size:12px;color:#9A8462;">
+                指向友方 <strong style="color:#E8C9A2;">${target?.name ?? "?"}</strong>：不造成伤害，不进行对抗
+              </div>
+            </div>
+          </div>
+          ${fold}
+          ${ClashManager._goldDivider()}
+        </div>`,
+    });
+    await ClashManager._flushTakeAgg?.();
   }
 
   /** 切比雪夫格距（1 格 = 5ft；半径 N → N×5+2.5 ft） */
@@ -6704,7 +6930,12 @@ export class ClashManager {
     if (t === "baseAttr") {
       const AL = { hp: "生命值", sanity: "理智", ap: "行动值", sm: "星尘",
                    str: "力量", agi: "敏捷", con: "体质", int: "智力", per: "感知", cha: "魅力" };
-      return `${who}的${AL[pre.attrType] ?? pre.attrType ?? "属性"} ${cmp} ${pre.attrValue ?? 0}`;
+      const an = AL[pre.attrType] ?? pre.attrType ?? "属性";
+      if (pre.perEach) {
+        const cap = (pre.maxTimes ?? 0) > 0 ? `（最多 ${pre.maxTimes} 次）` : "";
+        return `${who}每有 ${pre.attrValue ?? 1} 点${an}${cap}`;
+      }
+      return `${who}的${an} ${cmp} ${pre.attrValue ?? 0}`;
     }
     if (t === "equipped")    return `${who}装备了 ${Math.max(1, pre.count ?? 1)} 件指定物品`;
     if (t === "background")  return `${who}的背景为「${pre.bgName ?? ""}」`;
@@ -6713,6 +6944,32 @@ export class ClashManager {
                                         .filter(Boolean).map(x => ClashManager._sinLabel(x)).join("／")} 属性的骰`;
     if (t === "category")    return `对方使用了 ${(pre.categories ?? []).map(c => ClashManager._catLabel(c)).join("／")} 类技能`;
     return t;
+  }
+
+  /* ─── 演出特效的两个换算 ──────────────────────────────────────────────── */
+
+  /**
+   * 技能分类 → 特效类别。
+   * 守备技能的 category 是 dodge/block/counter/…，物理类型在 counterType 上，
+   * 所以要先走 _physCatOf 拿到真正的斩/打/突。取不到就当斩击。
+   */
+  static _vfxCategory(item) {
+    const sys = item?.system ?? {};
+    const phys = ClashManager._physCatOf({
+      category: sys.category ?? "", counterType: sys.counterType ?? "",
+    }) || sys.category;
+    return { slash: "slash", blunt: "strike", pierce: "thrust" }[phys] ?? "slash";
+  }
+
+  /**
+   * 挥舞次数 = 骰式里的**骰子数量**（不是点数）：3D6+2 → 3，1D12 → 1。
+   * 负面骰写作 20-1D8，同样取那个 1。
+   */
+  static _vfxSwings(item) {
+    const f = String(item?.system?.diceFormula ?? "").toUpperCase();
+    const m = f.match(/(\d*)\s*D\s*\d+/);
+    if (!m) return 1;
+    return Math.max(1, Math.min(8, parseInt(m[1] || "1")));
   }
 
   /** 反应卡上的「触发效果说明」——列全部效果，不是只取第一条 */
@@ -7134,31 +7391,41 @@ export class ClashManager {
     }
 
     if (type === "perN") {
-      if (!targetActor || !pre.buff) return false;
+      // 多条 BUFF 求和：与 _applyActivities 同一口径（见那里的注释）
+      const keys = ClashManager._preBuffKeys(pre);
+      if (!targetActor || !keys.length) return false;
       const buffs = targetActor.system?.buffs ?? [];
-      const found = buffs.find(b => b.type === pre.buff || b.name === pre.buff);
-      if (!found) return false;
+      const found = keys.map(k => buffs.find(b => b.type === k || b.name === k) ?? null);
+      if (!found.some(Boolean)) return false;
       const dim = pre.perNDim === "intensity" ? "intensity" : "stacks";
-      const haveVal = dim === "intensity" ? (found.intensity ?? 0) : (found.stacks ?? 0);
+      const haveVal = found.reduce((s, f) => s + (f?.[dim] ?? 0), 0);
       const n = pre.stacks ?? 1;
       return n > 0 && (haveVal % n === 0);
     }
 
     if (type === "buffCompare") {
-      if (!targetActor || !pre.buff) return false;
+      // 多条 BUFF 求和：与 _applyActivities 同一口径（见那里的注释）
+      const keys = ClashManager._preBuffKeys(pre);
+      if (!targetActor || !keys.length) return false;
       const buffs = targetActor.system?.buffs ?? [];
-      const found = buffs.find(b => b.type === pre.buff || b.name === pre.buff);
-      // 没有这条 BUFF ≠ 这条 BUFF 为 0（与 _applyActivities 里的判定保持一致）：
+      const found = keys.map(k => buffs.find(b => b.type === k || b.name === k) ?? null);
+      // 一条都没有 ≠ 和为 0（与 _applyActivities 里的判定保持一致）：
       // 身上根本没有时本条不成立，否则「拥有 0 层【光札】」对谁都恒真，[反应] 会一直触发
-      if (!found) return false;
-      const have  = (pre.compareDim ?? "stacks") === "intensity"
-        ? (found.intensity ?? 0) : (found.stacks ?? 0);
+      if (!found.some(Boolean)) return false;
+      const dim   = (pre.compareDim ?? "stacks") === "intensity" ? "intensity" : "stacks";
+      const have  = found.reduce((s, f) => s + (f?.[dim] ?? 0), 0);
       return ClashManager._cmp(have, pre.comparison ?? "eq", pre.stacks ?? 0);
     }
 
     if (type === "baseAttr") {
       if (!targetActor) return false;
       const curVal = ClashManager._getAttrVal(targetActor, pre.attrType ?? "hp");
+      // [反应] 不吃倍数，但勾了「每」时比较符是没意义的，按「≥N」判
+      if (pre.perEach) {
+        const n = Math.max(1, ClashManager._parseThreshold(
+          pre.attrValue ?? "0", targetActor, pre.attrType ?? "hp") || 1);
+        return curVal >= n;
+      }
       const threshold = ClashManager._parseThreshold(pre.attrValue ?? "0", targetActor, pre.attrType ?? "hp");
       return ClashManager._cmp(curVal, pre.comparison ?? "lt", threshold);
     }

@@ -169,7 +169,67 @@ LIMBUSCOMPANY.MAX_LEVEL = 50;
  * 满级 50 ÷ 3 = 16 次。可选的技能不限于已装备的 7 个——
  * 技能列表里没装上去的（含要「强化 Lv.3 技能」的那些）同样能挑。
  */
-LIMBUSCOMPANY.TRAIN_UPGRADE_EVERY = 3;
+/**
+ * 学习点数：升 1 级得 1 点，**可以存着**不必当场花掉。
+ * 强化一个技能的训练等级要花点数，价格看**技能自身的等级**（不是要升到第几阶）——
+ * 主力 Lv.3 技能升一阶就要 5 点，杂鱼 Lv.1 只要 1 点。
+ * 旧规则是「每 3 级白给一次名额、不论强弱」，6 级就能把 Lv.3 拉满；
+ * 现在同样到 6 级只有 6 点，够把 Lv.3 升一阶多一点，剩下的得攒。
+ */
+LIMBUSCOMPANY.LEARN_POINTS_PER_LEVEL = 1;
+
+/**
+ * 强化一阶的花费 = 阶段价 + 技能等级加成。
+ *
+ * 两个因子分开的理由：原来只按技能 Lv. 收费（1/2/5），于是每一阶同价——
+ * Lv.1 技能两阶合计 2 点，角色 3 级就顶满；而 Ⅳ 阶那一跳明明是数值差距
+ * 最大的一阶，却和 Ⅱ→Ⅲ 一个价。
+ *
+ * 现在主要看**升到第几阶**。数值是按实际配置倒推的：一套 7 张
+ *（4×Lv.1 + 2×Lv.2 + 守备 Lv.1）、每升 1 级得 1 点——
+ *   · 15 级（14 点）：7 张全部 Ⅱ→Ⅲ，恰好花完；
+ *   · 29 级（28 点）：再全部 Ⅲ→Ⅳ，多数技能就此封顶；
+ *   · Ⅴ 阶单价 6（Lv.3 为 8）＝ 三阶的量，一个角色全程只推得动两三张。
+ * 14 次强化摊 29 点，所以每次必须压在 2 点上下——Ⅳ 阶收 5 点那种配法
+ * 在这套节奏里是付不起的（7 张就要 35 点）。
+ */
+LIMBUSCOMPANY.TRAIN_STAGE_COST = { 2: 1, 3: 2, 4: 2, 5: 6 };
+LIMBUSCOMPANY.TRAIN_LEVEL_ADD  = { 1: 0, 2: 0, 3: 2 };
+
+/**
+ * 等级加成从第几阶开始计入。前两阶人人平价（谁都升得起 Ⅲ），
+ * 差距只在 Ⅳ/Ⅴ 体现——否则 Lv.3 技能连入门都比别人贵。
+ */
+LIMBUSCOMPANY.TRAIN_LEVEL_ADD_FROM = 4;
+
+/**
+ * 升到某一阶所需的**角色等级**门槛。
+ *
+ * 价格只管总量、管不住投向：14 点平摊是 7 张全 Ⅲ，但玩家大可以把点数
+ * 全堆在一张卡上——4 点就能把它推到 Ⅳ，也就是角色 5 级。门槛负责把
+ * 前期的上限钉死，攒下的点数不作废，到点再花。
+ */
+LIMBUSCOMPANY.TRAIN_STAGE_MIN_LEVEL = { 3: 1, 4: 15, 5: 30 };
+
+/** 升到 `toStage` 阶所需的角色等级；没配的阶不设门槛 */
+LIMBUSCOMPANY.trainStageMinLevel = (toStage) =>
+  LIMBUSCOMPANY.TRAIN_STAGE_MIN_LEVEL[toStage] ?? 1;
+
+/** 旧表，保留给可能引用它的宏；引擎本身已不再读 */
+LIMBUSCOMPANY.TRAIN_UPGRADE_COST = { 1: 1, 2: 2, 3: 5 };
+
+/**
+ * 取某个技能升到 `toStage` 阶的花费。
+ * 阶段缺省按最贵算（Ⅴ），等级缺省按 Lv.1 加成算——宁可贵，不要白给。
+ * @param {number} skillLevel 技能自身的 Lv.（1/2/3）
+ * @param {number} toStage    升到第几阶（2~5）
+ */
+LIMBUSCOMPANY.trainUpgradeCost = (skillLevel, toStage = 5) => {
+  const stage = LIMBUSCOMPANY.TRAIN_STAGE_COST[toStage] ?? 6;
+  const add   = (toStage >= (LIMBUSCOMPANY.TRAIN_LEVEL_ADD_FROM ?? 4))
+    ? (LIMBUSCOMPANY.TRAIN_LEVEL_ADD[skillLevel] ?? 0) : 0;
+  return stage + add;
+};
 
 /**
  * 从 Lv `level` 升到 Lv `level+1` 所需的经验值。

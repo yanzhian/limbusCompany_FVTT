@@ -25,9 +25,15 @@ const BG_ITEM_BLOCKED_TYPES = ["background", "panic", "skill"];
 /** 训练等级的罗马数字写法（规则书里 默认Ⅲ级 / 精通Ⅳ级 / 强化Ⅴ级） */
 export const TRAIN_NUMERALS = { 1: "Ⅰ", 2: "Ⅱ", 3: "Ⅲ", 4: "Ⅳ", 5: "Ⅴ" };
 
-/** 训练等级徽章素材；素材缺失时模板会退回纯文字罗马数字 */
-export const trainLevelIcon = (lv) =>
-  `systems/limbusCompany_FVTT/assets/icons/Base_icon/阶段等级${Number(lv) || 3}.webp`;
+/**
+ * 训练等级徽章素材；素材缺失时模板会退回纯文字罗马数字。
+ * Ⅰ～Ⅴ 都能取到路径——Ⅰ 目前没有素材，走的就是那条退回分支，
+ * 哪天补上 阶段等级1.webp 直接就显示了，不用改代码。
+ */
+export const trainLevelIcon = (lv) => {
+  const n = Math.min(5, Math.max(1, Number(lv) || 3));
+  return `systems/limbusCompany_FVTT/assets/icons/Base_icon/阶段等级${n}.webp`;
+};
 
 /**
  * 拖动 payload 里随身携带的物品"身份卡"：容器限制判定只看类型/分类/子类型，
@@ -56,6 +62,22 @@ export class LimbusItemSheet extends ItemSheet {
 
   /** 当前 sheet 绑定的所有 Title 卡 hover controller（activateListeners 时填充） */
   _titleCardCtrls = [];
+
+  /**
+   * 住在场景设施（营地 / 战利品 / 商人）身上的物品，观看门槛降到 NONE。
+   *
+   * 这些 Actor 对玩家的权限就是「无」——门槛交给距离守卫，写操作走 GM
+   * socket 代执行。可**内嵌物品的权限跟着宿主走**，于是仓库里的箱子双击
+   * 打不开：DocumentSheet.render 先拿 viewPermission（默认 LIMITED）挡下了。
+   * 只放开"看"，能不能改仍由 isEditable 决定（对玩家依旧是否）。
+   */
+  constructor(...args) {
+    super(...args);
+    const hostType = this.object?.parent?.type;
+    if (["camp", "loot", "merchant"].includes(hostType)) {
+      this.options.viewPermission = CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
+    }
+  }
 
   /* ─── 默认选项 ──────────────────────────────────────────────────────────── */
 
@@ -118,7 +140,7 @@ export class LimbusItemSheet extends ItemSheet {
     if (it.type !== "skill") return "";
     const src = it.toObject().system ?? {};
     if (src.type === "ego") return src.egoForm === "corrode" ? "corrode." : "";
-    const key = `lv${src.trainLevel ?? 3}`;
+    const key = `lv${src.trainLevel ?? 2}`;
     return src.trainForms?.[key]?.initialized ? `trainForms.${key}.` : "";
   }
 
@@ -171,13 +193,13 @@ export class LimbusItemSheet extends ItemSheet {
 
   /** 顶层数据代表的那一阶 */
   get _trainBaseLevel() {
-    return this.item.toObject().system?.trainBaseLevel ?? 3;
+    return this.item.toObject().system?.trainBaseLevel ?? 2;
   }
 
   /** 这张卡上已经写过数据的训练等级，从小到大；顶层那一套算作 baseLevel 一档 */
   get _trainLevels() {
     const src = this.item.toObject().system ?? {};
-    const set = new Set([this._trainBaseLevel, src.trainLevel ?? 3]);
+    const set = new Set([this._trainBaseLevel, src.trainLevel ?? 2]);
     for (let i = 1; i <= 5; i++) {
       if (src.trainForms?.[`lv${i}`]?.initialized) set.add(i);
     }
@@ -185,9 +207,19 @@ export class LimbusItemSheet extends ItemSheet {
   }
 
   /**
+   * 训练等级徽章能不能点。
+   *
+   * 轮转会真的改写 system.trainLevel（整张卡换一套数值），不是纯展示，
+   * 所以锁上时只留给 GM；玩家想切得先解锁，跟卡面其他可编辑项一个规矩。
+   */
+  get _canToggleTrain() {
+    return this.isEditable && (game.user.isGM || !this.isLocked);
+  }
+
+  /**
    * 训练等级徽章：
-   *   · 左键       —— 在这张卡已有的几阶之间轮转（锁定状态下也能看）
-   *   · Shift+左键 —— 解锁时新开一阶（Ⅲ→Ⅳ→Ⅴ），用当前那一套数值打底
+   *   · 左键       —— 在这张卡已有的几阶之间轮转（锁定时仅 GM）
+   *   · Shift+左键 —— 解锁时新开一阶（当前阶 +1，最高 Ⅴ），用当前那一套数值打底
    *   · 右键       —— 删掉当前这一阶（见 _onTrainLevelDelete）
    * 新建单独放在 Shift 上：轮转是高频操作，不该顺手就多出一阶数据。
    */
@@ -195,8 +227,9 @@ export class LimbusItemSheet extends ItemSheet {
     event.preventDefault();
     const src     = this.item.toObject().system ?? {};
     const levels  = this._trainLevels;
-    const cur     = src.trainLevel ?? 3;
+    const cur     = src.trainLevel ?? 2;
     const idx     = levels.indexOf(cur);
+    if (!this._canToggleTrain) return;
     const canEdit = this.isEditable && !this.isLocked;
 
     if (!(event.shiftKey && canEdit && cur < 5)) {
@@ -229,6 +262,7 @@ export class LimbusItemSheet extends ItemSheet {
       [`system.trainForms.${key}.noEquip`]:      !!val("noEquip", false),
       [`system.trainForms.${key}.coverDefense`]: !!val("coverDefense", false),
       [`system.trainForms.${key}.noClash`]:      !!val("noClash", false),
+      [`system.trainForms.${key}.duality`]:      !!val("duality", false),
       [`system.trainForms.${key}.sanityCost`]:   val("sanityCost", 0),
       [`system.trainForms.${key}.stellarCost`]:  val("stellarCost", 1),
       [`system.trainForms.${key}.weaponRestriction`]: val("weaponRestriction", "") || "",
@@ -243,7 +277,7 @@ export class LimbusItemSheet extends ItemSheet {
     event.preventDefault();
     if (!this.isEditable || this.isLocked) return;
     const src = this.item.toObject().system ?? {};
-    const cur = src.trainLevel ?? 3;
+    const cur = src.trainLevel ?? 2;
     if (!src.trainForms?.[`lv${cur}`]?.initialized) return;   // 顶层那一套
     const ok = await Dialog.confirm({
       title: "删除训练等级",
@@ -321,8 +355,8 @@ export class LimbusItemSheet extends ItemSheet {
       context.egoFormLabel = corrode ? "侵蚀" : "觉醒";
 
       // ── 训练等级（基础 / 守备技能；E.G.O 用觉醒/侵蚀，两者不叠加）──────
-      const tLv   = src.trainLevel ?? 3;
-      const tBase = src.trainBaseLevel ?? 3;
+      const tLv   = src.trainLevel ?? 2;
+      const tBase = src.trainBaseLevel ?? 2;
       const tKey  = `lv${tLv}`;
       const tSrc  = (!context.isEgo && src.trainForms?.[tKey]?.initialized)
         ? src.trainForms[tKey] : null;
@@ -334,12 +368,17 @@ export class LimbusItemSheet extends ItemSheet {
       context.trainIsBase    = tLv === tBase;
       // 这张卡到底有没有"同名卡"（多阶数值），有才值得显示成可点的轮转徽章
       context.trainMulti     = this._trainLevels.length > 1;
+      // 锁定时只有 GM 能切阶；玩家看到的是个不可点的徽章
+      context.trainCanToggle = this._canToggleTrain;
 
       // 表单字段前缀：写进当前形态自己那一套
       //   侵蚀 → system.corrode.*；非基础阶的训练等级 → system.trainForms.lvN.*
       context.fp = corrode ? "system.corrode."
                  : tSrc   ? `system.trainForms.${tKey}.`
                           : "system.";
+      // {{editor}} 的 target 只能整串传，模板里拼不出来（没有 concat 助手），
+      // 所以这里先拼好。少了它就会退回 system.effectDesc，把高阶的描述写进打底那一阶。
+      context.fpDescTarget = `${context.fp}effectDesc`;
       // 侵蚀形态没有自己的 diceType / 三个布尔 / 反击类型（E.G.O 两形态共用这些），
       // 训练等级则每阶各存一份 —— 这两处前缀因此要分开算
       context.fpDice   = corrode ? "system." : context.fp;
@@ -1689,8 +1728,9 @@ export class LimbusItemSheet extends ItemSheet {
     const sourceActor = dropped?.parent ?? null;
 
     // 同一角色背包内的技能：仅存引用，不复制不删除
+    // 允许同一张技能重复收录——一本书可以放 3 份【鹤斩】（份数即重复条目，
+    // 槽位按下标渲染，各占一格）。CSV 的「技能」列同样按份数写入，两边口径一致。
     if (dropped && bookActor && sourceActor && sourceActor.id === bookActor.id) {
-      if (skills.some(s => s.uuid === dropped.uuid)) return void ui.notifications.warn("该技能已在技能书中。");
       skills.push({ uuid: dropped.uuid, itemData: null });
       return void await this.item.update({ "system.skills": skills });
     }
@@ -2522,7 +2562,7 @@ const sinColor    = cfg.SIN_COLORS?.[sys.sinType] ?? "#5F3E21";
   const descText    = linkifyHtml(sys.effectDesc ?? sys.description ?? "");
 
   // 训练等级徽章：基础/守备技能才有（E.G.O 走觉醒/侵蚀）。素材缺失时退回罗马数字。
-  const trainLv = sys.type === "ego" ? 0 : (sys.trainLevel ?? 3);
+  const trainLv = sys.type === "ego" ? 0 : (sys.trainLevel ?? 2);
   const trainIcoHtml = trainLv ? `<img src="${trainLevelIcon(trainLv)}" class="tc-train-ic"
        alt="${TRAIN_NUMERALS[trainLv] ?? trainLv}" title="训练等级 ${TRAIN_NUMERALS[trainLv] ?? trainLv}"
        onerror="this.outerHTML='<span class=&quot;tc-train-num&quot;>${TRAIN_NUMERALS[trainLv] ?? trainLv}</span>'">` : "";
@@ -2542,6 +2582,7 @@ const sinColor    = cfg.SIN_COLORS?.[sys.sinType] ?? "#5F3E21";
   const flags = [];
   if (sys.noEquip)        flags.push(`<span class="tcs-flag f-noequip">无法装备</span>`);
   if (sys.noClash)        flags.push(`<span class="tcs-flag f-noclash">无法拼点</span>`);
+  if (sys.duality)        flags.push(`<span class="tcs-flag f-duality">二元性</span>`);
   if (sys.coverDefense)   flags.push(`<span class="tcs-flag f-cover">援护防御</span>`);
   if (sys.indiscriminate) flags.push(`<span class="tcs-flag f-indis">无差别攻击</span>`);
 
@@ -2810,6 +2851,7 @@ function _activityEffectLabels() {
     { value: "triggerBuff",  label: "触发BUFF" },
     { value: "useSkill",     label: "使用技能" },
     { value: "diceTypeChg",  label: "骰子类型" },
+    { value: "noClashChg",   label: "无法拼点" },
     { value: "rangeChg",     label: "范围修改" },
     { value: "extraDamage",  label: "追加伤害" },
     { value: "relatedSkillConvert", label: "相关技能转换" },
@@ -2996,7 +3038,7 @@ function _buildCondRow(cond, idx, cfg) {
           <option value="useSin"      ${condType === "useSin"      ? "selected" : ""}>使用罪孽</option>
           <option value="background"  ${condType === "background"  ? "selected" : ""}>背景</option>
           <option value="equipped"    ${condType === "equipped"    ? "selected" : ""}>已装备</option>
-          <option value="allyTag"     ${condType === "allyTag"     ? "selected" : ""}>友方存在</option>
+          <option value="allyTag"     ${condType === "allyTag"     ? "selected" : ""}>友方存在（目标选「本队全部」＝判定本次目标是友方）</option>
           <option value="equipSlotCategory" ${condType === "equipSlotCategory" ? "selected" : ""}>装备分类</option>
           <option value="fieldResource" ${condType === "fieldResource" ? "selected" : ""}>公用场地</option>
           <option value="sinResource"   ${condType === "sinResource"   ? "selected" : ""}>罪孽资源</option>
@@ -3039,9 +3081,21 @@ function _buildCondRow(cond, idx, cfg) {
         <span class="ae-cond-attr-sec" ${isAttrSec ? "" : 'style="display:none"'}>
           <label>属性</label>
           <select class="ae-sel cond-attr-type">${attrTypeOpts}</select>
-          <select class="ae-sel cond-comparison">${cmpOpts}</select>
+          <!-- 勾了「每」之后比较符没有意义（问的是有几个 N，不是够不够 N），所以藏掉 -->
+          <span class="ae-cond-attr-cmp" ${cond?.perEach ? 'style="display:none"' : ""}>
+            <select class="ae-sel cond-comparison">${cmpOpts}</select>
+          </span>
           <input class="ae-input-sm cond-attr-value" type="text"
-                 value="${_esc(cond?.attrValue ?? "")}" placeholder="50 或 5%">
+                 value="${_esc(cond?.attrValue ?? "")}"
+                 placeholder="${cond?.perEach ? "每N点" : "50 或 5%"}">
+          <label title="勾选后，属性值本身成为后续效果的倍数（每 N 点算一次）">
+            <input type="checkbox" class="cond-attr-pereach" ${cond?.perEach ? "checked" : ""}> 每
+          </label>
+          <span class="ae-cond-attr-max" ${cond?.perEach ? "" : 'style="display:none"'}>
+            <label>最大倍数</label>
+            <input class="ae-input-sm cond-attr-max" type="number" min="0"
+                   value="${cond?.maxTimes ?? 0}" placeholder="0=无限">
+          </span>
         </span>
         <!-- 使用技能：名称/标签 与 等级 均可选，填了的才检查、两个都填则需同时满足 -->
         <span class="ae-cond-skill-sec" ${isSkillSec ? "" : 'style="display:none"'}>
@@ -3411,6 +3465,7 @@ function _buildEffectRow(eff, idx, cfg) {
   // 来源只保留 [标签+等级] 与 [技能名字]；旧数据的 uuid / equipped 一律回落为标签模式
   const useSkillRef    = eff?.skillRef === "name" ? "name" : "tag";
   const isDiceTypeChg  = type === "diceTypeChg";
+  const isNoClashChg   = type === "noClashChg";
   const isRangeChg     = type === "rangeChg";
   const isExtraDamage  = type === "extraDamage";
   const isRelConvert   = type === "relatedSkillConvert";
@@ -3422,7 +3477,7 @@ function _buildEffectRow(eff, idx, cfg) {
   const roundOpts  = _ROUND_OPTIONS
     .map(v => `<option value="${v}" ${roundVal === v ? "selected" : ""}>${v}</option>`).join("");
   const formulaVal = _esc(eff?.value ?? "");
-  const isValSec   = !isBuff && !isTriggerBuff && !isRandomBuff && !isUseSkill && !isDiceTypeChg && !isRelConvert && !isFieldEff && !isPanicSwap;
+  const isValSec   = !isBuff && !isTriggerBuff && !isRandomBuff && !isUseSkill && !isDiceTypeChg && !isNoClashChg && !isRelConvert && !isFieldEff && !isPanicSwap;
   return `
     <div class="ae-row ae-eff-row">
       <div class="ae-row-hd">
@@ -3537,6 +3592,17 @@ function _buildEffectRow(eff, idx, cfg) {
             <option value="unbreakable" ${(eff?.diceTypeVal ?? "normal") === "unbreakable" ? "selected" : ""}>不可摧毁</option>
           </select>
         </span>
+        <span class="ae-eff-noclashchg-sec" ${isNoClashChg ? "" : 'style="display:none"'}>
+          <label>无法拼点</label>
+          <select class="ae-sel eff-noclash-val">
+            <option value="on"  ${eff?.noClashVal === false ? "" : "selected"}>变为【无法拼点】</option>
+            <option value="off" ${eff?.noClashVal === false ? "selected" : ""}>解除【无法拼点】</option>
+          </select>
+          <label class="ae-inline-check" title="默认只在本次攻击内有效，[攻击后] 自动还原；勾上则永久写进卡里">
+            <input type="checkbox" class="eff-noclash-perm" ${eff?.durMode === "permanent" ? "checked" : ""}>
+            永久
+          </label>
+        </span>
         <span class="ae-eff-rangechg-sec" ${isRangeChg ? "" : 'style="display:none"'}>
           <label>攻击方式</label>
           <select class="ae-sel eff-range-mode">
@@ -3584,15 +3650,18 @@ function _buildEffectRow(eff, idx, cfg) {
                  value="${_esc(eff?.relSkillName ?? "")}" placeholder="技能名字（在背包/技能列表中检索）" style="width:130px;" autocomplete="off">
           <label>时长</label>
           <select class="ae-sel eff-relconvert-duration">${
-            [["permanent","永久"],["afterUse","使用一次后还原"],
-             ["afterClash","本次结算后还原"],["endOfTurn","本回合结束时还原"]]
+            [["afterUse","使用一次后还原"],["afterClash","本次结算后还原"],
+             ["endOfTurn","本回合结束时还原"],["untilRest","长休时还原"],
+             ["permanent","永久（长休也不还原）"]]
               .map(([v,l]) => `<option value="${v}" ${(eff?.relDuration ?? "permanent") === v ? "selected" : ""}>${l}</option>`)
               .join("")
           }</select>
           <span class="ae-eff-relconvert-hint">替换本技能在角色技能槽中的位置（在背包/技能列表按名字检索目标技能）。
           「还原」由这条转换自己负责，目标技能上<strong>不需要</strong>再写一条转回去——那样会让共用同一强化形态的其他路径也被一起还原。
           <br>【使用一次后还原】：换上来的形态被真正投出去一次后还原；多个槽位（如基础槽＋守备槽）换成同一张时，
-          任一边用掉，另一边也一并还原——整体只算一次。</span>
+          任一边用掉，另一边也一并还原——整体只算一次。
+          <br>【长休时还原】：没有更早的到期条件，一直留到下次长休。想让状态跨战斗保留但别永远赖着，用这个。
+          <br>【永久】：<strong>长休也不还原</strong>，只能靠另一条转换换回来——确定要一直留着才选。</span>
         </span>
         </div>
       </div>
@@ -3786,6 +3855,13 @@ function _bindCondType(html) {
   html.find(".cond-equip-pereach").off("change").on("change", function () {
     $(this).closest(".ae-cond-row").find(".ae-cond-equip-max").toggle(this.checked);
   });
+  html.find(".cond-attr-pereach").off("change").on("change", function () {
+    const row = $(this).closest(".ae-cond-row");
+    row.find(".ae-cond-attr-max").toggle(this.checked);
+    // 「每」模式下比较符无意义，藏掉免得误以为还要配
+    row.find(".ae-cond-attr-cmp").toggle(!this.checked);
+    row.find(".cond-attr-value").attr("placeholder", this.checked ? "每N点" : "50 或 5%");
+  });
   html.find(".cond-pern-dim").off("change").on("change", function () {
     const row   = $(this).closest(".ae-cond-row");
     const type  = row.find(".cond-type").val();
@@ -3895,21 +3971,23 @@ function _bindEffType(html) {
     const isTriggerBuff = type === "triggerBuff";
     const isUseSkill    = type === "useSkill";
     const isDiceTypeChg = type === "diceTypeChg";
+    const isNoClashChg  = type === "noClashChg";
     const isExtraDamage = type === "extraDamage";
     const isRelConvert  = type === "relatedSkillConvert";
     const isFieldEff    = type === "fieldResource";
     const isPanicSwap   = type === "panicCardSwap";
-    row.find(".ae-eff-target-sec").toggle(!isUseSkill && !isDiceTypeChg && !isRelConvert && !isFieldEff);
+    row.find(".ae-eff-target-sec").toggle(!isUseSkill && !isDiceTypeChg && !isNoClashChg && !isRelConvert && !isFieldEff);
     row.find(".ae-eff-field-sec").toggle(isFieldEff);
     row.find(".eff-field-stacks").attr("placeholder", _effValuePlaceholder("hpAdj"));
     row.find(".ae-eff-round-sec").toggle(isAddBuff);
     row.find(".ae-eff-buff-sec").toggle(isBuff);
-    row.find(".ae-eff-val-sec").toggle(!isBuff && !isTriggerBuff && !isRandomBuff && !isUseSkill && !isDiceTypeChg && !isRelConvert && !isFieldEff && !isPanicSwap);
+    row.find(".ae-eff-val-sec").toggle(!isBuff && !isTriggerBuff && !isRandomBuff && !isUseSkill && !isDiceTypeChg && !isNoClashChg && !isRelConvert && !isFieldEff && !isPanicSwap);
     row.find(".eff-value").attr("placeholder", _effValuePlaceholder(type));
     row.find(".ae-eff-trig-sec").toggle(isTriggerBuff);
     row.find(".ae-eff-random-sec").toggle(isRandomBuff);
     row.find(".ae-eff-useskill-sec").toggle(isUseSkill);
     row.find(".ae-eff-dicetypechg-sec").toggle(isDiceTypeChg);
+    row.find(".ae-eff-noclashchg-sec").toggle(isNoClashChg);
     row.find(".ae-eff-rangechg-sec").toggle(type === "rangeChg");
     row.find(".ae-eff-extradmg-sec").toggle(isExtraDamage);
     row.find(".ae-eff-relconvert-sec").toggle(isRelConvert);
@@ -3933,12 +4011,17 @@ function _readActivityForm(html, original) {
     const $r      = $(el);
     const condType = $r.find(".cond-type").val() || "hasBuff";
     if (condType === "baseAttr") {
+      const attrPer = $r.find(".cond-attr-pereach").is(":checked");
       preconditions.push({
         type:       "baseAttr",
         target:     $r.find(".cond-target").val() || "self",
         attrType:   $r.find(".cond-attr-type").val() || "hp",
         comparison: $r.find(".cond-comparison").val() || "lt",
         attrValue:  $r.find(".cond-attr-value").val()?.trim() || "0",
+        ...(attrPer ? {
+          perEach:  true,
+          maxTimes: parseInt($r.find(".cond-attr-max").val()) || 0,
+        } : {}),
         ..._readBgTagMeta($r, "cond"),
       });
     } else if (condType === "useSkill") {
@@ -4168,6 +4251,15 @@ function _readActivityForm(html, original) {
         skillName:  skillRef === "name" ? ($r.find(".eff-skill-name").val()?.trim() || "") : "",
         reactTarget: $r.find(".eff-react-target").val() || "defender",
         ..._readBgTagMeta($r, "eff"),
+      });
+      return;
+    }
+    if (type === "noClashChg") {
+      effects.push({
+        type,
+        noClashVal: $r.find(".eff-noclash-val").val() !== "off",
+        // 默认临时（[攻击后] 还原）；勾了「永久」才写死进卡里
+        durMode:    $r.find(".eff-noclash-perm").is(":checked") ? "permanent" : "attack",
       });
       return;
     }
