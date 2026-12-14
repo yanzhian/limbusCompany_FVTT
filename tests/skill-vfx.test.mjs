@@ -51,3 +51,27 @@ test("自定义选项仅在当前技能可见，复制后广播使用副本 UUID
   assert.equal(effectOptions(copy).find(o => o.selected).id, project.id);
   assert.deepEqual(effectRef({ uuid: "Item.copy", system: copy }), { id: project.id, uuid: "Item.copy" });
 });
+
+test("V3 回锋使用轨迹中点，支持六张新贴图及命中反馈", () => {
+  const p = { ...preset(0), version: 3, style: 3, orbit: true, hold: 40, kick: 4 };
+  p.layers = p.layers.slice(0, 6).map((l, i) => ({ ...l, tex: "t" + (11 + i) }));
+  const project = read(p);
+  assert.deepEqual(project.token.pos, p.path[1]);
+  assert.deepEqual([project.hold, project.kick], [40, 4]);
+  assert.equal(project.layers[5].tex, "t16");
+  for (const patch of [{hold: 131}, {kick: 19}, {orbit: "false"}, {version: 4}]) {
+    assert.throws(() => read({ ...p, ...patch }));
+  }
+  for (const patch of [{tex: "t17"}, {grain: "text"}, {flat: 1}]) {
+    assert.throws(() => read({ ...p, layers: [{...p.layers[0], ...patch}] }));
+  }
+});
+
+test("V3 另存的旧工程沿用贝塞尔轨迹和旧画风", () => {
+  const old = read(preset(1));
+  const saved = read({ ...preset(1), version: 3 });
+  assert.deepEqual(saved.token, old.token);
+  assert.equal(saved.style, undefined);
+  assert.deepEqual(saved.layers, old.layers);
+  assert.deepEqual([saved.hold, saved.kick], [0, 0]);
+});

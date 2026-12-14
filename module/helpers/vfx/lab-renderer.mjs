@@ -1,5 +1,5 @@
-// 移植自 VFX-Lab-Offline-v2.html。仅保留蒙版生成和逐帧绘制，画布原点为虚拟 Token 中心。
-import { point } from "./lab-project.mjs";
+// 移植自 VFX LAB Offline V2 / V3。仅保留蒙版生成和逐帧绘制，画布原点为虚拟 Token 中心。
+import { point, contact } from "./lab-project.mjs";
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)),
   rng = (s) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296,
   make = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h }),
@@ -136,12 +136,69 @@ function extraTexture(i) {
   return a;
 }
 
+// V3 的折锋、锥影、掠线、针芒、飞墨、碎岩。
+function v3Texture(id) {
+  let a = make(1400, 200),
+    c = a.getContext("2d"),
+    r = rng(432 + id);
+  function poly(p, alpha = 1) {
+    c.globalAlpha = alpha;
+    c.fillStyle = "white";
+    c.beginPath();
+    for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+    c.closePath();
+    c.fill();
+  }
+  if (id === 11) {
+    poly([0, 102, 435, 74, 917, 50, 1260, 83, 1400, 99, 990, 124, 483, 145]);
+    for (let k = 0; k < 53; k++) {
+      let x = r() * 1180,
+        y = 100 + (r() - 0.5) * 169 * Math.sin((PI * x) / 1400);
+      poly(
+        [x, y, x + 80 * r(), y + 11 * r(), Math.min(1400, x + r() * 570), 97 + (y - 97) * 0.5],
+        0.2 + r() * 0.8,
+      );
+    }
+  } else if (id === 12) {
+    poly([0, 99, 1200, 81, 890, 16, 1400, 100, 914, 182, 1180, 122, 138, 111]);
+    for (let k = 0; k < 55; k++) {
+      let x = r() * 1150,
+        y = r() * 192;
+      poly([x, y, 1400, 100, x + 140, y + (100 - y) * 0.26], r() * 0.64);
+    }
+  } else if (id === 13) {
+    for (let k = 0; k < 29; k++) {
+      let x = r() * 570,
+        y = r() * 199,
+        z = 750 + r() * 649;
+      poly([x, y, z, 100 + (y - 100) * 0.65, x + r() * 280, y + 1 + r() * 8], 0.27 + r() * 0.73);
+    }
+  } else if (id === 14) {
+    poly([0, 100, 1010, 72, 1400, 100, 1010, 126]);
+  } else if (id === 15) {
+    a.width = 200;
+    c.fillStyle = "white";
+    c.beginPath();
+    c.ellipse(100, 100, 83, 49, 0.22, 0, PI * 2);
+    c.fill();
+    poly([123, 63, 199, 97, 127, 130]);
+  } else {
+    poly([0, 115, 380, 93, 600, 14, 789, 41, 819, 111, 1350, 101, 842, 147, 524, 179, 470, 125]);
+    for (let k = 0; k < 38; k++) {
+      let x = r() * 1240,
+        y = r() * 200;
+      poly([x, y, x + r() * 110, y - 14, x + r() * 231, y + 7]);
+    }
+  }
+  return a;
+}
+
 // 同一帧的曲线逐层绘制、立即合成，可共用临时画布。
 let scratch;
 const masks = new Map();
 function mask(id) {
   const i = Number(id.slice(1));
-  if (!masks.has(id)) masks.set(id, i < 8 ? texture(i) : extraTexture(i));
+  if (!masks.has(id)) masks.set(id, i < 8 ? texture(i) : i <= 10 ? extraTexture(i) : v3Texture(i));
   return masks.get(id);
 }
 
@@ -185,10 +242,16 @@ export async function prepareRenderer(P) {
     images.push(tinted.get(key));
   }
   scratch ??= make(1600, 960);
-  const curve = (u) => point(P.path, u);
+  // 旧工程被 V3 重新保存后 version 也会变成 3，仅 style 决定是否使用新动效。
+  const hot = P.style === 3;
+  const curve = (u) => point(P.path, u, P.orbit);
+  const [hx, hy] = contact(P);
   function special(c, l, im, w, f, progress) {
     if (l.type === 3) {
-      let z = w * (0.17 + 1.03 * (1 - (1 - clamp(f * 4)) ** 3) - 0.26 * f);
+      if (P.version === 3) c.scale(1, l.aspect / 100);
+      let z = hot
+        ? w * (0.77 + 0.32 * clamp(f * 6))
+        : w * (0.17 + 1.03 * (1 - (1 - clamp(f * 4)) ** 3) - 0.26 * f);
       c.rotate(0.15 * f);
       c.drawImage(im, -z / 2, -z / 2, z, z);
     } else if (l.type === 4) {
@@ -197,8 +260,7 @@ export async function prepareRenderer(P) {
       c.rotate(f * 0.35);
       c.drawImage(im, -z / 2, -z / 2, z, z);
     } else {
-      let [hx, hy] = curve(0.64),
-        [x, y] = P.path[0],
+      let [x, y] = P.path[0],
         [a, b] = P.path[2],
         len = l.length || Math.hypot(hx - x, hy - y),
         tail = l.pierce || Math.hypot(a - hx, b - hy);
@@ -209,20 +271,35 @@ export async function prepareRenderer(P) {
       if (end > begin) c.drawImage(im, -len + begin, -w / 2, end - begin, w);
     }
   }
-  return function render(c, t, s = 1) {
+  return function render(c, t, s = 1, shake = true) {
     c.save();
     c.translate(P.offset[0] - P.token.pos[0], P.offset[1] - P.token.pos[1]);
-    let [hx, hy] = curve(0.64);
+    const dt = t - P.hit;
+    const force = shake && dt >= 0 ? P.kick * clamp(1 - dt / 116) ** 2 : 0;
+    if (force) c.translate(Math.cos(dt * 0.154) * force, Math.sin(dt * 0.235) * force * 0.72);
     for (let j = P.layers.length - 1; j >= 0; j--) {
       let l = P.layers[j],
         f = (t - l.start) / l.duration;
       if (!l.show || f < 0 || f >= 1) continue;
+      // 跨越命中时刻的斩击和突刺先定格，再按剩余时间追上原时间轴。
+      if (P.hold && dt > 0 && l.start < P.hit && (l.type === 0 || l.type === 5)) {
+        const left = l.start + l.duration - P.hit;
+        const hold = Math.min(P.hold, left * 0.55);
+        f = (P.hit - l.start + (Math.max(0, dt - hold) * left) / (left - hold)) / l.duration;
+      }
       let im = images[j],
         w = l.w,
         fade = 1 - clamp((f - 0.43) / 0.57) ** 1.15,
         progress = clamp((f * 100) / l.reveal);
+      if (hot) {
+        if (l.type === 0 || l.type === 5) progress *= progress;
+        if (l.type === 3) fade = (1 - f) ** 1.7;
+        if (l.type === 1 && !l.flat) fade = (1 - f) ** 1.4;
+        if (l.type === 2) fade = 1 - f * f;
+      }
       c.save();
-      c.globalAlpha = (l.alpha / 100) * fade * clamp(f * 18);
+      const instant = hot && l.type >= 1 && l.type <= 3;
+      c.globalAlpha = (l.alpha / 100) * fade * (instant ? 1 : clamp(f * 18));
       c.globalCompositeOperation = ["source-over", "lighter", "screen", "multiply"][l.blend];
       c.translate(hx + l.x, hy + l.y);
       c.rotate((l.angle * PI) / 180);
@@ -235,9 +312,9 @@ export async function prepareRenderer(P) {
         c.translate(-hx, -hy);
         sc.setTransform(1, 0, 0, 1, 0, 0);
         sc.clearRect(0, 0, 1600, 960);
-        const n = 240,
-          from = clamp((f - 0.48) / 0.52) ** 2,
-          to = 1 - (1 - progress) ** 2;
+        const n = hot ? 360 : 240,
+          from = hot ? clamp((f - 0.38) / 0.62) ** 1.3 : clamp((f - 0.48) / 0.52) ** 2,
+          to = hot ? progress : 1 - (1 - progress) ** 2;
         for (let a = Math.floor(n * from); a < n * to; a++) {
           let u = a / n,
             v = (a + 1) / n,
@@ -260,11 +337,11 @@ export async function prepareRenderer(P) {
       } else if (l.type >= 3) {
         special(c, l, im, w, f, progress);
       } else if (l.type === 1) {
-        let z = w * (0.54 + 0.46 * clamp(f * 7) + 0.27 * f),
-          h = (z * im.height) / im.width;
+        let z = l.flat ? w : hot ? w * (0.89 + 0.2 * f) : w * (0.54 + 0.46 * clamp(f * 7) + 0.27 * f),
+          h = ((z * im.height) / im.width) * (l.flat ? 0.21 : 1);
         c.drawImage(im, -z / 2, -h / 2, z, h);
       } else {
-        let r = rng(l.tex === "t6" ? 529 : 943);
+        let r = rng(l.grain || (l.tex === "t6" ? 529 : 943));
         for (let k = 0; k < l.count; k++) {
           let a = l.cone === 360 ? r() * PI * 2 : ((r() - 0.5) * PI * l.cone) / 180,
             d = l.spread * (0.16 + r() ** 2 * 1.8) * (1 - (1 - f) ** 4),

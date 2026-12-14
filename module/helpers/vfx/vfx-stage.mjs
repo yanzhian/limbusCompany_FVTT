@@ -210,7 +210,7 @@ class WorldAttackVFX extends AttackVFX {
     c.rotate(e.aim);
     c.scale(e.scale, e.scale);
     const transform = c.getTransform();
-    e.project.render(c, age, Math.hypot(transform.a, transform.b));
+    e.project.render(c, age, Math.hypot(transform.a, transform.b), this.g.shake.amp > 0);
     c.restore();
   }
 
@@ -228,7 +228,7 @@ class WorldAttackVFX extends AttackVFX {
 
     // LAB 自带命中图层，沿用震动开关，避免再次生成原版光环与粒子。
     for (const e of this.effects) {
-      if (!e.project || e.contacted || this.time - e.start < e.project.hit) continue;
+      if (!e.project || e.project.ownShake || e.contacted || this.time - e.start < e.project.hit) continue;
       e.contacted = true;
       this.shake = Math.max(this.shake, this.g.shake.amp / 10);
     }

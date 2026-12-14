@@ -36,6 +36,8 @@ export async function loadEffect(ref, category, item) {
     const project = parseProject(typeof key === "number" ? JSON.stringify(preset(key)) : key);
     const ready = prepareRenderer(project).then(render => ({
       render, hit: project.hit, size: project.token.size,
+      // V3 即使把震动设为零也应尊重工程值，不叠加旧舞台的固定震动。
+      ownShake: project.version === 3,
     }));
     cache.set(key, ready);
     if (cache.size > 4) cache.delete(cache.keys().next().value);
