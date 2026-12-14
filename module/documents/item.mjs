@@ -210,6 +210,14 @@ export class SkillData extends foundry.abstract.TypeDataModel {
     });
 
     return {
+      // 整张技能卡共用，随 Item 复制。工程保存为 JSON 字符串，避免动态贴图键被展开。
+      vfxId: new fields.StringField({ required: true, initial: "auto" }),
+      vfxProjects: new fields.ArrayField(new fields.SchemaField({
+        id:   new fields.StringField({ required: true, blank: false }),
+        name: new fields.StringField({ required: true, blank: false }),
+        json: new fields.StringField({ required: true, blank: false }),
+      }), { required: true, initial: [] }),
+
       // 技能类型：basic / defense / ego
       type: new fields.StringField({ required: true, initial: "basic",
         choices: ["basic", "defense", "ego"] }),

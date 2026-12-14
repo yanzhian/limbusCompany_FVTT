@@ -4349,6 +4349,18 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
 }
 .limbuscompany .skill-card-related { border-color: #2A7A2A; }
 
+/* 四个操作在默认 460px 卡宽内等分，窄窗口允许换行。 */
+.limbuscompany .skill-sheet .skill-card-main { flex-shrink: 0; }
+.limbuscompany .skill-sheet .footer-actions { width: 100%; flex-wrap: wrap; }
+.limbuscompany .skill-sheet .footer-actions .sheet-btn {
+  flex: 1 0 auto; min-width: 0; width: auto; padding-inline: 5px;
+}
+.limbuscompany .skill-vfx-panel label { display: flex; align-items: center; gap: 6px; flex: 1; }
+.limbuscompany .skill-vfx-panel select { min-width: 0; flex: 1; }
+.limbuscompany .skill-vfx-panel .sheet-btn { min-width: 0; width: auto; }
+.limbuscompany .skill-vfx-panel .activity-name { overflow-wrap: anywhere; }
+.limbuscompany .skill-vfx-panel canvas { width: 100%; height: auto; background: #100e15; }
+
 /* 技能卡：flex 纵向布局，底部固定 */
 .limbuscompany .skill-sheet {
   display: flex; flex-direction: column; height: 100%;

@@ -1,0 +1,53 @@
+// 无需 Foundry，运行 node --test tests/skill-vfx.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { effectOptions, effectRef } from "../module/helpers/vfx/lab-library.mjs";
+import { PRESETS, preset } from "../module/helpers/vfx/lab-presets.mjs";
+import { parseProject, point } from "../module/helpers/vfx/lab-project.mjs";
+
+const read = project => parseProject(JSON.stringify(project));
+
+test("九个可独立选择的预设覆盖六种图层，旧技能默认自动匹配", () => {
+  const options = effectOptions({});
+  assert.deepEqual(options.filter(o => o.selected).map(o => o.id), ["auto"]);
+  assert.equal(new Set(PRESETS.map(p => p.id)).size, 9);
+  const types = new Set();
+  PRESETS.forEach(({id}, i) => {
+    const project = read(preset(i));
+    assert.equal(id, project.category + "-" + (i % 3 + 1));
+    assert.ok(options.some(o => o.id === id));
+    project.layers.forEach(l => types.add(l.type));
+  });
+  assert.deepEqual([...types].sort(), [0, 1, 2, 3, 4, 5]);
+});
+
+test("V1 使用默认命中点，V2 保留 Token 和偏移", () => {
+  const p = read(preset(0));
+  assert.deepEqual(p.token, { pos: point(p.path, 0.64), size: 160 });
+  const custom = read({ ...p, version: 2, token: { pos: [200,300], size: 210 }, offset: [-50, 12] });
+  assert.deepEqual(custom.offset, [-50, 12]);
+  assert.deepEqual(custom.token, { pos: [200,300], size: 210 });
+});
+
+test("拒绝越界参数、缺失贴图及外部 URL", () => {
+  const p = preset(4);
+  assert.throws(() => read({ ...p, layers: Array(41).fill(p.layers[0]) }));
+  assert.throws(() => read({ ...p, token: { size: 0, pos: [0,0] } }));
+  assert.throws(() => read({ ...p, hit: 1001 }));
+  for (const patch of [{count: 301}, {start: 999}, {tex: "u101"}, {tex: "t11"}]) {
+    assert.throws(() => read({ ...p, layers: [{...p.layers[0], ...patch}] }));
+  }
+  p.layers[0].tex = "u101";
+  p.textures = { u101: { src: "https://example.invalid/image.png" } };
+  assert.throws(() => read(p));
+});
+
+test("自定义选项仅在当前技能可见，复制后广播使用副本 UUID", () => {
+  const project = { id: "custom-1", name: "测试", json: JSON.stringify(preset(6)) };
+  const system = { vfxId: project.id, vfxProjects: [project] };
+  const copy = structuredClone(system);
+  system.vfxProjects = [];
+  assert.equal(effectOptions(system).find(o => o.selected).id, "auto");
+  assert.equal(effectOptions(copy).find(o => o.selected).id, project.id);
+  assert.deepEqual(effectRef({ uuid: "Item.copy", system: copy }), { id: project.id, uuid: "Item.copy" });
+});

@@ -10,6 +10,8 @@
  *   - 容器：自定义网格
  */
 
+import { effectOptions } from "../helpers/vfx/lab-library.mjs";
+import { bindSkillVfx } from "./skill-vfx.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
 import { SKILLBOOK_MAX_SLOTS, buildDiceFormula } from "../documents/item.mjs";
 import { CustomBuffRegistry, normalizeBuffType } from "../helpers/custom-buffs.mjs";
@@ -331,6 +333,9 @@ export class LimbusItemSheet extends ItemSheet {
 
     // ── 技能专用数据 ──────────────────────────────────────────────────────
     if (item.type === "skill") {
+      context.vfxExpanded = !!this._vfxExpanded;
+      context.vfxOptions = effectOptions(sys);
+      context.canEditVfx = this.isEditable && !this.isLocked;
       context.sinColor = cfg.SIN_COLORS?.[sys.sinType] ?? "#5F3E21";
       context.categoryIcon = _getCategoryIcon(sys.category);
       context.isBasic       = sys.type === "basic";
@@ -779,6 +784,10 @@ export class LimbusItemSheet extends ItemSheet {
     // 根元素同步锁定 class（供 CSS 选择器使用）
     if (this.isLocked) html.closest(".app").addClass("item-sheet-locked");
     else               html.closest(".app").removeClass("item-sheet-locked");
+
+    if (this.item.type === "skill") {
+      bindSkillVfx(this, html, ClashManager._vfxCategory(this.item));
+    }
 
     // ── Activity 编辑区折叠 ───────────────────────────────────────────────
     html.find(".activity-edit-toggle").on("click", this._onActivityToggle.bind(this));

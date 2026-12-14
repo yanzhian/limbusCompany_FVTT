@@ -352,6 +352,38 @@
         {{> systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs}}
       {{/if}}
 
+      {{#if vfxExpanded}}
+        <section class="activity-editor-panel skill-vfx-panel">
+          <div class="activity-editor-header">特效编辑器 · 仅此技能</div>
+          <div class="activity-row">
+            <label>演出效果
+              <select name="system.vfxId" {{#unless canEditVfx}}disabled{{/unless}}>
+                {{#each vfxOptions}}
+                  <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+                {{/each}}
+              </select>
+            </label>
+            <button type="button" class="vfx-preview sheet-btn">预览</button>
+          </div>
+          <canvas class="vfx-canvas" width="640" height="320" hidden></canvas>
+          <ul class="activity-list">
+            {{#each system.vfxProjects}}
+              <li class="activity-row">
+                <span class="activity-name">{{name}}</span>
+                {{#if ../canEditVfx}}
+                  <button type="button" class="vfx-delete sheet-btn" data-id="{{id}}">删除</button>
+                {{/if}}
+              </li>
+            {{/each}}
+          </ul>
+          {{#if canEditVfx}}
+            <button type="button" class="vfx-import sheet-btn">＋ 添加特效 JSON</button>
+          {{else}}
+            <div class="activity-empty">解锁技能卡后可选择、添加或删除特效</div>
+          {{/if}}
+        </section>
+      {{/if}}
+
     </div>{{!-- /skill-card-main --}}
 
   </div>{{!-- /equip-body --}}
@@ -365,7 +397,8 @@
       {{else}}
         <button class="item-start-clash sheet-btn">发起对抗</button>
       {{/if}}
-      <button class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+      <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+      <button type="button" class="vfx-edit-toggle sheet-btn" aria-expanded="{{vfxExpanded}}">特效管理器 {{#if vfxExpanded}}▼{{else}}▲{{/if}}</button>
     </div>
   </div>
 
