@@ -73,12 +73,12 @@ class LegacyBladeVFX {
     const m=MODES[mode]||MODES.sweep;
     return {mode,x,y,start:this.time,fit:this.fit,duration:m.duration,hits:m.hits.map(h=>({...h,seed:Math.random()*1000,sparks:this.makeSparks(h)}))};
   }
-  play(mode='sweep',x=this.width/2,y=this.height/2){
+  play(mode='sweep',x=this.width/2,y=this.height/2,roll){
     if(this.destroyed)return;
     this.preview=null;
     // Bound simultaneous sequences to keep repeated touch/click input responsive.
     if(this.effects.length>=5)this.effects.shift();
-    this.effects.push(this.build(mode,x,y));
+    this.effects.push(this.build(mode,x,y,roll));
     if(this.onActivity)this.onActivity(true);
     if(!this.raf){this.last=performance.now();this.raf=requestAnimationFrame(this.tick);}
   }
@@ -438,14 +438,16 @@ const ATTACKS={
 };
 
 class AttackVFX extends BladeVFX {
-  play(category='slash',x=this.width/2,y=this.height/2){
-    super.play(category,x,y);
+  play(category='slash',x=this.width/2,y=this.height/2,roll){
+    super.play(category,x,y,roll);
     return this.lastPick;
   }
-  build(category,x,y){
+  build(category,x,y,roll){
     category=ATTACKS[category]?category:'slash';
     const pool=ATTACKS[category].variants;
-    const h={...pool[Math.floor(Math.random()*pool.length)],seed:rand(0,1000)};
+    // 广播可指定本次抽签，独立预览仍在本地随机。
+    const pick = Number.isFinite(roll) && roll >= 0 && roll < 1 ? roll : Math.random();
+    const h={...pool[Math.floor(pick*pool.length)],seed:rand(0,1000)};
     if(h.family==='slash'){
       h.sparks=this.makeSparks(h).slice(0,h.heavy?29:18).map(p=>({...p,
         delay:this.contact(h)+rand(8,72),life:rand(180,390),len:p.len*.72,v:p.v*.82
@@ -659,8 +661,8 @@ class GarnishFX extends AttackVFX {
     return h.family === 'slash' ? this.contact(h) : (h.contactAt ?? 0);
   }
 
-  build(category, x, y) {
-    const e = super.build(category, x, y);
+  build(category, x, y, roll) {
+    const e = super.build(category, x, y, roll);
     const h = e.hits[0];
     e.garnish = {
       at: h.at + this.contactOf(h),
@@ -1349,8 +1351,8 @@ GarnishFX.prototype.drawClashes = function () {
 
 /* 招式的朝向：所有变体都加上 aim；lite 等级只留命中 */
 const _build = GarnishFX.prototype.build;
-GarnishFX.prototype.build = function (cat, x, y) {
-  const e = _build.call(this, cat, x, y);
+GarnishFX.prototype.build = function (cat, x, y, roll) {
+  const e = _build.call(this, cat, x, y, roll);
   for (const h of e.hits) h.rotate = (h.rotate ?? 0) + this.aim;
   // play(x,y) 得是「打在这里」，不是「效果原点在这里」。
   // 斩击各式的落点写在 h.impact 上（如 [187,6]），原来那张台子永远打在画面正中，

@@ -127,7 +127,7 @@ export class VfxStage {
     }
   }
 
-  static _play(project, sin, category, x, y, aim, tokenScale = 1) {
+  static _play(project, sin, category, x, y, aim, tokenScale = 1, roll) {
     // LAB 工程保留作者配色，避开罪孽画布的整层色相旋转。
     const { engine } = this._deck(project ? "" : sin);
     engine.scale = this.scale;
@@ -135,7 +135,7 @@ export class VfxStage {
     engine.vfxLevel = this.level;
     engine.g.shake.amp = this.shakeOn ? 7 : 0;
     if (project) engine.playProject(project, x, y, aim, tokenScale);
-    else engine.play(category, x, y);
+    else engine.play(category, x, y, roll);
     return { engine, hit: project?.hit ?? this._contactMs(engine) };
   }
 
@@ -143,12 +143,14 @@ export class VfxStage {
   static async strike({ sin, category = "slash", x, y, aim = 0, swings = 1, fx, tokenScale = 1 }) {
     if (!this.enabled) return;
     const generation = this._generation;
-    const project = await this._resolve(fx, category);
     const n = Math.max(1, Math.min(8, swings | 0));
+    // 兼容旧版单个引用。新版每次挥击单独抽取，所有客户端按相同顺序播放。
+    const refs = Array.from({ length: n }, (_, j) => Array.isArray(fx) ? fx[j] : fx);
+    const projects = await Promise.all(refs.map(ref => this._resolve(ref, category)));
     const swing = j => {
       if (generation !== this._generation || !this.enabled) return;
       const k = (j - (n - 1) / 2) * 13 * this.scale;
-      this._play(project, sin, category, x + Math.sin(aim) * k, y - Math.cos(aim) * k, aim, tokenScale);
+      this._play(projects[j], sin, category, x + Math.sin(aim) * k, y - Math.cos(aim) * k, aim, tokenScale, refs[j]?.roll);
     };
     swing(0);
     for (let j = 1; j < n; j++) setTimeout(() => swing(j), j * (this.level === "lite" ? 90 : 135));
@@ -160,8 +162,8 @@ export class VfxStage {
     const generation = this._generation;
     const [atk, def] = await Promise.all([this._resolve(fxA, catA), this._resolve(fxD, catD)]);
     if (generation !== this._generation || !this.enabled) return;
-    const a = this._play(atk, sinA, catA, x, y, aim);
-    const d = this._play(def, sinD, catD, x, y, aim + Math.PI);
+    const a = this._play(atk, sinA, catA, x, y, aim, 1, fxA?.roll);
+    const d = this._play(def, sinD, catD, x, y, aim + Math.PI, 1, fxD?.roll);
     setTimeout(() => {
       if (generation !== this._generation || !this.enabled) return;
       a.engine.clashAt(x, y, aim, { side: -1, power: 1.05 });

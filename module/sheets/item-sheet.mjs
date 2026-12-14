@@ -334,7 +334,7 @@ export class LimbusItemSheet extends ItemSheet {
     // ── 技能专用数据 ──────────────────────────────────────────────────────
     if (item.type === "skill") {
       context.vfxExpanded = !!this._vfxExpanded;
-      context.vfxOptions = effectOptions(sys);
+      context.vfxOptions = effectOptions;
       context.canEditVfx = this.isEditable && !this.isLocked;
       context.sinColor = cfg.SIN_COLORS?.[sys.sinType] ?? "#5F3E21";
       context.categoryIcon = _getCategoryIcon(sys.category);

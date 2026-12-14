@@ -1,4 +1,5 @@
-import { effectRef, loadEffect } from "../helpers/vfx/lab-library.mjs";
+import { AttackVFX } from "../helpers/vfx/attack-vfx.mjs";
+import { appendEffect, effectOptions, effectRef, loadEffect } from "../helpers/vfx/lab-library.mjs";
 import { MAX_PROJECT_BYTES, parseProject } from "../helpers/vfx/lab-project.mjs";
 import { prepareRenderer } from "../helpers/vfx/lab-renderer.mjs";
 
@@ -6,7 +7,7 @@ export function bindSkillVfx(sheet, html, category) {
   const { item } = sheet;
   html.find(".vfx-edit-toggle").on("click", () => {
     sheet._vfxExpanded = !sheet._vfxExpanded;
-    sheet._scrollToVfx = sheet._vfxExpanded;
+    sheet._scrollToVfx = sheet._vfxExpanded ? "open" : null;
     sheet.render(false);
   });
   if (!sheet._vfxExpanded) return;
@@ -14,18 +15,24 @@ export function bindSkillVfx(sheet, html, category) {
   const panel = html.find(".skill-vfx-panel")[0];
   if (!panel) return;
   if (sheet._scrollToVfx) {
-    sheet._scrollToVfx = false;
-    requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
+    const appended = sheet._scrollToVfx === "append";
+    sheet._scrollToVfx = null;
+    requestAnimationFrame(() => {
+      const target = appended ? panel.querySelector(".vfx-import") ?? panel : panel;
+      target.scrollIntoView({ block: "nearest" });
+    });
   }
 
   const preview = panel.querySelector(".vfx-preview");
-  preview.disabled = item.system.vfxId === "legacy";
-  if (preview.disabled) preview.title = "预览仅适用于 VFX LAB 特效";
+  preview.title = "按当前技能的抽取规则预览一次";
   preview.addEventListener("click", async () => {
     preview.disabled = true;
     try {
-      const fx = await loadEffect(effectRef(item), category, item);
-      if (fx) await playPreview(panel.querySelector("canvas"), fx);
+      const ref = effectRef(item);
+      const fx = await loadEffect(ref, category, item);
+      const cv = panel.querySelector("canvas");
+      if (fx) await playPreview(cv, fx);
+      else await playLegacyPreview(cv, category, ref.roll);
     } catch (err) {
       ui.notifications.error("无法预览特效：" + err.message);
     } finally {
@@ -35,6 +42,35 @@ export function bindSkillVfx(sheet, html, category) {
 
   const editable = () => sheet.isEditable && !sheet.isLocked;
   if (!editable()) return;
+  const append = async entry => {
+    if (!editable()) return;
+    const pool = item.toObject().system.vfxProjects ?? [];
+    const id = (entry.presetId ? "preset-" : "custom-") + foundry.utils.randomID();
+    sheet._scrollToVfx = "append";
+    await item.update({
+      "system.vfxProjects": appendEffect(pool, entry, id),
+      "system.vfxId": "legacy",
+    });
+  };
+
+  const select = panel.querySelector(".vfx-preset");
+  select.value = "legacy";
+  select.addEventListener("change", async event => {
+    // 这是追加动作，不随整张表单提交或覆盖现有列表。
+    event.stopPropagation();
+    const option = effectOptions.find(o => o.id === select.value);
+    select.value = "legacy";
+    if (!option || option.id === "legacy") return;
+    select.disabled = true;
+    try {
+      await append({ presetId: option.id, name: option.name, json: "" });
+    } catch (err) {
+      ui.notifications.error("模板添加失败：" + err.message);
+    } finally {
+      select.disabled = !editable();
+    }
+  }, { capture: true });
+
   html.find(".vfx-import").on("click", () => {
     // 文件选择器不放进 ItemSheet 表单，避免 Foundry 把文件变更当成整卡提交。
     const input = document.createElement("input");
@@ -48,14 +84,8 @@ export function bindSkillVfx(sheet, html, category) {
         const json = await file.text();
         const project = parseProject(json);
         await prepareRenderer(project); // 解码失败时不改卡
-        if (!editable()) return;
-        const projects = item.toObject().system.vfxProjects ?? [];
-        const base = file.name.replace(/\.json$/i, "").trim() || "自定义特效";
-        let name = base;
-        for (let i = 2; projects.some(p => p.name === name); i++) name = base + " (" + i + ")";
-        const id = "custom-" + foundry.utils.randomID();
-        projects.push({ id, name, json });
-        await item.update({ "system.vfxProjects": projects, "system.vfxId": id });
+        const name = file.name.replace(/\.json$/i, "").trim() || "自定义特效";
+        await append({ name, json });
       } catch (err) {
         ui.notifications.error("特效导入失败：" + err.message);
       }
@@ -65,13 +95,24 @@ export function bindSkillVfx(sheet, html, category) {
 
   html.find(".vfx-delete").on("click", async event => {
     const id = event.currentTarget.dataset.id;
-    const ok = await Dialog.confirm({ title: "删除特效", content: "<p>确定从当前技能删除此工程？若正在使用，将恢复自动匹配。</p>" });
+    const ok = await Dialog.confirm({ title: "删除特效", content: "<p>确定从当前技能移除此项？清空列表后将使用原版随机招式。</p>" });
     if (!ok || !editable()) return;
     const projects = item.toObject().system.vfxProjects ?? [];
-    const changes = { "system.vfxProjects": projects.filter(p => p.id !== id) };
-    if (item.system.vfxId === id) changes["system.vfxId"] = "auto";
-    await item.update(changes);
+    await item.update({ "system.vfxProjects": projects.filter(p => p.id !== id), "system.vfxId": "legacy" });
   });
+}
+
+async function playLegacyPreview(cv, category, roll) {
+  cv.hidden = false;
+  cv.scrollIntoView({ block: "nearest" });
+  const engine = new AttackVFX(cv);
+  try {
+    engine.play(category, cv.clientWidth / 2, cv.clientHeight / 2, roll);
+    while (cv.isConnected && engine.raf) await new Promise(requestAnimationFrame);
+  } finally {
+    engine.destroy();
+    cv.hidden = true;
+  }
 }
 
 async function playPreview(cv, fx) {

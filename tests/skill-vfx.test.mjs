@@ -1,21 +1,24 @@
 // 无需 Foundry，运行 node --test tests/skill-vfx.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectOptions, effectRef } from "../module/helpers/vfx/lab-library.mjs";
+import { appendEffect, effectOptions, effectRef } from "../module/helpers/vfx/lab-library.mjs";
 import { PRESETS, preset } from "../module/helpers/vfx/lab-presets.mjs";
 import { parseProject, point } from "../module/helpers/vfx/lab-project.mjs";
 
 const read = project => parseProject(JSON.stringify(project));
 
-test("九个可独立选择的预设覆盖六种图层，旧技能默认自动匹配", () => {
-  const options = effectOptions({});
-  assert.deepEqual(options.filter(o => o.selected).map(o => o.id), ["auto"]);
+test("九个可独立选择的预设覆盖六种图层，默认使用原版随机招式", () => {
+  assert.equal(effectOptions[0].id, "legacy");
+  assert.equal(effectOptions.length, 10);
+  for (const vfxId of [undefined, "auto", "slash-1", "custom-1"]) {
+    assert.deepEqual(effectRef({ system: { vfxId } }, () => 0.25), { id: "legacy", roll: 0.25 });
+  }
   assert.equal(new Set(PRESETS.map(p => p.id)).size, 9);
   const types = new Set();
   PRESETS.forEach(({id}, i) => {
     const project = read(preset(i));
     assert.equal(id, project.category + "-" + (i % 3 + 1));
-    assert.ok(options.some(o => o.id === id));
+    assert.ok(effectOptions.some(o => o.id === id));
     project.layers.forEach(l => types.add(l.type));
   });
   assert.deepEqual([...types].sort(), [0, 1, 2, 3, 4, 5]);
@@ -47,8 +50,8 @@ test("自定义选项仅在当前技能可见，复制后广播使用副本 UUID
   const system = { vfxId: project.id, vfxProjects: [project] };
   const copy = structuredClone(system);
   system.vfxProjects = [];
-  assert.equal(effectOptions(system).find(o => o.selected).id, "auto");
-  assert.equal(effectOptions(copy).find(o => o.selected).id, project.id);
+  assert.equal(effectRef({ system }).id, "legacy");
+  assert.equal(effectRef({ system: copy }).id, project.id);
   assert.deepEqual(effectRef({ uuid: "Item.copy", system: copy }), { id: project.id, uuid: "Item.copy" });
 });
 
@@ -74,4 +77,20 @@ test("V3 另存的旧工程沿用贝塞尔轨迹和旧画风", () => {
   assert.equal(saved.style, undefined);
   assert.deepEqual(saved.layers, old.layers);
   assert.deepEqual([saved.hold, saved.kick], [0, 0]);
+});
+
+test("列表按追加顺序混合模板和 JSON，每行等概率，重复模板可独立移除", () => {
+  const entry = { name: "断流", presetId: "slash-1", json: "" };
+  let pool = appendEffect([], entry, "preset-a");
+  pool = appendEffect(pool, { name: "导入", json: "{}" }, "custom-b");
+  pool = appendEffect(pool, entry, "preset-c");
+  const item = { uuid: "Item.1", system: { vfxProjects: pool, vfxId: "strike-3" } };
+  assert.deepEqual(pool.map(p => p.name), ["断流", "导入", "断流 (2)"]);
+  const pick = n => effectRef(item, () => n);
+  assert.deepEqual(pick(0), { id: "slash-1" });
+  assert.deepEqual(pick(0.5), { id: "custom-b", uuid: item.uuid });
+  assert.deepEqual(pick(0.999), { id: "slash-1" });
+  item.system.vfxProjects = pool.filter(p => p.id !== "preset-a");
+  assert.equal(pick(0).id, "custom-b");
+  assert.equal(pick(0.5).id, "slash-1");
 });

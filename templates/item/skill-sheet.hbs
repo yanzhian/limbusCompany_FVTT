@@ -357,13 +357,20 @@
           <div class="activity-editor-header">特效编辑器 · 仅此技能</div>
           <div class="activity-row">
             <label>演出效果
-              <select name="system.vfxId" {{#unless canEditVfx}}disabled{{/unless}}>
+              <select class="vfx-preset" title="选择模板即可添加到下方列表" {{#unless canEditVfx}}disabled{{/unless}}>
                 {{#each vfxOptions}}
-                  <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+                  <option value="{{id}}">{{name}}</option>
                 {{/each}}
               </select>
             </label>
             <button type="button" class="vfx-preview sheet-btn">预览</button>
+          </div>
+          <div class="activity-empty">
+            {{#if system.vfxProjects.length}}
+              每轮拼点、每次挥击从下方 {{system.vfxProjects.length}} 项中随机抽取一项
+            {{else}}
+              当前使用原版随机招式。选择模板或导入 JSON 可添加到列表
+            {{/if}}
           </div>
           <canvas class="vfx-canvas" width="640" height="320" hidden></canvas>
           <ul class="activity-list">
