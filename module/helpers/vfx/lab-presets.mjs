@@ -1,16 +1,5 @@
-// VFX LAB Offline v2 原始预设，顺序与编辑器的模板菜单一致。
+// V2、V3 共用的图层参数，纵横比和粒子角度等可选字段由 parseProject 补齐。
 const PI = Math.PI;
-export const PRESETS = [
-  "墨金 · 断流",
-  "绯红 · 逆刃",
-  "霜蓝 · 双月",
-  "琥珀 · 震地",
-  "猩红 · 崩裂",
-  "紫电 · 重压",
-  "冰蓝 · 贯穿",
-  "血色 · 连刺",
-  "流金 · 螺旋",
-].map((name, i) => ({ name, id: ["slash", "strike", "thrust"][Math.floor(i / 3)] + "-" + ((i % 3) + 1) }));
 const layer = (name, tex, color, w, start, duration, type = 0, more = {}) => ({
   name,
   tex: "t" + tex,
@@ -32,6 +21,7 @@ const layer = (name, tex, color, w, start, duration, type = 0, more = {}) => ({
   spread: 340,
   ...more,
 });
+// 无版本前缀的模板 ID 已保存在旧技能卡中，保留对应的 V2 生成逻辑。
 function attack(i) {
   const strike = i < 6,
     v = i % 3,
@@ -123,7 +113,7 @@ function attack(i) {
   put("余晖", 7, color, 565, h - 33, 619, 1, { alpha: 52, blend: 1 });
   return P;
 }
-export function preset(i) {
+function presetV2(i) {
   if (i >= 3) return attack(i);
   let col = ["#ffaf39", "#ff3155", "#5baaff"][i];
   const P = {
@@ -163,4 +153,227 @@ export function preset(i) {
     );
   if (i) P.layers[3].name = i === 1 ? "赤红刀光" : "霜蓝刀光";
   return P;
+}
+
+// VFX LAB Offline V3 的九个工程。保留原图层顺序，每项只列出与默认值不同的参数。
+// 新模板使用独立 ID，避免覆盖已有技能的同类同序号模板。
+export const PRESETS = [
+  {
+    id: "v3-slash-1", name: "墨金 · 回锋",
+    project: {
+      version: 3, style: 3, category: "slash", orbit: true,
+      path: [[128, 123], [815, 245], [72, 369]], hit: 182, hold: 40, kick: 4,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 182, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("内刃白锋", 11, "#fffdf0", 18, 97, 360, 0, { y: -3, glow: 2, reveal: 33 }),
+        layer("主刃", 11, "#ffad58", 44, 97, 360, 0, { glow: 4, reveal: 33 }),
+        layer("外缘飞白", 13, "#ffad58", 87, 97, 360, 0, { alpha: 76, reveal: 33 }),
+        layer("墨色刃背", 11, "#09060c", 67, 97, 360, 0, { y: 6, reveal: 33 }),
+        layer("碎墨拖痕", 13, "#09060c", 128, 97, 360, 0, { alpha: 85, reveal: 33 }),
+        layer("掠过飞墨", 15, "#09060c", 25, 177, 435, 2, { angle: 148, count: 19, spread: 566, cone: 48, grain: 322 }),
+        layer("掠过飞墨", 15, "#09060c", 25, 177, 435, 2, { angle: -149, count: 19, spread: 566, cone: 48, grain: 323 }),
+        layer("横向破风", 13, "#fffdf0", 895, 155, 191, 1, { x: -310, angle: -2, alpha: 94, flat: true }),
+        layer("横向破风", 13, "#09060c", 895, 161, 191, 1, { x: -310, alpha: 94, flat: true }),
+        layer("横向破风", 13, "#fffdf0", 895, 167, 191, 1, { x: -310, angle: 2, alpha: 94, flat: true }),
+        layer("白色切屑", 5, "#fffdf0", 72, 182, 410, 2, { angle: 150, count: 29, spread: 243, cone: 200, grain: 387 }),
+        layer("墨滴", 15, "#09060c", 30, 174, 534, 2, { angle: 173, count: 32, spread: 228, cone: 240, grain: 418 }),
+        layer("局部余光", 7, "#ffad58", 230, 182, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-slash-2", name: "绯红 · 逆切",
+    project: {
+      version: 3, style: 3, category: "slash", orbit: false,
+      path: [[22, 431], [462, 395], [957, 34]], hit: 158, hold: 32, kick: 4,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 158, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("内刃白锋", 11, "#fffdf0", 12, 88, 264, 0, { y: -3, glow: 2, reveal: 33 }),
+        layer("主刃", 11, "#ff2539", 32, 88, 264, 0, { glow: 4, reveal: 33 }),
+        layer("外缘飞白", 13, "#ff2539", 87, 88, 264, 0, { alpha: 76, reveal: 33 }),
+        layer("墨色刃背", 11, "#09060c", 53, 88, 264, 0, { y: 6, reveal: 33 }),
+        layer("碎墨拖痕", 13, "#09060c", 128, 88, 264, 0, { alpha: 85, reveal: 33 }),
+        layer("细线残留", 14, "#ff2539", 6, 88, 516, 0, { reveal: 19 }),
+        layer("白色切屑", 5, "#fffdf0", 72, 158, 410, 2, { angle: -23, count: 29, spread: 243, cone: 200, grain: 263 }),
+        layer("墨滴", 15, "#09060c", 30, 150, 534, 2, { angle: -23, count: 32, spread: 228, cone: 240, grain: 294 }),
+        layer("局部余光", 7, "#ff2539", 230, 158, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-slash-3", name: "霜蓝 · 十字",
+    project: {
+      version: 3, style: 3, category: "slash", orbit: false,
+      path: [[59, 75], [518, 313], [960, 443]], hit: 235, hold: 45, kick: 6,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 235, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("先手反切", 11, "#83ceff", 33, 37, 442, 0, { angle: -46, reveal: 25 }),
+        layer("反切细锋", 14, "#fffdf0", 13, 37, 408, 0, { angle: -46, reveal: 27 }),
+        layer("接触闪点", 4, "#fffdf0", 76, 125, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("内刃白锋", 11, "#fffdf0", 18, 155, 300, 0, { y: -3, glow: 2, reveal: 33 }),
+        layer("主刃", 11, "#83ceff", 39, 155, 300, 0, { glow: 4, reveal: 33 }),
+        layer("外缘飞白", 13, "#83ceff", 87, 155, 300, 0, { alpha: 76, reveal: 33 }),
+        layer("墨色刃背", 11, "#09060c", 61, 155, 300, 0, { y: 6, reveal: 33 }),
+        layer("碎墨拖痕", 13, "#09060c", 128, 155, 300, 0, { alpha: 85, reveal: 33 }),
+        layer("细线残留", 14, "#83ceff", 6, 155, 516, 0, { reveal: 19 }),
+        layer("白色切屑", 5, "#fffdf0", 72, 235, 410, 2, { angle: 22, count: 29, spread: 243, cone: 200, grain: 356 }),
+        layer("墨滴", 15, "#09060c", 30, 227, 534, 2, { angle: 22, count: 32, spread: 228, cone: 240, grain: 387 }),
+        layer("局部余光", 7, "#83ceff", 230, 235, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-strike-1", name: "琥珀 · 坠地",
+    project: {
+      version: 3, style: 3, category: "strike", orbit: false,
+      path: [[426, 22], [498, 236], [570, 450]], hit: 232, hold: 78, kick: 11,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 206, 232, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("撞击亮核", 8, "#fffdf0", 163, 232, 196, 3, { blend: 1, aspect: 76 }),
+        layer("贯力白痕", 11, "#fffdf0", 448, 232, 170, 1, { angle: 74, blend: 1, flat: true }),
+        layer("惯性碎纹", 16, "#09060c", 442, 227, 286, 1, { x: -32, y: -110, angle: 70, alpha: 96 }),
+        layer("惯性碎纹", 16, "#ff982b", 367, 227, 260, 1, { x: -26, y: -92, angle: 73, alpha: 96 }),
+        layer("惯性碎纹", 16, "#fffdf0", 292, 227, 234, 1, { x: -21, y: -73, angle: 76, alpha: 96 }),
+        layer("破碎主形", 8, "#ff982b", 331, 232, 249, 3, { angle: -9, glow: 3, aspect: 56 }),
+        layer("破碎暗面", 8, "#09060c", 415, 232, 288, 3, { angle: -5, aspect: 52 }),
+        layer("冲入亮线", 14, "#fffdf0", 29, 129, 247, 5, { pierce: 1 }),
+        layer("重击动势", 11, "#ff982b", 84, 129, 247, 5, { pierce: 1 }),
+        layer("惯性拖墨", 13, "#09060c", 194, 129, 247, 5, { pierce: 1 }),
+        layer("贴地震波", 9, "#ff982b", 890, 232, 310, 4, { y: 33, glow: 3, aspect: 23 }),
+        layer("反弹岩屑", 16, "#09060c", 105, 232, 410, 2, { angle: -90, count: 43, spread: 280, cone: 158, grain: 418 }),
+        layer("爆裂白片", 5, "#fffdf0", 76, 232, 292, 2, { count: 55, spread: 183, grain: 449 }),
+        layer("碎光", 5, "#ff982b", 89, 232, 410, 2, { count: 41, spread: 229, grain: 480 }),
+        layer("外沿断环", 9, "#ff982b", 448, 237, 310, 4, { alpha: 46, aspect: 72 }),
+        layer("局部余光", 7, "#ff982b", 371, 232, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-strike-2", name: "猩红 · 横撞",
+    project: {
+      version: 3, style: 3, category: "strike", orbit: false,
+      path: [[45, 346], [423, 268], [801, 190]], hit: 170, hold: 51, kick: 8,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 206, 170, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("撞击亮核", 8, "#fffdf0", 163, 170, 196, 3, { blend: 1, aspect: 76 }),
+        layer("贯力白痕", 11, "#fffdf0", 448, 170, 170, 1, { angle: -12, blend: 1, flat: true }),
+        layer("惯性碎纹", 16, "#09060c", 548, 165, 286, 1, { x: -139, y: 30, angle: -16, alpha: 96 }),
+        layer("惯性碎纹", 16, "#ff2636", 473, 165, 260, 1, { x: -120, y: 26, angle: -13, alpha: 96 }),
+        layer("惯性碎纹", 16, "#fffdf0", 398, 165, 234, 1, { x: -101, y: 22, angle: -10, alpha: 96 }),
+        layer("破碎主形", 8, "#ff2636", 282, 170, 249, 3, { angle: -13, glow: 3, aspect: 59 }),
+        layer("破碎暗面", 8, "#09060c", 415, 170, 288, 3, { angle: -9, aspect: 54 }),
+        layer("冲入亮线", 14, "#fffdf0", 29, 67, 247, 5, { pierce: 1 }),
+        layer("重击动势", 11, "#ff2636", 84, 67, 247, 5, { pierce: 1 }),
+        layer("惯性拖墨", 13, "#09060c", 194, 67, 247, 5, { pierce: 1 }),
+        layer("迎面压缩", 9, "#fffdf0", 604, 170, 310, 4, { angle: 78, alpha: 80, glow: 3, aspect: 35 }),
+        layer("右向碎屑", 16, "#09060c", 139, 170, 410, 2, { angle: -11, count: 39, spread: 345, cone: 72, grain: 418 }),
+        layer("爆裂白片", 5, "#fffdf0", 76, 170, 292, 2, { angle: -12, count: 55, spread: 183, grain: 449 }),
+        layer("碎光", 5, "#ff2636", 89, 170, 410, 2, { angle: -12, count: 41, spread: 229, grain: 480 }),
+        layer("外沿断环", 9, "#ff2636", 448, 175, 310, 4, { angle: -12, alpha: 46, aspect: 96 }),
+        layer("局部余光", 7, "#ff2636", 371, 170, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-strike-3", name: "紫电 · 上挑",
+    project: {
+      version: 3, style: 3, category: "strike", orbit: false,
+      path: [[180, 447], [443, 297], [706, 147]], hit: 247, hold: 68, kick: 9,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 206, 247, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("撞击亮核", 8, "#fffdf0", 163, 247, 196, 3, { blend: 1, aspect: 76 }),
+        layer("贯力白痕", 11, "#fffdf0", 448, 247, 170, 1, { angle: -38, blend: 1, flat: true }),
+        layer("惯性碎纹", 16, "#09060c", 490, 242, 286, 1, { x: -100, y: 78, angle: -42, alpha: 96 }),
+        layer("惯性碎纹", 16, "#b19aff", 415, 242, 260, 1, { x: -85, y: 66, angle: -39, alpha: 96 }),
+        layer("惯性碎纹", 16, "#fffdf0", 340, 242, 234, 1, { x: -70, y: 54, angle: -36, alpha: 96 }),
+        layer("破碎主形", 8, "#b19aff", 352, 247, 249, 3, { angle: -38, glow: 3, aspect: 42 }),
+        layer("破碎暗面", 8, "#09060c", 415, 247, 288, 3, { angle: -45, aspect: 45 }),
+        layer("冲入亮线", 14, "#fffdf0", 29, 144, 247, 5, { pierce: 1 }),
+        layer("重击动势", 11, "#b19aff", 84, 144, 247, 5, { pierce: 1 }),
+        layer("惯性拖墨", 13, "#09060c", 194, 144, 247, 5, { pierce: 1 }),
+        layer("上挑风圈", 9, "#b19aff", 552, 247, 310, 4, { angle: 48, alpha: 80, aspect: 57 }),
+        layer("挑飞残片", 16, "#09060c", 114, 247, 410, 2, { angle: -56, count: 43, spread: 305, cone: 76, grain: 418 }),
+        layer("向上挥弧", 11, "#b19aff", 55, 151, 287, 0, { angle: -23, reveal: 41 }),
+        layer("爆裂白片", 5, "#fffdf0", 76, 247, 292, 2, { angle: -30, count: 55, spread: 183, grain: 480 }),
+        layer("碎光", 5, "#b19aff", 89, 247, 410, 2, { angle: -30, count: 41, spread: 229, grain: 511 }),
+        layer("外沿断环", 9, "#b19aff", 448, 252, 310, 4, { angle: -30, alpha: 46, aspect: 96 }),
+        layer("局部余光", 7, "#b19aff", 371, 247, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-thrust-1", name: "黑白 · 破点",
+    project: {
+      version: 3, style: 3, category: "thrust", orbit: false,
+      path: [[984, 240], [493, 250], [2, 260]], hit: 148, hold: 32, kick: 4,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 148, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("贯穿细线", 14, "#fffdf0", 11, 76, 249, 5, { glow: 2, reveal: 36 }),
+        layer("黑色锥芯", 12, "#09060c", 82, 76, 225, 5, { reveal: 40 }),
+        layer("锐角亮边", 12, "#fffdf0", 123, 76, 225, 5, { glow: 3, reveal: 40 }),
+        layer("尖锋残像", 13, "#09060c", 136, 56, 320, 5, { alpha: 80, reveal: 35 }),
+        layer("轴线", 14, "#09060c", 35, 68, 326, 5, { reveal: 30 }),
+        layer("穿出碎光", 5, "#fffdf0", 83, 148, 303, 2, { angle: 179, count: 30, spread: 224, cone: 55, grain: 232 }),
+        layer("墨滴尾迹", 15, "#09060c", 21, 120, 441, 2, { angle: -1, count: 35, spread: 314, cone: 39, grain: 263 }),
+        layer("外圈", 9, "#ffcf35", 218, 148, 310, 4, { alpha: 80 }),
+        layer("内圈", 9, "#ffe790", 139, 160, 310, 4, { alpha: 80 }),
+        layer("局部余光", 7, "#9bcbff", 230, 148, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-thrust-2", name: "绯红 · 三连",
+    project: {
+      version: 3, style: 3, category: "thrust", orbit: false,
+      path: [[6, 406], [496, 246], [986, 86]], hit: 236, hold: 35, kick: 5,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 236, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("连刺 1", 12, "#ff2040", 48, 32, 174, 5, { angle: -9 }),
+        layer("残针", 14, "#fffdf0", 13, 32, 189, 5, { angle: -9, reveal: 39 }),
+        layer("接触闪点", 4, "#fffdf0", 78, 90, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("连刺 2", 12, "#ff2040", 48, 115, 174, 5, { angle: 8 }),
+        layer("残针", 14, "#fffdf0", 13, 115, 189, 5, { angle: 8, reveal: 39 }),
+        layer("接触闪点", 4, "#fffdf0", 78, 173, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("贯穿细线", 14, "#fffdf0", 11, 164, 249, 5, { glow: 2, reveal: 36 }),
+        layer("黑色锥芯", 12, "#09060c", 82, 164, 225, 5, { reveal: 40 }),
+        layer("锐角亮边", 12, "#ff2040", 123, 164, 225, 5, { glow: 3, reveal: 40 }),
+        layer("尖锋残像", 13, "#ff2040", 136, 144, 320, 5, { alpha: 80, reveal: 35 }),
+        layer("轴线", 14, "#09060c", 35, 156, 326, 5, { reveal: 30 }),
+        layer("穿出碎光", 5, "#fffdf0", 83, 236, 303, 2, { angle: -18, count: 30, spread: 224, cone: 55, grain: 418 }),
+        layer("墨滴尾迹", 15, "#09060c", 21, 208, 441, 2, { angle: 162, count: 35, spread: 314, cone: 39, grain: 449 }),
+        layer("局部余光", 7, "#ff2040", 230, 236, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+  {
+    id: "v3-thrust-3", name: "流金 · 音爆",
+    project: {
+      version: 3, style: 3, category: "thrust", orbit: false,
+      path: [[18, 154], [506, 249], [994, 344]], hit: 178, hold: 41, kick: 5,
+      layers: [
+        layer("接触闪点", 4, "#fffdf0", 113, 178, 109, 1, { angle: -17, blend: 1, glow: 3 }),
+        layer("贯穿细线", 14, "#fffdf0", 11, 106, 249, 5, { glow: 2, reveal: 36 }),
+        layer("黑色锥芯", 12, "#09060c", 82, 106, 225, 5, { reveal: 40 }),
+        layer("锐角亮边", 12, "#ffbd39", 123, 106, 225, 5, { glow: 3, reveal: 40 }),
+        layer("尖锋残像", 13, "#ffbd39", 136, 86, 320, 5, { alpha: 80, reveal: 35 }),
+        layer("轴线", 14, "#09060c", 35, 98, 326, 5, { reveal: 30 }),
+        layer("穿出碎光", 5, "#fffdf0", 83, 178, 303, 2, { angle: 11, count: 30, spread: 224, cone: 55, grain: 232 }),
+        layer("墨滴尾迹", 15, "#09060c", 21, 150, 441, 2, { angle: -169, count: 35, spread: 314, cone: 39, grain: 263 }),
+        layer("音爆环 1", 9, "#fffdf0", 320, 178, 310, 4, { angle: 101, alpha: 75, aspect: 18 }),
+        layer("音爆环 2", 9, "#ffbd39", 287, 164, 310, 4, { x: -142, y: -28, angle: 101, alpha: 75, aspect: 18 }),
+        layer("音爆环 3", 9, "#fffdf0", 254, 150, 310, 4, { x: -284, y: -56, angle: 101, alpha: 75, aspect: 18 }),
+        layer("音爆环 4", 9, "#ffbd39", 221, 136, 310, 4, { x: -426, y: -84, angle: 101, alpha: 75, aspect: 18 }),
+        layer("局部余光", 7, "#ffbd39", 230, 178, 243, 1, { alpha: 34, blend: 1 }),
+      ],
+    },
+  },
+];
+
+export function presetById(id) {
+  const current = PRESETS.find(p => p.id === id);
+  if (current) return current.project;
+  const old = /^(slash|strike|thrust)-([1-3])$/.exec(id);
+  if (!old) return null;
+  const offset = { slash: 0, strike: 3, thrust: 6 }[old[1]];
+  return presetV2(offset + Number(old[2]) - 1);
 }

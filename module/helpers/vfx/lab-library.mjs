@@ -1,11 +1,12 @@
-import { PRESETS, preset } from "./lab-presets.mjs";
+import { PRESETS, presetById } from "./lab-presets.mjs";
 import { parseProject } from "./lab-project.mjs";
 import { prepareRenderer } from "./lab-renderer.mjs";
 
 // 下拉框只负责添加模板，已添加的每一行（含重复项）各占一次抽取机会。
+const labels = { slash: "斩击", strike: "打击", thrust: "突刺" };
 export const effectOptions = [
   { id: "legacy", name: "原版 · 随机招式" },
-  ...PRESETS.map((p, i) => ({ id: p.id, name: ["斩击", "打击", "突刺"][Math.floor(i / 3)] + " · " + p.name })),
+  ...PRESETS.map(p => ({ id: p.id, name: labels[p.project.category] + " · " + p.name })),
 ];
 
 export function appendEffect(projects, entry, id) {
@@ -35,11 +36,11 @@ export async function loadEffect(ref, category, item) {
     custom = source?.system?.vfxProjects?.find(p => p.id === ref.id);
     if (!custom?.json) return null;
   }
-  const index = PRESETS.findIndex(p => p.id === ref?.id);
-  const fallback = category === "strike" ? 3 : category === "thrust" ? 6 : 0;
-  const key = custom?.json ?? (index < 0 ? fallback : index);
+  const id = ref.id === "auto" ? category + "-1" : ref.id;
+  const key = custom?.json ?? id;
   if (!cache.has(key)) {
-    const project = parseProject(typeof key === "number" ? JSON.stringify(preset(key)) : key);
+    const json = custom?.json ?? JSON.stringify(presetById(id));
+    const project = parseProject(json);
     const ready = prepareRenderer(project).then(render => ({
       render, hit: project.hit, size: project.token.size,
       // V3 即使把震动设为零也应尊重工程值，不叠加旧舞台的固定震动。
