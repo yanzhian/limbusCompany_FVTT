@@ -19,6 +19,7 @@
  *   VfxStage.clear()      清场（脱战 / 关闭演出）
  */
 
+import { loadEffect } from "./lab-library.mjs";
 import { AttackVFX, sinFilter } from "./attack-vfx.mjs";
 
 const NS = "limbusCompany_FVTT";
@@ -28,6 +29,7 @@ export class VfxStage {
   /** 罪孽 → { canvas, engine }；用到哪个罪孽才建哪块 */
   static _decks = new Map();
   static _root = null;
+  static _generation = 0; // 清场时作废待解码的工程和延迟挥击
 
   /* ─── 设置读取 ─────────────────────────────────────────────────────────── */
 
@@ -97,6 +99,7 @@ export class VfxStage {
   }
 
   static clear() {
+    this._generation++;
     for (const { engine } of this._decks.values()) {
       engine.clear();
       engine.sparksList = [];
@@ -104,6 +107,7 @@ export class VfxStage {
   }
 
   static destroy() {
+    this._generation++;
     for (const { engine } of this._decks.values()) engine.destroy();
     this._decks.clear();
     this._root?.remove();
@@ -112,55 +116,57 @@ export class VfxStage {
 
   /* ─── 播放 ─────────────────────────────────────────────────────────────── */
 
-  /**
-   * 一次攻击。落点是**世界坐标**，语义是「打在这里」。
-   * @param {object} o
-   * @param {string} o.sin       罪孽（决定颜色）
-   * @param {string} o.category  slash / strike / thrust
-   * @param {number} o.x @param {number} o.y  世界坐标
-   * @param {number} o.aim       朝向弧度（攻方 → 守方）
-   * @param {number} [o.swings]  连挥几次（= 骰式里的骰子数量）
-   */
-  static strike({ sin, category = "slash", x, y, aim = 0, swings = 1 }) {
-    if (!this.enabled) return;
-    const { engine } = this._deck(sin);
-    const lite = this.level === "lite";
+  // 简化档继续使用原有的轻量命中效果，完整档才解码工程。
+  static async _resolve(ref, category) {
+    if (this.level !== "full") return null;
+    try {
+      return await loadEffect(ref, category);
+    } catch (err) {
+      console.warn("VFX LAB 工程读取失败，使用原版演出", err);
+      return null;
+    }
+  }
+
+  static _play(project, sin, category, x, y, aim, tokenScale = 1) {
+    // LAB 工程保留作者配色，避开罪孽画布的整层色相旋转。
+    const { engine } = this._deck(project ? "" : sin);
     engine.scale = this.scale;
     engine.aim = aim;
     engine.vfxLevel = this.level;
     engine.g.shake.amp = this.shakeOn ? 7 : 0;
-
-    const n = Math.max(1, Math.min(8, swings | 0));
-    for (let j = 0; j < n; j++) {
-      // 每击落点沿垂直方向错开，连挥才不像同一帧复读
-      const k = (j - (n - 1) / 2) * 13 * this.scale;
-      const px = x + Math.sin(aim) * k, py = y - Math.cos(aim) * k;
-      if (j === 0) engine.play(category, px, py);
-      else setTimeout(() => engine.play(category, px, py), j * (lite ? 90 : 135));
-    }
+    if (project) engine.playProject(project, x, y, aim, tokenScale);
+    else engine.play(category, x, y);
+    return { engine, hit: project?.hit ?? this._contactMs(engine) };
   }
 
-  /**
-   * 一次交锋：双方同时朝中点挥出，兵器在那里撞上。
-   * 火花与破币等到两边**都**够到中点才放。
-   */
-  static clash({ sinA, sinD, catA = "slash", catD = "slash", x, y, aim = 0, coin = false }) {
+  /** 在目标世界坐标连挥，编辑器圆形 Token 的直径对应目标宽度。 */
+  static async strike({ sin, category = "slash", x, y, aim = 0, swings = 1, fx, tokenScale = 1 }) {
     if (!this.enabled) return;
-    const a = this._deck(sinA).engine, d = this._deck(sinD).engine;
-    for (const [e, ang] of [[a, aim], [d, aim + Math.PI]]) {
-      e.scale = this.scale;
-      e.aim = ang;
-      e.vfxLevel = this.level;
-      e.g.shake.amp = this.shakeOn ? 7 : 0;
-    }
-    a.play(catA, x, y);
-    d.play(catD, x, y);
+    const generation = this._generation;
+    const project = await this._resolve(fx, category);
+    const n = Math.max(1, Math.min(8, swings | 0));
+    const swing = j => {
+      if (generation !== this._generation || !this.enabled) return;
+      const k = (j - (n - 1) / 2) * 13 * this.scale;
+      this._play(project, sin, category, x + Math.sin(aim) * k, y - Math.cos(aim) * k, aim, tokenScale);
+    };
+    swing(0);
+    for (let j = 1; j < n; j++) setTimeout(() => swing(j), j * (this.level === "lite" ? 90 : 135));
+  }
 
-    const wait = Math.max(this._contactMs(a), this._contactMs(d));
+  /** 双方同时起手，按各自工程中的命中时间安排火花与破币。 */
+  static async clash({ sinA, sinD, catA = "slash", catD = "slash", fxA, fxD, x, y, aim = 0, coin = false }) {
+    if (!this.enabled) return;
+    const generation = this._generation;
+    const [atk, def] = await Promise.all([this._resolve(fxA, catA), this._resolve(fxD, catD)]);
+    if (generation !== this._generation || !this.enabled) return;
+    const a = this._play(atk, sinA, catA, x, y, aim);
+    const d = this._play(def, sinD, catD, x, y, aim + Math.PI);
     setTimeout(() => {
-      a.clashAt(x, y, aim, { side: -1, power: 1.05 });
-      d.clashAt(x, y, aim, { side: 1, coin, power: 0.95 });
-    }, wait);
+      if (generation !== this._generation || !this.enabled) return;
+      a.engine.clashAt(x, y, aim, { side: -1, power: 1.05 });
+      d.engine.clashAt(x, y, aim, { side: 1, coin, power: 0.95 });
+    }, Math.max(a.hit, d.hit));
   }
 
   /** 这一发实际打中的时刻（毫秒）。招式各不相同，火花必须踩在那一帧上 */
@@ -183,6 +189,31 @@ class WorldAttackVFX extends AttackVFX {
    */
   get fit() { return this.scale; }
 
+  // 复用 AttackVFX 的帧循环、清场和世界坐标变换。每一击独立保存朝向。
+  playProject(project, x, y, aim, tokenScale) {
+    if (this.effects.length >= 12) this.effects.shift();
+    this.effects.push({
+      project, x, y, aim, start: this.time, duration: 1000,
+      scale: this.scale * 100 * tokenScale / project.size,
+    });
+    if (!this.raf) {
+      this.last = performance.now();
+      this.raf = requestAnimationFrame(this.tick);
+    }
+  }
+
+  drawSequence(e, age, preview) {
+    if (!e.project) return super.drawSequence(e, age, preview);
+    const c = this.ctx;
+    c.save();
+    c.translate(e.x, e.y);
+    c.rotate(e.aim);
+    c.scale(e.scale, e.scale);
+    const transform = c.getTransform();
+    e.project.render(c, age, Math.hypot(transform.a, transform.b));
+    c.restore();
+  }
+
   draw() {
     const c = this.ctx;
     if (!c) return;
@@ -195,6 +226,12 @@ class WorldAttackVFX extends AttackVFX {
     const k = this.dpr;
     c.setTransform(t.a * k, t.b * k, t.c * k, t.d * k, t.tx * k, t.ty * k);
 
+    // LAB 自带命中图层，沿用震动开关，避免再次生成原版光环与粒子。
+    for (const e of this.effects) {
+      if (!e.project || e.contacted || this.time - e.start < e.project.hit) continue;
+      e.contacted = true;
+      this.shake = Math.max(this.shake, this.g.shake.amp / 10);
+    }
     const ready = !!this.g;
     c.save();
     if (ready && this.garnishOn && this.shake > 0.004) {

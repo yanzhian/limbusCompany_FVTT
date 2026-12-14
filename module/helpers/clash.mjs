@@ -6,6 +6,7 @@
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
 import { ClashTotalFX }   from "./clash-total-fx.mjs";
 import { ClashKnockback } from "./knockback.mjs";
+import { effectRef } from "./vfx/lab-library.mjs";
 import { ClashVFX }       from "./clash-vfx.mjs";
 import { activeVariantPrefix } from "../documents/item.mjs";
 import {
@@ -3848,7 +3849,10 @@ export class ClashManager {
     const _sumParts = (parts) => parts.reduce((a, p) => a + (p.value ?? 0), 0);
     const _atkEffFx = _sumParts(_atkPartsFx);
     const _defEffFx = _sumParts(_defPartsFx);
-    const _burstMid = () => ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
+    const _hit = (attacker, target, skill) => {
+      ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
+      ClashManager._strikeVfx(attacker, target, skill);
+    };
 
     // 反击 / 格挡不是交锋，而是一前一后各骰一次：
     // 【格挡】防守方先出（先挡），【反击】进攻方先出（后反击）；命中的一方带命中声
@@ -3869,14 +3873,14 @@ export class ClashManager {
           if (side === "atk") {
             // 反击：进攻方照常把守方打退；格挡：挡住了就不推，没挡住才推
             if (defCategory === "block" && _atkEffFx <= _defEffFx) return;
-            _burstMid();
+            _hit(atkActor, defActor, atkItem);
             await ClashKnockback.repel({
               winner: atkActor, loser: defActor, winScore: _atkEffFx, chase: false,
               onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: atkCtx._actMsgs }),
             });
           } else if (defCategory === "counter") {
             // 反击方反手扑回来，再把进攻方打退
-            _burstMid();
+            _hit(defActor, atkActor, defItem);
             await ClashKnockback.repel({
               winner: defActor, loser: atkActor, winScore: _defEffFx,
               chase: false, approachFirst: true,
@@ -3963,7 +3967,7 @@ export class ClashManager {
       });
       // 闪避成功不击退；没闪过才被推开一次，且攻方不追击
       if (atkEffFx > defEffFx) {
-        _burstMid();
+        _hit(atkActor, defActor, atkItem);
         await ClashKnockback.repel({
           winner: atkActor, loser: defActor, winScore: atkEffFx, chase: false,
           onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: atkCtx._actMsgs }),
@@ -4275,6 +4279,7 @@ export class ClashManager {
           ClashVFX.broadcastClash(atkActor, defActor, {
             sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
             catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
+            fxA: effectRef(atkItem), fxD: effectRef(defItem),
             coin: true,
           });
         }
@@ -4286,6 +4291,7 @@ export class ClashManager {
       ClashVFX.broadcastClash(atkActor, defActor, {
         sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
         catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
+        fxA: effectRef(atkItem), fxD: effectRef(defItem),
         coin: false,        // 币是对抗结束时才碎的，见下面那处
       });
       // 一般骰每失败一次累计 -1 拼点威力；【不可摧毁】免惩罚
@@ -4312,11 +4318,7 @@ export class ClashManager {
       const loseActor = winSide === "atk" ? defActor : atkActor;
       const winItem   = winSide === "atk" ? atkItem : defItem;
       ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
-      ClashVFX.broadcastStrike(winActor, loseActor, {
-        sin:      winItem?.system?.sinType ?? "",
-        category: ClashManager._vfxCategory(winItem),
-        swings:   ClashManager._vfxSwings(winItem),
-      });
+      ClashManager._strikeVfx(winActor, loseActor, winItem);
       await ClashKnockback.repel({
         winner: winActor, loser: loseActor,
         winScore: winParts.reduce((a, p) => a + (p.value ?? 0), 0),
@@ -5396,6 +5398,7 @@ export class ClashManager {
 
     // 单方面攻击（承受）：不拼点，只把对方打退一次，攻击方不追击
     ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, baseActor));
+    ClashManager._strikeVfx(atkActor, baseActor, atkItem2);
     await ClashKnockback.repel({
       winner: atkActor, loser: baseActor, winScore: step, chase: false,
       onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: _actMsgs2 }),
@@ -6946,7 +6949,14 @@ export class ClashManager {
     return t;
   }
 
-  /* ─── 演出特效的两个换算 ──────────────────────────────────────────────── */
+  static _strikeVfx(attacker, target, item) {
+    ClashVFX.broadcastStrike(attacker, target, {
+      sin: item?.system?.sinType ?? "",
+      category: this._vfxCategory(item),
+      swings: this._vfxSwings(item),
+      fx: effectRef(item),
+    });
+  }
 
   /**
    * 技能分类 → 特效类别。

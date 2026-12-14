@@ -277,6 +277,7 @@ export class ClashVFX {
       aim: this.angleBetween(atkActor, defActor),
       sinA: opt.sinA ?? "", sinD: opt.sinD ?? "",
       catA: opt.catA ?? "slash", catD: opt.catD ?? "slash",
+      fxA: opt.fxA, fxD: opt.fxD,
       coin: !!opt.coin,
     };
     VfxStage.clash(payload);
@@ -288,13 +289,14 @@ export class ClashVFX {
    * @param {Actor} atkActor @param {Actor} tgtActor
    */
   static broadcastStrike(atkActor, tgtActor, opt = {}) {
-    const to = this.centerOf(tgtActor);
+    const to = this._tokenOf(tgtActor);
     if (!to) return;
     const payload = {
-      x: to.x, y: to.y,
+      x: to.center.x, y: to.center.y,
       aim: this.angleBetween(atkActor, tgtActor),
       sin: opt.sin ?? "", category: opt.category ?? "slash",
-      swings: opt.swings ?? 1,
+      swings: opt.swings ?? 1, fx: opt.fx,
+      tokenScale: (to.w || canvas.grid.size) / canvas.grid.size,
     };
     VfxStage.strike(payload);
     this._emit({ type: "clashVfx", kind: "strike", data: payload });
@@ -309,10 +311,14 @@ export class ClashVFX {
 
   /** 取某个 Actor 在当前场景 token 的中心点 */
   static centerOf(actor) {
+    const tok = this._tokenOf(actor);
+    return tok ? { x: tok.center.x, y: tok.center.y } : null;
+  }
+
+  static _tokenOf(actor) {
     if (!actor || !canvas?.ready) return null;
     const tokens = canvas.tokens?.placeables?.filter(t => t.actor?.id === actor.id) ?? [];
-    const tok = tokens.find(t => t.controlled) ?? tokens[0];
-    return tok ? { x: tok.center.x, y: tok.center.y } : null;
+    return tokens.find(t => t.controlled) ?? tokens[0];
   }
 
   /* ─── socket ──────────────────────────────────────────────────────────── */
