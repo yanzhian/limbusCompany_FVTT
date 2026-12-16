@@ -10,20 +10,20 @@
       <div class="lc-actions">
         <button type="button" class="lc-close" data-ui="close" aria-label="关闭角色卡" title="关闭角色卡（C）" aria-keyshortcuts="C"></button>
         <button type="button" class="lc-portrait" data-ui="portrait" aria-label="玩家头像" aria-pressed="true" title="隐藏玩家头像">
-          <svg viewBox="0 0 48 48" aria-hidden="true" fill="currentColor">
+          <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true" fill="currentColor">
             <path d="M4 25C5 7 21 3 37 15L42 10 41 27Q31 23 23 23L29 20C18 15 9 16 4 25Z"/>
             <path d="M4 25C5 7 21 3 37 15L42 10 41 27Q31 23 23 23L29 20C18 15 9 16 4 25Z" transform="rotate(180 24 24)"/>
           </svg>
         </button>
         <button type="button" data-ui="lock" class="lc-lock" aria-label="锁定资料" aria-pressed="true" title="解锁编辑">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 11V8a6 6 0 1 1 12 0v3" fill="none" stroke="currentColor" stroke-width="2.3"/>
             <rect x="2" y="10" width="20" height="12" rx="1.6" fill="currentColor"/>
           </svg>
         </button>
         <button type="button" data-ui="menu" class="lc-menu" aria-label="更多" aria-expanded="false" title="更多">⋮</button>
         <button type="button" data-ui="uuid" aria-label="复制文档 UUID" title="复制文档 UUID">
-          <svg viewBox="0 0 24 24" width="66%" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H3V3H16V5"/>
           </svg>
         </button>
@@ -119,7 +119,7 @@
 
     <section class="lc-right" aria-label="右侧内容区">
       <!-- 装饰线框不接收点击 -->
-      <svg class="lc-frame" viewBox="0 0 1014 1076" preserveAspectRatio="none" aria-hidden="true">
+      <svg class="lc-frame" width="0" height="0" viewBox="0 0 1014 1076" preserveAspectRatio="none" aria-hidden="true">
         <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
       </svg>
       <header class="lc-profile">
@@ -129,7 +129,7 @@
       <div class="lc-vitals">
         <div class="lc-stat lc-level">
           <div class="lc-line" data-panel="editor"><b>LV<strong>{{system.level}}</strong></b><small><em>{{system.xp.value}}</em>/{{system.xp.next}}</small></div>
-          {{#if canAdvance}}<button data-ui="advance" type="button" class="level-up-btn">升级<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8L8 2L15 8 M1 14L8 8L15 14" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>{{/if}}
+          {{#if canAdvance}}<button data-ui="advance" type="button" class="level-up-btn">升级<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8L8 2L15 8 M1 14L8 8L15 14" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>{{/if}}
           <div class="lc-meter" style="--fill:{{xpFill}}%" aria-label="经验值"></div>
         </div>
         <div class="lc-stat lc-health" data-panel="editor">
@@ -190,14 +190,14 @@
               <header class="catalog-header">
                 <h2>物品栏</h2>
                 <button type="button" data-ui="view-mode" class="catalog-action">
-                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
                     <path data-ui="is-list" d="M0 3h3M5 3h13M0 9h3M5 9h13M0 15h3M5 15h13" stroke="currentColor" stroke-width="2.2"/>
                     <path data-ui="is-grid" fill="currentColor" d="M0 0h8v8H0z M10 0h8v8h-8z M0 10h8v8H0z M10 10h8v8h-8z"/>
                   </svg>
                   <span>列表</span>
                 </button>
                 <button type="button" class="catalog-action filter-btn" data-ui="bag-filter" aria-label="筛选物品" title="筛选物品" aria-expanded="false">
-                  <svg viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
+                  <svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
                 </button>
               </header>
               <p hidden data-ui="empty-bag" class="no-matches">没有符合条件的物品</p>
@@ -237,7 +237,7 @@
                 <h2 data-ui="library-heading">技能栏</h2>
                 <div data-ui="skill-menu" role="group" aria-label="技能栏切换菜单">
                   <button type="button" data-ui="detail-toggle" aria-expanded="true" title="收起分类菜单">
-                    <svg viewBox="0 0 28 24" aria-hidden="true"><path fill="currentColor" d="M0 1h7l9 11-9 11H0l9-11z M11 1h7l9 11-9 11h-7l9-11z"/></svg>
+                    <svg width="28" height="24" viewBox="0 0 28 24" aria-hidden="true"><path fill="currentColor" d="M0 1h7l9 11-9 11H0l9-11z M11 1h7l9 11-9 11h-7l9-11z"/></svg>
                     <span hidden>展开</span>
                   </button>
                   <div data-ui="skill-switch">
@@ -247,7 +247,7 @@
                   </div>
                 </div>
                 <button type="button" class="catalog-action filter-btn" data-ui="skill-filter" aria-label="筛选技能" title="筛选技能" aria-expanded="false">
-                  <svg viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
+                  <svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
                 </button>
               </header>
               <div class="line-labels"><span data-ui="library-name-label">技能名称</span><span data-ui="library-value-label">星芒</span></div>

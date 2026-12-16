@@ -1,5 +1,5 @@
 /* 仅应用于可选的全屏角色卡。窗口由 Foundry 管理堆叠顺序和焦点。 */
-.lc-fullscreen-window.window-app {
+.lc-fullscreen-window:is(.window-app, .application) {
   position: fixed !important;
   inset: 0 !important;
   width: 100vw !important;
@@ -177,7 +177,9 @@
   [data-ui="portrait-art"]:focus-visible + .lc-art-tip {outline:1px solid var(--lc-active)}
 
   .lc-actions button:not(.lc-portrait,.lc-close) { width: 3.4vmin; border: 1px solid #907a56; display: grid; place-items: center; }
-  .lc-lock svg { width: 70%; }
+  .lc-actions svg { display:block; max-width:100%; max-height:100%; pointer-events:none; }
+  .lc-actions .lc-lock svg { width:70%; height:70%; }
+  .lc-actions [data-ui="uuid"] svg { width:66%; height:66%; }
   .lc-lock[aria-pressed="false"] { color: var(--lc-active); }
   .lc-lock[aria-pressed="false"] path { transform: translate(5px, -1px) rotate(17deg); transform-origin: 6px 10px; }
 
@@ -298,7 +300,7 @@
     align-items:center;
     justify-content:center;
   }
-  [data-ui="advance"] svg { width:1.35cqw; }
+  [data-ui="advance"] svg { width:1.35cqw; height:auto; }
   [data-ui="advance"]:hover { color:black; border-color:#ffdb72; }
   .lc-health i { position:absolute; inset:-10% auto -10% 20%; width:max(1px,.28vmin); background:#fff8ed; }
   .lc-health i:nth-child(2) { left:44%; }
@@ -1637,7 +1639,6 @@
 .lc-fullscreen-window {
   .lc-actions { z-index: 3; }
   .lc-actions button { flex: none; }
-  .lc-actions svg { pointer-events: none; }
   .lc-origin, .attr-check-btn, [data-doc], .lc-editing [data-panel="editor"], .lc-effects [data-panel] { cursor: pointer; }
   .lc-origin:hover, .attr-check-btn:hover, .lc-editing [data-panel="editor"]:hover { color: var(--lc-active); }
   .lc-profile h1, .lc-origin, .inv-detail b, .skill-summary h3 {

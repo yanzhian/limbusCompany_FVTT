@@ -3,6 +3,7 @@ import { LimbusActorSheet } from "./actor-sheet.mjs";
 import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
 import { groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
 
 const SYSTEM = "limbusCompany_FVTT";
@@ -230,10 +231,24 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
 
   async _render(force, options = {}) {
     const first = !this.rendered;
+    if (first && force) {
+      try {
+        await ensureFullscreenStyles();
+      } catch (error) {
+        console.error("limbusCompany_FVTT | 全屏角色卡样式加载失败", error);
+        ui.notifications.error("全屏角色卡样式加载失败，本次打开原版角色卡。请确认系统文件完整并重启 Foundry。");
+        return new LimbusActorSheet(this.actor, { editable: this.isEditable }).render(true);
+      }
+    }
     await super._render(force, options);
-    if (first && this.rendered) {
+    if (!this.rendered) return;
+
+    // 以实际的窗口外壳为准。部分渲染路径会重建窗口或替换 options.classes。
+    const host = this.element[0];
+    host.classList.add("lc-fullscreen-window");
+    if (first) {
       this._focusToken(options.limbusToken);
-      animateSheet(this.element[0].querySelector(".lc-sheet"), true);
+      animateSheet(host.querySelector(".lc-sheet"), true);
     }
   }
 
