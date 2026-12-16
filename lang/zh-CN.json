@@ -107,6 +107,7 @@
     },
 
     "Sheet": {
+      "CharacterFullscreen": "边狱巴士 · 全屏角色卡",
       "Merchant": "NPC商人",
       "Character": {
         "TabItems":    "物品",

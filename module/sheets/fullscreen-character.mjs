@@ -1,0 +1,529 @@
+import { QuickActionHUD } from "./quick-action-hud.mjs";
+import { LimbusActorSheet } from "./actor-sheet.mjs";
+import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
+import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
+import { groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
+
+const SYSTEM = "limbusCompany_FVTT";
+const ASSETS = "systems/limbusCompany_FVTT/assets/";
+const clamp = (value, max = 1) => Math.max(0, Math.min(value, max));
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const portraitVisible = new Set(); // 当前客户端的显示偏好，观察者也可以切换
+const portraitFlag = "flags.limbusCompany_FVTT.fullscreenPortrait";
+
+function plainText(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html.replace(/<br\s*\/?\s*>|<\/p>/gi, "\n");
+  return template.content.textContent.trim();
+}
+
+function bindPortrait(sheet, el) {
+  const actor = sheet.actor;
+  const image = el["portrait-image"];
+  const art = el["portrait-art"];
+  const saved = actor.getFlag(SYSTEM, "fullscreenPortrait");
+  let x = clamp(saved?.x ?? 0.5),
+    y = clamp(saved?.y ?? 0.5);
+  let dx = 0,
+    dy = 0,
+    drag,
+    ignoreClick = false;
+
+  function position() {
+    if (!image.naturalWidth || !art.clientWidth) return;
+    const w = art.clientWidth,
+      h = art.clientHeight;
+    const scale = 1.16 * Math.max(w / image.naturalWidth, h / image.naturalHeight);
+    dx = image.naturalWidth * scale - w;
+    dy = image.naturalHeight * scale - h;
+    image.style.width = w + dx + "px";
+    image.style.height = h + dy + "px";
+    image.style.transform = "translate(" + -dx * x + "px," + -dy * y + "px)";
+  }
+
+  function sync() {
+    const shown = portraitVisible.has(actor.uuid);
+    el["portrait-layer"].hidden = !shown;
+    el.portrait.setAttribute("aria-pressed", shown);
+    el.portrait.title = shown ? "隐藏玩家头像" : "显示玩家头像";
+    art.disabled = !shown || !sheet.isEditable || !sheet._editUnlocked;
+    if (art.disabled) drag = null;
+    position();
+  }
+
+  el.portrait.onclick = () => {
+    if (portraitVisible.has(actor.uuid)) portraitVisible.delete(actor.uuid);
+    else portraitVisible.add(actor.uuid);
+    sync();
+  };
+  art.onpointerdown = (event) => {
+    if (art.disabled || event.button !== 0) return;
+    ignoreClick = false;
+    drag = { startX: event.clientX, startY: event.clientY, x, y };
+    art.setPointerCapture(event.pointerId);
+  };
+  art.onpointermove = (event) => {
+    if (!drag || art.disabled) return;
+    const mx = event.clientX - drag.startX,
+      my = event.clientY - drag.startY;
+    if (!ignoreClick && Math.hypot(mx, my) < 5) return;
+    ignoreClick = true;
+    art.classList.add("moving");
+    x = clamp(drag.x - mx / (dx || 1));
+    y = clamp(drag.y - my / (dy || 1));
+    position();
+  };
+  art.onpointerup = () => {
+    if (drag && ignoreClick && !art.disabled) actor.update({ [portraitFlag]: { x, y } }, { render: false });
+    art.classList.remove("moving");
+    drag = null;
+  };
+  art.onpointercancel = () => {
+    if (drag) ({ x, y } = drag);
+    drag = null;
+    art.classList.remove("moving");
+    position();
+  };
+  art.onclick = (event) => {
+    if (art.disabled || (event.detail && ignoreClick)) return;
+    const Picker = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
+    new Picker({
+      type: "image",
+      current: actor.img,
+      callback: (path) => {
+        if (sheet.isEditable && sheet._editUnlocked && !art.disabled && path) {
+          actor.update({ img: path, [portraitFlag]: { x: 0.5, y: 0.5 } });
+        }
+      },
+    }).render(true);
+  };
+  image.onload = position;
+  sheet._portraitObserver = new ResizeObserver(position);
+  sheet._portraitObserver.observe(art);
+  return sync;
+}
+
+function animateSheet(root, opening) {
+  if (!root || reducedMotion()) return Promise.resolve();
+  root.dataset.motion = opening ? "opening" : "closing";
+  const leftFrames = [
+    { opacity: 0, offset: 0, easing: "cubic-bezier(.2,0,.23,1)" },
+    { opacity: 1, offset: 0.88 },
+    { opacity: 1, offset: 1 },
+  ];
+  // 主行程 335 ms。撞停后向右弹开，左右摆幅逐次衰减。
+  const rightFrames = [
+    { transform: "translate3d(100%,0,0)", opacity: 0, offset: 0, easing: "cubic-bezier(.22,.02,.45,.73)" },
+    { transform: "translate3d(0,0,0)", opacity: 1, offset: 0.62, easing: "cubic-bezier(.16,.72,.36,1)" },
+    { transform: "translate3d(min(.56vw,12px),0,0)", opacity: 1, offset: 0.715, easing: "ease-in-out" },
+    { transform: "translate3d(max(-.22vw,-5px),0,0)", opacity: 1, offset: 0.825, easing: "ease-in-out" },
+    { transform: "translate3d(min(.085vw,2px),0,0)", opacity: 1, offset: 0.916, easing: "ease-in-out" },
+    { transform: "translate3d(0,0,0)", opacity: 1, offset: 1 },
+  ];
+  const timing = {
+    duration: opening ? 540 : 375,
+    direction: opening ? "normal" : "reverse",
+    fill: opening ? "backwards" : "both",
+  };
+  const animations = [
+    root.querySelector(".lc-left").animate(leftFrames, timing),
+    root.querySelector(".lc-right").animate(rightFrames, timing),
+  ];
+  return Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+    if (opening && root.dataset.motion === "opening") delete root.dataset.motion;
+  });
+}
+
+/** 独立注册，沿用原角色卡的数据、行动池和文档操作，不修改原卡模板。 */
+export class LimbusFullscreenSheet extends LimbusActorSheet {
+  static get defaultOptions() {
+    return {
+      ...super.defaultOptions,
+      classes: ["sheet", "actor", "lc-fullscreen-window"],
+      width: window.innerWidth,
+      height: window.innerHeight,
+      resizable: false,
+      minimizable: false,
+      submitOnChange: false,
+      submitOnClose: false,
+      tabs: [],
+      dragDrop: [],
+      scrollY: ['[data-ui="pane-1"]', '[data-ui="skill-list"]', '[data-ui="bag-grid"]', '[data-ui="status"]'],
+    };
+  }
+
+  get template() {
+    return "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs";
+  }
+
+  page = 1;
+  _catalog = newCatalogState();
+
+  async getData() {
+    const data = await super.getData();
+    const { system, config, panicCounters, attributes } = data;
+    const panic = this.actor.items.get(system.panicSlots?.panic);
+    const dots = (side, order) => order.map((index) => ({ index, lit: panicCounters[side] >= index }));
+    // 老角色可能只保存了有内容的前几个格子。
+    data.basicSkills = Array.from(
+      { length: 6 },
+      (_, slotIndex) =>
+        data.basicSkills[slotIndex] ?? {
+          slotIndex,
+          item: null,
+          itemId: null,
+          frameImg: this._resolveFrameImg(null),
+        },
+    );
+    const bagItems = getBagItems(this.actor);
+    const bagGrid = packBagGrid(bagItems, BAG_COLS, BAG_ROWS, system.bagLayout);
+    this._bagGridCache = bagGrid;
+    this._fsData = Object.assign(data, {
+      actor: this.actor,
+      bagItems,
+      bagGrid,
+      fields: editFields(this.actor, attributes),
+      xpFill: clamp(data.xpPercent, 100),
+      hpFill: clamp(data.hpPercent, 100),
+      canAdvance: this.isEditable && system.xp.next > 0 && system.xp.value >= system.xp.next,
+      physical: ["slash", "blunt", "pierce"].map((key) =>
+        resistance({
+          value: data.displayResistances[key],
+          label: config.CATEGORY_LABELS_ZH[key],
+          icon: config.CATEGORY_ICON_PATHS[key],
+        }),
+      ),
+      sins: data.sinResistances.map(resistance),
+      gear: data.equipmentGrid.filter((slot) => slot.item),
+      grouped: groupSkills(data.basicSkills, data.defenseSkill).map((slot) => ({
+        ...slot,
+        frameImg: new URL(slot.frameImg, document.baseURI).href,
+      })),
+      egoSkills: data.egoSkills.map((slot) => ({ ...slot, gradeName: gradeName(slot.grade) })),
+      hasEgo: data.egoSkills.some((slot) => slot.item),
+      fearDots: dots("fear", [3, 2, 1]),
+      resolveDots: dots("resolve", [1, 2, 3]),
+      panic: {
+        img: panic?.img || ASSETS + "panice/Public_Panic.png",
+        name: panic?.name ?? "未设置",
+        text: panic ? plainText(panic.system.description ?? "") : "将「陷入恐慌」卡拖入此处。",
+      },
+    });
+    return data;
+  }
+
+  /** 双击具体 Token 时优先使用该 Token，C 键打开时优先使用选中的可见 Token。 */
+  _focusToken(token) {
+    const view = globalThis.canvas;
+    if (!view?.ready || reducedMotion() || portraitVisible.has(this.actor.uuid)) return;
+    const tokens = this.actor.getActiveTokens?.() ?? [];
+    const target = token ?? tokens.find((t) => t.controlled && t.visible) ?? tokens.find((t) => t.visible);
+    if (!target?.visible || !target.center) return;
+    const scale = view.stage.scale.x || 1;
+    view.animatePan({
+      x: target.center.x + (window.innerWidth * 0.25) / scale,
+      y: target.center.y + (window.innerHeight * 0.18) / scale,
+      duration: 450,
+    });
+  }
+
+  async _render(force, options = {}) {
+    const first = !this.rendered;
+    await super._render(force, options);
+    if (first && this.rendered) {
+      this._focusToken(options.limbusToken);
+      animateSheet(this.element[0].querySelector(".lc-sheet"), true);
+    }
+  }
+
+  async close(options = {}) {
+    if (this._closingFullscreen) return this._closingFullscreen;
+    this._onItemHoverEnd(true);
+    this._portraitObserver?.disconnect();
+    const root = this.element?.[0]?.querySelector(".lc-sheet");
+    this._closingFullscreen = (async () => {
+      if (options.animate !== false) await animateSheet(root, false);
+      this._editUnlocked = false;
+      this._popup = null;
+      this._catalog.filtering = false;
+      return super.close({ ...options, animate: false });
+    })();
+    try {
+      await this._closingFullscreen;
+    } finally {
+      this._closingFullscreen = null;
+    }
+  }
+
+  // HUD 点击状态时打开此面板。原版仍按原有路径切到战斗页。
+  openStatusPanel() {
+    this._popup = "status";
+    this.render(true, { focus: true });
+  }
+
+  activateListeners(html) {
+    super.activateListeners(html);
+    const root = html[0].matches(".lc-sheet") ? html[0] : html[0].querySelector(".lc-sheet");
+    const el = Object.fromEntries(Array.from(root.querySelectorAll("[data-ui]"), (n) => [n.dataset.ui, n]));
+    this._portraitObserver?.disconnect();
+    this._onItemHoverEnd(true);
+    // FormApplication 在只读模式下可能禁用所有按钮，导航和窗口操作仍可使用。
+    root
+      .querySelectorAll(
+        ".lc-actions button, .lc-tabs button, .catalog-header button, .lc-popup button, [data-ui=filter-panel] button",
+      )
+      .forEach((button) => {
+        button.disabled = false;
+      });
+    root.addEventListener("submit", (event) => event.preventDefault());
+    const syncPortrait = bindPortrait(this, el);
+    this._bindToolbar(root, el, syncPortrait);
+    const refresh = bindCatalog(this, root, el, this._fsData, this._catalog);
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const select = (page) => {
+      if (this.page !== page) this._catalog.filtering = false;
+      this.page = page;
+      tabs.forEach((tab, i) => {
+        const active = page === i + 1;
+        tab.setAttribute("aria-selected", active);
+        tab.tabIndex = active ? 0 : -1;
+        el["pane-" + (i + 1)].hidden = !active;
+      });
+      el["inventory-foot"].hidden = page !== 2 && page !== 3;
+      for (const index of [0, 2]) el["inventory-foot"].children[index].hidden = page === 3;
+      if (el["pc-foot"]) el["pc-foot"].hidden = page !== 4;
+      refresh();
+    };
+    tabs.forEach((tab, i) => {
+      tab.onclick = () => select(i + 1);
+      tab.onkeydown = (e) => {
+        if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+        e.preventDefault();
+        const next = tabs[(i + (e.key === "ArrowLeft" ? 3 : 1)) % 4];
+        next.focus();
+        next.click();
+      };
+    });
+    select(this.page);
+    if (el["pc-roll"]) el["pc-roll"].onclick = () => this.actor.performPanicCheck();
+    root.querySelectorAll(".combat-activate-btn, .combat-clear-btn").forEach((btn) => {
+      btn.addEventListener("click", () => QuickActionHUD.onActorUpdate(this.actor));
+    });
+    root.addEventListener("keydown", (event) => {
+      if (event.target.matches('[role="button"]') && ["Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        event.target.click();
+      }
+    });
+    this._bindDocuments(root);
+    if (this.isEditable) this._bindDrops(root);
+  }
+
+  _bindToolbar(root, el, syncPortrait) {
+    el.close.onclick = () => this.close();
+    el.uuid.onclick = async () => {
+      try {
+        if (game.clipboard?.copyPlainText) await game.clipboard.copyPlainText(this.actor.uuid);
+        else await navigator.clipboard.writeText(this.actor.uuid);
+        ui.notifications.info("已复制文档 UUID");
+      } catch {
+        ui.notifications.warn("无法访问剪贴板，文档 UUID 为 " + this.actor.uuid);
+      }
+    };
+    const popup = (name) => {
+      if (name === "editor" && (!this._editUnlocked || !this.isEditable)) return;
+      this._popup = name;
+      root.querySelectorAll(".lc-popup").forEach((panel) => {
+        panel.hidden = panel.dataset.ui !== name;
+      });
+      el.menu.setAttribute("aria-expanded", name === "more");
+      if (name === "more") this._nativeActions(el["native-actions"]);
+    };
+    const syncLock = () => {
+      if (!this.isEditable) this._editUnlocked = false;
+      el.lock.disabled = !this.isEditable;
+      el.lock.setAttribute("aria-pressed", !this._editUnlocked);
+      el.lock.title = this._editUnlocked ? "锁定编辑" : "解锁编辑";
+      root.classList.toggle("lc-editing", this._editUnlocked);
+      root.querySelectorAll('button[data-panel="editor"]').forEach((b) => {
+        b.disabled = !this._editUnlocked;
+      });
+      this._applyEditLockState($(root));
+      syncPortrait();
+    };
+    syncLock();
+    popup(this._popup);
+    el.lock.onclick = () => {
+      this._editUnlocked = !this._editUnlocked;
+      syncLock();
+      if (!this._editUnlocked && this._popup === "editor") popup(null);
+    };
+    el.menu.onclick = () => popup(this._popup === "more" ? null : "more");
+    root.addEventListener("click", (event) => {
+      if (event.target.closest(".lc-actions")) return;
+      const link = event.target.closest("[data-panel]");
+      if (link) popup(link.dataset.panel);
+      else if (
+        !event.target.closest(".lc-popup") ||
+        event.target.closest("[data-dismiss]") ||
+        event.target.closest('[data-ui="more"] button')
+      )
+        popup(null);
+    });
+    if (!el.save) return;
+    const initial = new Map(Array.from(el.editor.querySelectorAll("[data-field]"), (f) => [f, f.value]));
+    el.save.onclick = async () => {
+      if (!this.isEditable || !this._editUnlocked) return;
+      const patch = {};
+      for (const [field, original] of initial) {
+        if (field.value === original) continue;
+        const value = field.type === "number" ? field.valueAsNumber : field.value.trim();
+        if (value === "" || (field.type === "number" && !Number.isFinite(value))) {
+          field.focus();
+          return ui.notifications.warn("请填写有效的角色资料。");
+        }
+        patch[field.dataset.field] = value;
+      }
+      popup(null);
+      if (Object.keys(patch).length) await this.actor.update(patch);
+    };
+  }
+
+  _nativeActions(container) {
+    // 保留原生回调和其他模组注册的窗口按钮，包括从新卡切回原卡的入口。
+    container.replaceChildren();
+    const controls = this.element[0].querySelectorAll(
+      ":is(.window-header,.lc-hd-menu) :is(.header-button,.header-control)",
+    );
+    for (const action of controls) {
+      if (action.matches(".close,.document-id-link,[data-action='close'],[data-action='copyUuid']")) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.textContent.trim() || action.title || action.dataset.tooltip || action.ariaLabel;
+      button.onclick = () => action.click();
+      container.append(button);
+    }
+  }
+
+  _bindDocuments(root) {
+    const selector = "[data-doc],[data-buff-name]";
+    $(root)
+      .on("dblclick", "[data-doc]", (e) => {
+        this._onItemHoverEnd(true);
+        this.actor.items.get(e.currentTarget.dataset.doc)?.sheet?.render(true);
+      })
+      .on("mouseenter", selector, (event) => {
+        const { doc, buffName } = event.currentTarget.dataset;
+        const item = this.actor.items.get(doc);
+        this._onItemHoverEnd(true);
+        const card = buffName ? buildBuffTitleCard(buffName) : item && this._buildTitleCard(item);
+        if (!card?.length) return;
+        this._titleCard = card;
+        card.css({ position: "fixed", zIndex: 99998, visibility: "hidden" }).appendTo(document.body);
+        const { width, height } = card[0].getBoundingClientRect();
+        const right = root.querySelector(".lc-right").getBoundingClientRect();
+        const bottom = root.querySelector(".lc-bottom").getBoundingClientRect().top;
+        let left = Math.min(
+          right.left - 0.108 * right.width - width / 2,
+          right.left + 0.073 * right.width - width,
+        );
+        let top = Math.min(bottom * 0.64 - height / 2, bottom - height - 8);
+        if (buffName) {
+          left = event.clientX - width - 12;
+          if (left < 8) left = event.clientX + 12;
+          top = event.clientY - height / 2;
+        }
+        card.css({
+          left: Math.max(8, Math.min(left, innerWidth - width - 8)),
+          top: Math.max(8, Math.min(top, innerHeight - height - 8)),
+          visibility: "visible",
+        });
+        this._finalizeTitleCard();
+      })
+      .on("mouseleave", selector, () => this._onItemHoverEnd())
+      .on("mousedown", selector, (event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        toggleTitleCardLock(this._titleCard);
+      });
+  }
+
+  _bindDrops(root) {
+    // 槽位在父类绑定完事件后创建，双击只打开文档，不触发原版双击卸下。
+    $(root).on("dragstart", "button[draggable=true]", (event) => {
+      this._onItemHoverEnd(true);
+      const btn = event.currentTarget;
+      const item = this.actor.items.get(btn.dataset.doc);
+      if (!item) return;
+      const original = event.originalEvent;
+      if (btn.matches(".equip-slot,.skill-slot-wrap")) {
+        return this._onDragStart({ currentTarget: btn, dataTransfer: original.dataTransfer });
+      }
+      const payload = { type: "Item", uuid: item.uuid };
+      if (btn.hasAttribute("data-bag")) payload.fromBag = { actorId: this.actor.id, itemId: item.id };
+      this._setIconDragImage(original, btn, item.img);
+      original.dataTransfer.setData("text/plain", JSON.stringify(payload));
+    });
+    const targets = ".equip-slot,.skill-slot-wrap";
+    let highlighted;
+    const highlight = (target) => {
+      if (highlighted === target) return;
+      highlighted?.classList.remove("drop-target");
+      target?.classList.add("drop-target");
+      highlighted = target;
+    };
+    root.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      highlight(event.target.closest(targets));
+    });
+    root.addEventListener("dragleave", (event) => {
+      if (!root.contains(event.relatedTarget)) highlight(null);
+    });
+    root.addEventListener("dragend", () => highlight(null));
+    root.addEventListener("drop", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      highlight(null);
+      if (event.target.closest(".panic-slot")) return;
+      const data = TextEditor.getDragEventData(event);
+      if (data.type !== "Item") return;
+      const target = event.target.closest(targets);
+      const source = this.actor.items.contents.find((i) => i.uuid === data.uuid);
+      // 移动已有技能不消耗星芒。替换槽位时让 Actor 按旧物品的退款校验预算。
+      if (target && source?.type === "skill" && target.dataset.slotType === source.system.type) {
+        if (source.system.type === "basic") {
+          const from = this.actor.system.skills.basic.indexOf(source.id);
+          return this.actor.equipSkillToSlot(source.id, Number(target.dataset.slotIndex), from);
+        }
+        if (source.system.type === "ego" && target.dataset.grade !== source.system.egoDiceRating) {
+          return ui.notifications.warn("此 E.G.O 与目标槽位的等级不符。");
+        }
+        if (target.dataset.doc === source.id) return;
+        return this.actor.equipSkill(source.id);
+      }
+      if (target?.matches(".equip-slot") && source?.type === "equipment" && !this._isItemGridEquipped(source.id)) {
+        return this.actor.equipToGrid(source.id, Number(target.dataset.slot));
+      }
+      if (target) return this._onDropItem(event, data);
+      if (source) {
+        if (
+          Number.isInteger(data.fromEquipSlot) &&
+          this.actor.system.equipment?.["slot" + data.fromEquipSlot] === source.id
+        ) {
+          return this.actor.unequipFromGrid(data.fromEquipSlot);
+        }
+        if (data.fromSkillSlotType && source.type === "skill") return this.actor.unequipSkill(source.id);
+        if (data.fromBag?.itemId === source.id) {
+          const cell = event.target.closest("i[data-x]");
+          const tile = event.target.closest("button[data-bag]");
+          if (cell) return this._onBagCellDrop($.Event(event, { currentTarget: cell }));
+          if (tile && this.actor.items.get(tile.dataset.doc)?.type === "container") {
+            return this._onBagTileDropOnContainer($.Event(event, { currentTarget: tile }));
+          }
+        }
+      }
+      return this._onDropItem(event, data);
+    });
+  }
+}
