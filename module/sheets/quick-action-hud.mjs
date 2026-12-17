@@ -1013,6 +1013,7 @@ export class QuickActionHUD extends Application {
   _openCombatTab() {
     const sheet = this._actor?.sheet;
     if (!sheet) return;
+    if (typeof sheet.openStatusPanel === "function") return sheet.openStatusPanel();
     sheet.render(true);
     setTimeout(() => {
       sheet.element?.find(".sheet-tabs [data-tab='战斗']").click();

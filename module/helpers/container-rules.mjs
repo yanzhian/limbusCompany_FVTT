@@ -136,3 +136,40 @@ export async function wouldNest(container, itemDoc) {
   };
   return walk(itemDoc);
 }
+
+/**
+ * 同角色容器只保存物品 UUID。确认已存入后才卸下装备，按角色当前槽位退款，
+ * 也覆盖拖动物品栏中带勾的图块（没有 fromEquipSlot）的情况。
+ */
+export async function unequipStoredItem(container, item) {
+  const actor = container.parent;
+  if (item.type !== "equipment" || actor?.items?.get(item.id)?.uuid !== item.uuid) return;
+  if (!container.system.contents.some(p => p.uuid === item.uuid)) return;
+  const key = Object.keys(actor.system.equipment ?? {}).find(key => actor.system.equipment[key] === item.id);
+  if (key) await actor.unequipFromGrid(Number(key.slice(4)));
+}
+
+/** 从自己的容器直接穿戴。拒绝装备时保持原占位，成功后按 UUID 清理，不能按过期的下标删除。 */
+export async function equipFromContainer(actor, item, containerId, slot) {
+  const container = actor.items.get(containerId);
+  if (container?.type !== "container" || item.type !== "equipment") return;
+  if (!Number.isInteger(slot) || slot < 0 || slot > 8) return;
+  if (!container.system.contents.some(p => p.uuid === item.uuid)) return;
+
+  const target = "slot" + slot;
+  const equipment = actor.system.equipment;
+  const current = Object.keys(equipment).find(key => equipment[key] === item.id);
+  if (!current) {
+    // 沿用原有部位限制、星芒校验和替换退款。
+    await actor.equipToGrid(item.id, slot);
+  } else if (current !== target) {
+    // 旧版可能既在容器里又穿在身上。按装备栏内换位处理，避免重复收费。
+    await actor.update({
+      ["system.equipment." + target]: item.id,
+      ["system.equipment." + current]: equipment[target] ?? null,
+    });
+  }
+  if (actor.system.equipment[target] !== item.id) return;
+  const contents = container.system.contents.filter(p => p.uuid !== item.uuid);
+  await container.update({ "system.contents": contents });
+}

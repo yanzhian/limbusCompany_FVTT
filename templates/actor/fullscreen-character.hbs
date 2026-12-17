@@ -1,0 +1,342 @@
+<form class="lc-sheet" autocomplete="off">
+    <div class="lc-left">
+      <!-- 大图随左侧淡入，在底部渐变和 BUFF 下方。锁定与显示分别控制。 -->
+      <div data-ui="portrait-layer" class="lc-portrait-layer">
+        <button data-ui="portrait-art" type="button" aria-label="玩家头像，点击换图，拖动调整位置" disabled>
+          <img data-ui="portrait-image" src="{{actor.img}}" draggable="false" alt="玩家头像">
+        </button>
+        <span class="lc-art-tip" aria-hidden="true">点击换图 · 拖动调整位置</span>
+      </div>
+      <div class="lc-actions">
+        <button type="button" class="lc-close" data-ui="close" aria-label="关闭角色卡" title="关闭角色卡（C）" aria-keyshortcuts="C"></button>
+        <button type="button" class="lc-portrait" data-ui="portrait" aria-label="玩家头像" aria-pressed="true" title="隐藏玩家头像">
+          <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true" fill="currentColor">
+            <path d="M4 25C5 7 21 3 37 15L42 10 41 27Q31 23 23 23L29 20C18 15 9 16 4 25Z"/>
+            <path d="M4 25C5 7 21 3 37 15L42 10 41 27Q31 23 23 23L29 20C18 15 9 16 4 25Z" transform="rotate(180 24 24)"/>
+          </svg>
+        </button>
+        <button type="button" data-ui="lock" class="lc-lock" aria-label="锁定资料" aria-pressed="true" title="解锁编辑">
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 11V8a6 6 0 1 1 12 0v3" fill="none" stroke="currentColor" stroke-width="2.3"/>
+            <rect x="2" y="10" width="20" height="12" rx="1.6" fill="currentColor"/>
+          </svg>
+        </button>
+        <button type="button" data-ui="menu" class="lc-menu" aria-label="更多" aria-expanded="false" title="更多">⋮</button>
+        <button type="button" data-ui="uuid" aria-label="复制文档 UUID" title="复制文档 UUID">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H3V3H16V5"/>
+          </svg>
+        </button>
+      </div>
+      <aside class="lc-popup" data-ui="more" hidden>
+        <div data-ui="native-actions"></div>
+        <button type="button" data-panel="status">战斗状态</button>
+        {{#if isEditable}}
+        <button type="button" data-panel="editor" disabled>编辑角色资料</button>
+        <button type="button" class="learn-points-btn">学习等级</button>
+        <button type="button" class="long-rest-btn">长休</button>
+        <button type="button" class="roll-initiative-btn">掷先攻</button>
+        <button type="button" class="combat-activate-btn">激活战斗</button>
+        <button type="button" class="combat-clear-btn">清除战斗</button>
+        <button type="button" class="ap-reset-btn">恢复行动值</button>
+        <button type="button" class="ap-clear-btn">清空行动值</button>
+        {{/if}}
+      </aside>
+      <aside class="lc-popup" data-ui="status" hidden>
+        <header>战斗状态<button type="button" data-dismiss>×</button></header>
+        {{#each buffs}}
+        <div class="lc-buff" data-buff-id="{{id}}">
+          <span>{{name}} {{whenAdded}}</span>
+          <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="intensity" title="强度" value="{{intensity}}" disabled>
+          <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="stacks" title="层数" value="{{stacks}}" disabled>
+          {{#if ../isEditable}}
+          <button type="button" class="buff-trigger">触发</button>
+          <button type="button" class="buff-delete">删除</button>
+          {{/if}}
+        </div>
+        {{else}}暂无状态{{/each}}
+        {{#if isEditable}}<button type="button" class="add-buff-btn">添加状态</button>{{/if}}
+      </aside>
+      {{#if isEditable}}
+      <aside class="lc-popup" data-ui="editor" hidden>
+        <header>编辑角色资料<button type="button" data-dismiss>×</button></header>
+        <div class="lc-edit-fields">
+          {{#each fields}}
+          <label>{{label}}<input type="{{type}}" data-field="{{key}}" value="{{value}}"></label>
+          {{/each}}
+          {{#each sinResistances}}
+          <label>{{label}}抗性<select data-field="{{field}}">
+            {{#each ../resistanceValues}}<option {{#if (eq this ../value)}}selected{{/if}}>{{this}}</option>{{/each}}
+          </select></label>
+          {{/each}}
+        </div>
+        <button type="button" data-ui="save">保存</button>
+      </aside>
+      {{/if}}
+      <aside class="lc-effects" aria-label="战斗状态栏">
+        {{#each buffs}}
+        <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" aria-label="{{name}} {{whenAdded}}">
+          <img src="{{icon}}" alt=""><small>{{#if intensity}}{{intensity}}{{/if}}</small><small>{{stacks}}</small><b>{{name}}</b>
+        </div>
+        {{/each}}
+      </aside>
+      <section class="lc-bottom" aria-label="常驻信息">
+        <div class="lc-groups">
+          <div>
+            <h2 class="lc-label">基础信息</h2>
+            <div class="lc-values">
+              <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Offense_Level.webp" alt="攻击等级">{{atkTotal}}</span>
+              <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Defense_Level.webp" alt="防御等级">{{defTotal}}</span>
+              <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Speed.webp" alt="速度">{{speedDisplay.min}}-{{speedDisplay.max}}</span>
+            </div>
+          </div>
+          <div>
+            <h2 class="lc-label">抗性信息</h2>
+            <div class="lc-values lc-damage">
+              {{#each physical}}
+              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{text}}<br>[x{{value}}]</b></span>
+              {{/each}}
+            </div>
+          </div>
+        </div>
+        <div class="lc-sins">
+          <div class="lc-values" aria-label="罪孽抗性">
+              {{#each sins}}
+              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{text}}<br>[x{{value}}]</b></span>
+              {{/each}}
+          </div>
+        </div>
+        <div class="lc-ap">
+          <h2 class="lc-label">行动值</h2>
+          <div data-ui="ap-coins" role="group" aria-label="行动值">
+            {{#each apCoins}}
+            <button type="button" class="ap-coin" data-index="{{index}}" aria-pressed="{{active}}" aria-label="行动币 {{index}}"></button>
+            {{/each}}
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="lc-right" aria-label="右侧内容区">
+      <!-- 装饰线框不接收点击 -->
+      <svg class="lc-frame" width="0" height="0" viewBox="0 0 1014 1076" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
+      </svg>
+      <header class="lc-profile">
+        <div class="lc-origin" data-action="{{#if backgroundName}}open-background-item{{else}}open-background-wizard{{/if}}">背景 － {{#if backgroundName}}{{backgroundName}}{{else}}添加背景{{/if}}</div>
+        <h1 data-panel="editor">{{actor.name}}</h1>
+      </header>
+      <div class="lc-vitals">
+        <div class="lc-stat lc-level">
+          <div class="lc-line" data-panel="editor"><b>LV<strong>{{system.level}}</strong></b><small><em>{{system.xp.value}}</em>/{{system.xp.next}}</small></div>
+          {{#if canAdvance}}<button data-ui="advance" type="button" class="level-up-btn">升级<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8L8 2L15 8 M1 14L8 8L15 14" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>{{/if}}
+          <div class="lc-meter" style="--fill:{{xpFill}}%" aria-label="经验值"></div>
+        </div>
+        <div class="lc-stat lc-health" data-panel="editor">
+          <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Health.webp" alt="">体力</b><small><em>{{system.hp.value}}</em>/{{system.hp.max}}</small></div>
+          <div class="lc-meter" style="--fill:{{hpFill}}%" aria-label="体力">
+            {{#each chaosMarks}}
+            <span class="lc-chaos-mark{{#if triggered}} burned{{/if}}" style="left:{{chaosLinePos this.percent}}"
+                  title="混乱阈值 {{chaosLinePos this.percent}}（体力 ≤ {{hp}}）{{#if triggered}} · 已触发{{/if}}"></span>
+            {{/each}}
+          </div>
+          {{#if shieldStacks}}<small>护盾 +{{shieldStacks}}</small>{{/if}}
+        </div>
+        <div class="lc-sanity" data-panel="editor">
+          <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" alt="">理智值</b><strong>{{system.sanity.value}}</strong></div>
+        </div>
+      </div>
+
+      <div class="lc-tabs" role="tablist" aria-label="角色卡分页">
+        {{#each sheetPages}}
+        <button type="button" role="tab" data-ui="tab-{{number}}" aria-selected="{{active}}"
+                tabindex="{{#if active}}0{{else}}-1{{/if}}" aria-label="{{label}}"><span>{{label}}</span></button>
+        {{/each}}
+      </div>
+      <div class="lc-pages">
+        <section data-ui="pane-1" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 1)}}hidden{{/unless}}>
+          <div class="lc-flow">
+            <section class="lc-row" data-ui="checks">
+              <h2>鉴定</h2>
+              <div class="lc-checks">
+                {{#each attributes}}<span role="button" tabindex="0" class="attr-check-btn" data-attr="{{key}}">{{label}}<b>{{value}}</b></span>{{/each}}
+              </div>
+            </section>
+            {{#if gear.length}}
+            <section class="lc-row" data-ui="gear-row"><h2>装备</h2><div data-ui="gear-slots" class="lc-slots">
+              {{#each gear}}<span data-doc="{{itemId}}"><img src="{{item.img}}" alt="{{item.name}}"></span>{{/each}}
+            </div></section>
+            {{/if}}
+            {{#if grouped.length}}
+            <section class="lc-row" data-ui="skill-row"><h2>技能</h2><div data-ui="skill-slots" class="lc-slots">
+              {{#each grouped}}
+              <span data-doc="{{itemId}}" data-frame style="--sin-frame:url('{{frameImg}}')">
+                <img src="{{item.img}}" alt="{{item.name}}"><b class="skill-count">×{{count}}</b>
+              </span>
+              {{/each}}
+            </div></section>
+            {{/if}}
+            {{#if hasEgo}}
+            <section class="lc-row" data-ui="ego-row" aria-label="E.G.O 技能"><div data-ui="ego-slots">
+              {{#each egoSkills}}
+              <div class="ego-cell" data-grade="{{grade}}" {{#if item}}data-doc="{{itemId}}"{{/if}}>
+                {{#if item}}<img src="{{item.img}}" alt="{{item.name}}">{{/if}}<b>{{gradeName}}</b>
+              </div>
+              {{/each}}
+            </div></section>
+            {{/if}}
+          </div>
+        </section>
+        <section data-ui="pane-2" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 2)}}hidden{{/unless}}>
+          <div class="inv-layout catalog-layout">
+            <section class="inv-bag item-list-panel">
+              <header class="catalog-header">
+                <h2>物品栏</h2>
+                <button type="button" data-ui="view-mode" class="catalog-action">
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                    <path data-ui="is-list" d="M0 3h3M5 3h13M0 9h3M5 9h13M0 15h3M5 15h13" stroke="currentColor" stroke-width="2.2"/>
+                    <path data-ui="is-grid" fill="currentColor" d="M0 0h8v8H0z M10 0h8v8h-8z M0 10h8v8H0z M10 10h8v8h-8z"/>
+                  </svg>
+                  <span>列表</span>
+                </button>
+                <button type="button" class="catalog-action filter-btn" data-ui="bag-filter" aria-label="筛选物品" title="筛选物品" aria-expanded="false">
+                  <svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
+                </button>
+              </header>
+              <p hidden data-ui="empty-bag" class="no-matches">没有符合条件的物品</p>
+              <div class="cg-wrap limbuscompany" data-ui="bag-grid" aria-label="背包，5 列 8 行"></div>
+              <div data-ui="bag-list" hidden>
+                <div class="line-labels"><span>物品名称</span><span>数量</span></div>
+                <div data-ui="bag-lines"></div>
+                <nav aria-label="物品分页">
+                  <button type="button" data-ui="prev" aria-label="上一页">‹</button>
+                  <span data-ui="page-number" aria-live="polite"></span>
+                  <button type="button" data-ui="next" aria-label="下一页">›</button>
+                </nav>
+              </div>
+            </section>
+            <section class="inv-equipment">
+              <header><h2>装备栏</h2><span data-ui="equipped-count"></span></header>
+              <div data-ui="equipment" aria-label="九个装备槽"></div>
+              <div class="inv-detail" aria-live="polite">
+                <div>
+                  <b data-ui="item-name"></b>
+                  <small><span data-ui="item-type"></span><strong data-ui="item-subtype"></strong><span data-ui="item-rarity"></span></small>
+                  <div data-ui="item-tags"></div>
+                </div>
+                <div class="item-actions">
+                  <button data-ui="item-use" title="使用" type="button">使用</button>
+                  <button data-ui="equip-action" type="button"></button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+        </section>
+        <section data-ui="pane-3" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 3)}}hidden{{/unless}}>
+          <div class="lc-flow skill-board catalog-layout">
+            <section class="skill-library">
+              <header class="catalog-header">
+                <h2 data-ui="library-heading">技能栏</h2>
+                <div data-ui="skill-menu" role="group" aria-label="技能栏切换菜单">
+                  <button type="button" data-ui="detail-toggle" aria-expanded="true" title="收起分类菜单">
+                    <svg width="28" height="24" viewBox="0 0 28 24" aria-hidden="true"><path fill="currentColor" d="M0 1h7l9 11-9 11H0l9-11z M11 1h7l9 11-9 11h-7l9-11z"/></svg>
+                    <span hidden>展开</span>
+                  </button>
+                  <div data-ui="skill-switch">
+                    <button type="button" data-ui="regular-choice" aria-pressed="true">技能</button>
+                    <i></i>
+                    <button type="button" data-ui="ego-choice" aria-pressed="false">E.G.O</button>
+                  </div>
+                </div>
+                <button type="button" class="catalog-action filter-btn" data-ui="skill-filter" aria-label="筛选技能" title="筛选技能" aria-expanded="false">
+                  <svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>
+                </button>
+              </header>
+              <div class="line-labels"><span data-ui="library-name-label">技能名称</span><span data-ui="library-value-label">星芒</span></div>
+              <div data-ui="skill-list" aria-label="技能列表"></div>
+            </section>
+            <section class="skill-rack" aria-label="已装配的技能">
+              <div data-ui="basic-rack" aria-label="六个基础技能槽"></div>
+              <div data-ui="defense-rack" aria-label="守备技能槽"></div>
+              <div data-ui="grade-rack" aria-label="五个 E.G.O 等级槽" hidden></div>
+            </section>
+            <!-- 右下方的选中技能资料。训练等级保持靠右。 -->
+            <section class="skill-selection" aria-live="polite" aria-label="选中技能资料">
+              <div class="skill-summary">
+                <h3 data-ui="skill-name"></h3>
+                <div class="summary-dice">
+                  <span title="分类" data-ui="skill-category"></span>
+                  <strong title="骰数" data-ui="skill-dice"></strong>
+                </div>
+                <div class="summary-kind">
+                  <span title="类型" data-ui="skill-type"></span>
+                  <span title="罪孽" data-ui="skill-sin"></span>
+                  <span title="等级" data-ui="skill-level"></span>
+                  <span class="weight-label">攻击容量</span>
+                  <span data-ui="skill-weight"></span>
+                </div>
+                <div data-ui="skill-tags" aria-label="标签"></div>
+              </div>
+              <div data-ui="training"><img alt=""><span>训练等级</span></div>
+            </section>
+          </div>
+        </section>
+        <aside data-ui="filter-panel" aria-label="筛选选项" hidden>
+          <div class="filter-inner">
+            <div data-ui="filter-groups"></div>
+            <footer>
+              <span data-ui="filter-results" role="status" aria-live="polite"></span>
+              <button type="button" data-ui="clear-filter">清空</button>
+              <button type="button" data-ui="finish-filter">完成</button>
+            </footer>
+          </div>
+        </aside>
+        <section data-ui="pane-4" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 4)}}hidden{{/unless}}>
+          <div class="pc-body">
+            <div class="pc-heading"><h2>恐慌鉴定</h2></div>
+            <section class="pc-gauge" aria-label="恐慌与坚定计数">
+              <div class="pc-side pc-fear">
+                <div class="pc-caption"><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/恐慌次数.webp" alt="">恐慌<span><b>{{panicCounters.fear}}</b> / 3</span></div>
+                <div class="pc-track" role="group" aria-label="恐慌计数">
+                  {{#each fearDots}}
+                  <button type="button" class="panic-counter-dot" data-side="fear" data-index="{{index}}" aria-label="恐慌 {{index}}" aria-pressed="{{lit}}" {{#unless ../canEditPanicCounters}}disabled{{/unless}}></button>
+                  {{/each}}
+                </div>
+              </div>
+              <i class="pc-center" aria-hidden="true"></i>
+              <div class="pc-side pc-resolve">
+                <div class="pc-caption"><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/坚定次数.webp" alt="">坚定<span><b>{{panicCounters.resolve}}</b> / 3</span></div>
+                <div class="pc-track" role="group" aria-label="坚定计数">
+                  {{#each resolveDots}}
+                  <button type="button" class="panic-counter-dot" data-side="resolve" data-index="{{index}}" aria-label="坚定 {{index}}" aria-pressed="{{lit}}" {{#unless ../canEditPanicCounters}}disabled{{/unless}}></button>
+                  {{/each}}
+                </div>
+              </div>
+            </section>
+            <section data-ui="pc-panic" class="pc-type panic-slot" data-slot="panic" title="拖入恐慌卡，双击打开，右键移除">
+              <h3><span data-ui="pc-type-title">恐慌类型</span></h3>
+              <button type="button" data-ui="pc-symbol" aria-label="查看恐慌卡">
+                <img data-ui="pc-brain" src="{{panic.img}}" draggable="false" alt="">
+                <span data-ui="pc-name">{{panic.name}}</span>
+              </button>
+              <div class="pc-text">
+                <h4>恐慌效果</h4>
+                <p data-ui="pc-description">{{panic.text}}</p>
+              </div>
+            </section>
+          </div>
+        </section>
+      </div>
+      {{#if isEditable}}
+      <footer data-ui="pc-foot" hidden>
+        <button type="button" data-ui="pc-roll">恐慌鉴定</button>
+      </footer>
+      {{/if}}
+      <footer data-ui="inventory-foot" hidden>
+        <span data-panel="editor" title="货币"><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/眼.webp" alt="眼">{{system.currency}}</span>
+        <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Starlight.webp" alt="星芒"><b class="footer-stellar-val">{{footerStellarVal}}</b><em>/{{footerStellarMax}}</em></span>
+        <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/bag.webp" alt="背包占用"><b>{{inventoryUsed}}</b><em>/{{inventoryMax}}</em></span>
+      </footer>
+    </section>
+</form>

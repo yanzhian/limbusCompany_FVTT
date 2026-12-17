@@ -16,7 +16,8 @@
     "module/limbusCompany_FVTT.mjs"
   ],
   "styles": [
-    "styles/limbusCompany_FVTT.css"
+    "styles/limbusCompany_FVTT.css",
+    "styles/fullscreen-character.css"
   ],
   "languages": [
     {

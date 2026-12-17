@@ -15,7 +15,7 @@ import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-gri
 import { openRecipeEditor } from "../helpers/recipe-editor.mjs";
 import { buildPlacementGrid, canPlace, autoPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
-import { canContainerAccept, wouldNest } from "../helpers/container-rules.mjs";
+import { canContainerAccept, wouldNest, unequipStoredItem } from "../helpers/container-rules.mjs";
 import { buildItemTitleCard, closeTitleCardUnlessLocked, toggleTitleCardLock } from "./item-sheet.mjs";
 import { guardInteractRange } from "../helpers/proximity.mjs";
 
@@ -1007,6 +1007,7 @@ export class LimbusCampSheet extends ActorSheet {
 
     contents.push({ uuid: dragged.uuid, x: place.x, y: place.y, w: place.w, h: place.h, rotated: place.rotated });
     await container.update({ "system.contents": contents });
+    await unequipStoredItem(container, dragged);
   }
 
   /* ─── 仓库图块旋转（GM） ─────────────────────────────────────────────── */

@@ -65,7 +65,11 @@ export const GridDnD = {
     root.addEventListener("pointerdown", _onPointerDown);
   },
 
-  unregister(root) { _grids.delete(root); },
+  unregister(root) {
+    if (!root) return;
+    if (_drag?.root === root) _endDrag();
+    _grids.delete(root);
+  },
 
   /** 是否正在拖动（Sheet 可据此跳过重渲染等） */
   get dragging() { return !!_drag && _drag.phase === "active"; },
@@ -101,8 +105,10 @@ function _gridAt(clientX, clientY) {
 function _cellAt(root, clientX, clientY) {
   const rect = root.getBoundingClientRect();
   const cs   = getComputedStyle(root);
-  const cell = parseFloat(cs.getPropertyValue("--cg-cell")) || 44;
-  const gap  = parseFloat(cs.getPropertyValue("--cg-gap"))  || 2;
+  // 全屏背包用 min(vh, cqw) 定义格宽，读取布局后的像素值。零间距也是合法值。
+  const cell = parseFloat(cs.gridTemplateColumns) || parseFloat(cs.getPropertyValue("--cg-cell")) || 44;
+  const gapPx = parseFloat(cs.columnGap);
+  const gap = Number.isFinite(gapPx) ? gapPx : parseFloat(cs.getPropertyValue("--cg-gap")) || 2;
   const padL = parseFloat(cs.paddingLeft) || 0;
   const padT = parseFloat(cs.paddingTop)  || 0;
   const step = cell + gap;
@@ -156,6 +162,8 @@ function _onPointerDown(ev) {
 
   window.addEventListener("pointermove", _onPointerMove);
   window.addEventListener("pointerup",   _onPointerUp);
+  window.addEventListener("pointercancel", _endDrag);
+  window.addEventListener("blur", _endDrag);
   window.addEventListener("keydown",     _onDragKey, true);
 }
 
@@ -392,5 +400,7 @@ function _endDrag() {
   _drag = null;
   window.removeEventListener("pointermove", _onPointerMove);
   window.removeEventListener("pointerup",   _onPointerUp);
+  window.removeEventListener("pointercancel", _endDrag);
+  window.removeEventListener("blur", _endDrag);
   window.removeEventListener("keydown",     _onDragKey, true);
 }

@@ -26,6 +26,7 @@ import {
   PanicData,
   BackgroundData,
 } from "./documents/item.mjs";
+import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
@@ -159,6 +160,12 @@ Hooks.once("init", () => {
     types:       ["character"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Character",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenSheet, {
+    types:       ["character"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.CharacterFullscreen",
   });
 
   Actors.registerSheet("limbusCompany_FVTT", LimbusMerchantSheet, {
@@ -1128,7 +1135,9 @@ function _installTokenDoubleClickOpenActorSheet() {
         event?.preventDefault?.();
         event?.stopPropagation?.();
         this.release?.();
-        baseActor.sheet?.render(true, { focus: true });
+        const sheet = baseActor.sheet;
+        if (sheet instanceof LimbusFullscreenSheet) sheet.render(true, { focus: true, limbusToken: this });
+        else sheet?.render(true, { focus: true });
         return;
       }
 
@@ -1446,6 +1455,7 @@ async function _preloadTemplates() {
     // Actor sheets
     "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/header.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-items.hbs",

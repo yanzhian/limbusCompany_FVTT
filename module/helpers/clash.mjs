@@ -4181,6 +4181,16 @@ export class ClashManager {
 
     const bonusStr = (b) => b ? `${b > 0 ? "+" : ""}${b}` : "";
 
+    // 每轮独立抽取双方招式，平局和未破币的决胜轮也各播一次。
+    const playExchange = (coin = false) => {
+      ClashVFX.broadcastClash(atkActor, defActor, {
+        sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
+        catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
+        fxA: effectRef(atkItem), fxD: effectRef(defItem),
+        coin,
+      });
+    };
+
     while (exchanges < MAX_ROUNDS) {
       exchanges++;
       // 开场把镜头推给进攻方，让所有人看着同一处开打
@@ -4240,6 +4250,7 @@ export class ClashManager {
 
       // 平局：不分胜负、不扣币、不加惩罚，直接双方重掷再拼一次（激烈的碰撞）
       if (aEff === dEff) {
+        playExchange();
         ClashTotalFX._log("平局：双方重掷，再拼一次");
         continue;
       }
@@ -4271,29 +4282,19 @@ export class ClashManager {
           `${loserActor?.name ?? "败方"} 的失败次数已用满（${apOf(loserActor)} 次），对抗结束`);
         // 对抗结束：胜方摧毁败方 1 枚币（币数 -1，一直持续到回合开始补满；
         // 【不可摧毁】骰不被摧毁，已经 0 枚则无事发生）
-        if (!loserUnbreak && apOf(loserActor) > 0) {
+        const breakCoin = !loserUnbreak && apOf(loserActor) > 0;
+        if (breakCoin) {
           await ClashManager._safeDocUpdate(loserActor,
             { "system.ap.value": apOf(loserActor) - 1 });
           ClashTotalFX._log(`胜方摧毁 ${loserActor?.name ?? "败方"} 1 枚行动币`);
-          // 破币的那一次对撞：硬币碎在败方那一侧
-          ClashVFX.broadcastClash(atkActor, defActor, {
-            sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
-            catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
-            fxA: effectRef(atkItem), fxD: effectRef(defItem),
-            coin: true,
-          });
         }
+        playExchange(breakCoin);
         break;
       }
 
       // 续拼——两边同时朝中点挥出，兵器在那里撞上（币不扣，只是把失败次数用掉一次）
       ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
-      ClashVFX.broadcastClash(atkActor, defActor, {
-        sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
-        catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
-        fxA: effectRef(atkItem), fxD: effectRef(defItem),
-        coin: false,        // 币是对抗结束时才碎的，见下面那处
-      });
+      playExchange();
       // 一般骰每失败一次累计 -1 拼点威力；【不可摧毁】免惩罚
       if (!loserUnbreak) pen[loserSide] += 1;
       lastRerollSide = loserSide;
@@ -6950,11 +6951,12 @@ export class ClashManager {
   }
 
   static _strikeVfx(attacker, target, item) {
+    const swings = this._vfxSwings(item);
     ClashVFX.broadcastStrike(attacker, target, {
       sin: item?.system?.sinType ?? "",
       category: this._vfxCategory(item),
-      swings: this._vfxSwings(item),
-      fx: effectRef(item),
+      swings,
+      fx: Array.from({ length: swings }, () => effectRef(item)),
     });
   }
 

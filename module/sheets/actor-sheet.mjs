@@ -15,7 +15,7 @@ import { CustomBuffRegistry, resolveBuffHandler, normalizeBuffType } from "../he
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { autoPlace, canPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
-import { canContainerAccept, wouldNest } from "../helpers/container-rules.mjs";
+import { canContainerAccept, wouldNest, unequipStoredItem, equipFromContainer } from "../helpers/container-rules.mjs";
 import { buildItemTitleCard, closeTitleCardUnlessLocked, toggleTitleCardLock } from "./item-sheet.mjs";
 import { ClashVFX } from "../helpers/clash-vfx.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
@@ -858,42 +858,7 @@ export class LimbusActorSheet extends ActorSheet {
     html.find(".bag-cg .cg-cell").on("drop", this._onBagCellDrop.bind(this));
     // pointer 自绘拖放：幽灵 / 落点预览 / R 旋转
     const bagRoot = html.find(".bag-cg")[0];
-    if (bagRoot) {
-      const grid = this._bagGridCache ?? null;
-      GridDnD.register(bagRoot, {
-        key:        `bag:${this.actor.uuid}`,
-        cols:       BAG_COLS,
-        rows:       grid?.rows ?? BAG_ROWS,
-        editable:   () => this.isEditable,
-        placements: () => (grid?.tiles ?? []).map(t => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
-        // 悬停在容器图块上时：这个容器收不收拖着的这件东西（红框即不收）
-        tileAccepts: (tileEl, payload) => {
-          const box = this.actor.items.get(tileEl.dataset.itemId ?? "");
-          if (!box || !payload.itemMeta) return true;
-          return canContainerAccept(box, payload.itemMeta).ok;
-        },
-        payloadFor: (tile) => {
-          const id = tile.dataset.itemId ?? "";
-          if (!id) return null;
-          const idx = (grid?.tiles ?? []).findIndex(t => t.id === id);
-          const doc = this.actor.items.get(id);
-          return {
-            itemMeta: {
-              type:   doc?.type ?? "",
-              system: { category: doc?.system?.category ?? "", subtype: doc?.system?.subtype ?? "" },
-            },
-            type: "Item",
-            uuid: tile.dataset.itemUuid ?? "",
-            x: parseInt(tile.dataset.x ?? 0),
-            y: parseInt(tile.dataset.y ?? 0),
-            w: parseInt(tile.dataset.w ?? 1),
-            h: parseInt(tile.dataset.h ?? 1),
-            placementIdx: idx,
-            fromBag: { actorId: this.actor.id, itemId: id },
-          };
-        },
-      });
-    }
+    if (bagRoot) this._registerBagGrid(bagRoot);
     html.find(".filter-favorite-btn").on("click", this._onFavFilter.bind(this));
 
     // ── 搜索框 ────────────────────────────────────────────────────────────
@@ -1064,6 +1029,12 @@ export class LimbusActorSheet extends ActorSheet {
     // ── 容器图块拖入物品列表：从源容器移除，添加到本 Actor ───────────────
     if (data.fromContainer) {
       const { actorId, containerId, placementIdx } = data.fromContainer;
+      // 原卡的装备槽也在 .sheet-body 内，必须先判断槽位，不能先按取回背包处理。
+      const slot = event.target.closest(".equip-slot");
+      if (slot && actorId === this.actor.id && ownedItem?.uuid === item.uuid) {
+        if (item.type !== "equipment") return ui.notifications.warn("只能将装备放入装备栏。");
+        return equipFromContainer(this.actor, ownedItem, containerId, Number(slot.dataset.slot));
+      }
       const $target = $(event.target);
       const droppedIntoItemList = $target.closest(".item-list-panel").length > 0
         || $target.closest(".sheet-body").length > 0;
@@ -1189,6 +1160,10 @@ export class LimbusActorSheet extends ActorSheet {
       const containerId = String(containerRow.data("item-id") ?? containerRow.attr("data-item-id"));
       const container = this.actor.items.get(containerId);
       if (!container) return;
+      // 已穿戴装备与图标模式共用容量、类型及锁格校验。
+      if (ownedItem?.uuid === item.uuid && this._isItemGridEquipped(item.id)) {
+        return this._storeBagItem(container, ownedItem);
+      }
       // 确保物品已属于该角色
       const owned = ownedItem ?? await this._importItemToActor(item);
       if (!owned) return;
@@ -2527,6 +2502,45 @@ export class LimbusActorSheet extends ActorSheet {
       .finally(() => { this._bagLayoutSyncing = false; });
   }
 
+  /** 原版和全屏卡共用同一套碰撞、容器限制和跨窗口拖放数据。 */
+  _registerBagGrid(bagRoot) {
+    const grid = this._bagGridCache ?? null;
+    GridDnD.register(bagRoot, {
+      key:        `bag:${this.actor.uuid}`,
+      cols:       BAG_COLS,
+      rows:       grid?.rows ?? BAG_ROWS,
+      editable:   () => this.isEditable,
+      placements: () => (grid?.tiles ?? []).map(t => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+      // 悬停在容器图块上时：这个容器收不收拖着的这件东西（红框即不收）
+      tileAccepts: (tileEl, payload) => {
+        const box = this.actor.items.get(tileEl.dataset.itemId ?? "");
+        if (!box || !payload.itemMeta) return true;
+        return canContainerAccept(box, payload.itemMeta).ok;
+      },
+      payloadFor: (tile) => {
+        const id = tile.dataset.itemId ?? "";
+        if (!id) return null;
+        const idx = (grid?.tiles ?? []).findIndex(t => t.id === id);
+        const doc = this.actor.items.get(id);
+        return {
+          itemMeta: {
+            type:   doc?.type ?? "",
+            system: { category: doc?.system?.category ?? "", subtype: doc?.system?.subtype ?? "" },
+          },
+          type: "Item",
+          uuid: tile.dataset.itemUuid ?? "",
+          x: parseInt(tile.dataset.x ?? 0),
+          y: parseInt(tile.dataset.y ?? 0),
+          w: parseInt(tile.dataset.w ?? 1),
+          h: parseInt(tile.dataset.h ?? 1),
+          placementIdx: idx,
+          rotated: !!grid?.tiles[idx]?.rotated,
+          fromBag: { actorId: this.actor.id, itemId: id },
+        };
+      },
+    });
+  }
+
   async _onBagCellDrop(event) {
     event.preventDefault();
     let raw;
@@ -2580,14 +2594,15 @@ export class LimbusActorSheet extends ActorSheet {
     catch { return; }
     if (raw?.type !== "Item" || !raw.uuid) return;
 
-    const dragged = await fromUuid(raw.uuid).catch(() => null);
+    const dragged = this.actor.items.contents.find(item => item.uuid === raw.uuid);
     if (!dragged || dragged.id === container.id) return;
-    // 只处理本角色背包内的物品（跨来源拖入仍走原有流程）
-    if (dragged.parent?.id !== this.actor.id) return;
-
+    // 在首次 await 之前阻止外层列表再次按「卸下」处理本次 drop。
     event.preventDefault();
     event.stopPropagation();
+    return this._storeBagItem(container, dragged);
+  }
 
+  async _storeBagItem(container, dragged) {
     // 存放限制（类型 AND 分类；容器套容器也由类型限制决定）+ 环检测
     const verdict = canContainerAccept(container, dragged);
     if (!verdict.ok) return void ui.notifications.warn(verdict.reason);
@@ -2600,7 +2615,7 @@ export class LimbusActorSheet extends ActorSheet {
     const gh       = container.system.gridSize?.height ?? 3;
     const contents = foundry.utils.deepClone(container.system.contents ?? []);
     // 已在该容器内则不重复放入
-    if (contents.some(p => p.uuid === dragged.uuid)) return;
+    if (contents.some(p => p.uuid === dragged.uuid)) return unequipStoredItem(container, dragged);
     const cap = dragged.system?.capacity ?? { w: 1, h: 1 };
     const iw = Math.max(1, cap.w ?? 1), ih = Math.max(1, cap.h ?? 1);
     // 自动寻位：复用共用算法，**锁定格不可占用**（原来这份手写实现漏了这一条）
@@ -2611,6 +2626,7 @@ export class LimbusActorSheet extends ActorSheet {
 
     contents.push({ uuid: dragged.uuid, x: place.x, y: place.y, w: place.w, h: place.h, rotated: place.rotated });
     await container.update({ "system.contents": contents });
+    await unequipStoredItem(container, dragged);
   }
 
   /** 战斗槽悬浮 Title 卡（基础/EGO/守备） */
