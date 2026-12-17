@@ -112,3 +112,11 @@ test("体力条显示角色的动态混乱阈值，已触发和未触发分别�
   system.chaosThresholds = [{ percent: 100 }];
   assert.deepEqual(chaosMarks(system), [{ percent: 100, triggered: false, hp: 214 }]);
 });
+
+test("阈值条和悬浮说明都使用原版定位助手，避免 percent 同名助手把刻度归零", () => {
+  const template = read("templates/actor/fullscreen-character.hbs");
+  const block = template.match(/{{#each chaosMarks}}([\s\S]*?){{\/each}}/)[1];
+  assert.match(block, /left:{{chaosLinePos this\.percent}}/);
+  assert.match(block, /混乱阈值 {{chaosLinePos this\.percent}}/);
+  assert.doesNotMatch(block, /{{percent}}/);
+});

@@ -136,8 +136,8 @@
           <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Health.webp" alt="">体力</b><small><em>{{system.hp.value}}</em>/{{system.hp.max}}</small></div>
           <div class="lc-meter" style="--fill:{{hpFill}}%" aria-label="体力">
             {{#each chaosMarks}}
-            <span class="lc-chaos-mark{{#if triggered}} burned{{/if}}" style="left:{{percent}}%"
-                  title="混乱阈值 {{percent}}%（体力 ≤ {{hp}}）{{#if triggered}} · 已触发{{/if}}"></span>
+            <span class="lc-chaos-mark{{#if triggered}} burned{{/if}}" style="left:{{chaosLinePos this.percent}}"
+                  title="混乱阈值 {{chaosLinePos this.percent}}（体力 ≤ {{hp}}）{{#if triggered}} · 已触发{{/if}}"></span>
             {{/each}}
           </div>
           {{#if shieldStacks}}<small>护盾 +{{shieldStacks}}</small>{{/if}}

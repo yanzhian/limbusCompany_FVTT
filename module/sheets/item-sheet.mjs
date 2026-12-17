@@ -18,7 +18,7 @@ import { CustomBuffRegistry, normalizeBuffType } from "../helpers/custom-buffs.m
 import { linkifyHtml } from "../helpers/linkify.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { openRecipeEditor, makeBlankRecipe } from "../helpers/recipe-editor.mjs";
-import { canContainerAccept, wouldNest } from "../helpers/container-rules.mjs";
+import { canContainerAccept, wouldNest, unequipStoredItem } from "../helpers/container-rules.mjs";
 import { buildPlacementGrid, canPlace, autoPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
 
 /** 背景的等级物品不收这三类（背景由向导指定、恐慌卡走 panicSlots、技能走技能书） */
@@ -1583,6 +1583,9 @@ export class LimbusItemSheet extends ItemSheet {
     const dropped = await Item.fromDropData(raw).catch(() => null);
     if (!dropped) return;
     if (dropped.uuid === this.item.uuid) return;            // 禁止自引用
+    if (dropped.type === "equipment" && sys.contents.some(p => p.uuid === dropped.uuid)) {
+      return unequipStoredItem(this.item, dropped);
+    }
     // 存放限制（类型 AND 分类）+ 环检测（容器不能装进自己或自己的后代）
     const verdict = canContainerAccept(this.item, dropped);
     if (!verdict.ok) return void ui.notifications.warn(verdict.reason);
@@ -1696,6 +1699,7 @@ export class LimbusItemSheet extends ItemSheet {
     if (storedItemData) entry.itemData = storedItemData;
     contents.push(entry);
     await this._containerUpdate({ "system.contents": contents });
+    await unequipStoredItem(this.item, dropped);
   }
 
   /* ─── 技能书：拖入高亮 ──────────────────────────────────────────────────── */

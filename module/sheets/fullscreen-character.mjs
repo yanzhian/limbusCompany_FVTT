@@ -653,11 +653,17 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         if (target.dataset.doc === source.id) return;
         return this.actor.equipSkill(source.id);
       }
+      if (target?.matches(".equip-slot") && data.fromContainer) return this._onDropItem(event, data);
       if (target?.matches(".equip-slot") && source?.type === "equipment" && !this._isItemGridEquipped(source.id)) {
         return this.actor.equipToGrid(source.id, Number(target.dataset.slot));
       }
       if (target) return this._onDropItem(event, data);
       if (source) {
+        const bagTarget = event.target.closest("[data-bag]");
+        const container = bagTarget && this.actor.items.get(bagTarget.dataset.doc);
+        if (container?.type === "container" && (data.fromBag || Number.isInteger(data.fromEquipSlot))) {
+          return this._storeBagItem(container, source);
+        }
         if (
           Number.isInteger(data.fromEquipSlot) &&
           this.actor.system.equipment?.["slot" + data.fromEquipSlot] === source.id
@@ -667,11 +673,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         if (data.fromSkillSlotType && source.type === "skill") return this.actor.unequipSkill(source.id);
         if (data.fromBag?.itemId === source.id) {
           const cell = event.target.closest(".cg-cell");
-          const tile = event.target.closest(".cg-tile-container");
           if (cell) return this._onBagCellDrop($.Event(event, { currentTarget: cell }));
-          if (tile && this.actor.items.get(tile.dataset.doc)?.type === "container") {
-            return this._onBagTileDropOnContainer($.Event(event, { currentTarget: tile }));
-          }
         }
       }
       return this._onDropItem(event, data);
