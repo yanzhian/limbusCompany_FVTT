@@ -237,6 +237,55 @@
   .lc-meter { margin-top: .6vh; height: 1.65vh; background: #433b37; border: 1px solid #725336; }
   .lc-meter::before { content: ""; display: block; width: var(--fill,0%); height: 100%; background: #987444; }
   .lc-health .lc-meter::before { background: linear-gradient(90deg,#6f201b,#d54a23); }
+  .lc-health small:has(.lc-shield-value) {
+    display:flex;
+    align-items:baseline;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    gap:0 .75cqw;
+    font-size:min(1.65cqw,1.65vh);
+    line-height:1.15;
+    white-space:nowrap;
+  }
+  .lc-shield-value {
+    color:#3ebaff;
+    font-size:min(2.65cqw,2.65vh);
+    font-weight:900;
+    text-shadow:0 0 .55vmin #0075e587;
+  }
+  .lc-shield-value::before {
+    content:"";
+    display:inline-block;
+    width:.65em;
+    height:.72em;
+    margin-right:.12em;
+    background:linear-gradient(110deg,#adf4ff,#1ca4ff 48%,#0875dc 50%,#45d9ff);
+    clip-path:polygon(50% 0,98% 17%,92% 62%,74% 84%,50% 100%,26% 84%,8% 62%,2% 17%);
+  }
+  /* 仅在护盾段内平移波纹，混乱阈值始终留在最上层。 */
+  .lc-shield-fill {
+    position:absolute;
+    inset-block:0;
+    overflow:hidden;
+    isolation:isolate;
+    pointer-events:none;
+    background:linear-gradient(#083f85,#0769c0 55%,#073968);
+  }
+  .lc-shield-fill::before, .lc-shield-fill::after {
+    content:"";
+    position:absolute;
+    inset:0 -6vmin 0 0;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 24' preserveAspectRatio='none'%3E%3Cpath d='M0 7Q25 0 50 7T100 7V24H0Z' fill='%230586fc'/%3E%3Cpath d='M0 7Q25 0 50 7T100 7' fill='none' stroke='%235de5ff' stroke-width='1.5'/%3E%3C/svg%3E") 0 0 / 6vmin 100% repeat-x;
+  }
+  .lc-shield-fill::after {
+    top:23%;
+    opacity:.6;
+    mix-blend-mode:screen;
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .lc-shield-fill::before { animation:lc-shield-wave 3.6s linear infinite; }
+    .lc-shield-fill::after { animation:lc-shield-wave 2.4s linear infinite reverse; }
+  }
   .lc-sanity { margin-top: 2.6vh; }
   .lc-sanity b { font-size: min(2.85cqw,2.9vh); gap: .7cqw; }
   .lc-sanity img { width: 5.1cqw; }
@@ -397,73 +446,86 @@
   .lc-list label:has(:checked) { background:#392311; }
   .lc-list input { width:2.2cqw; height:2.2cqw; accent-color:var(--lc-active); }
 
-  /* 数字和图标在上，名称在下。状态按行从左向右排，整栏向上增高，超出限高后可向下滚动。 */
-  .lc-effects {
+  /* 整栏共用一层柔边背景，少量状态时只延伸至最后一个图标。 */
+  .lc-effect-strip {
+    --badge:6.9vmin;
+    --space:.45vmin;
     position: absolute;
     bottom: calc(100% - var(--lc-bottom-start) + .25vh);
     left: calc(var(--lc-inset) * 1.5);
-    /* 直接按左栏分配宽度，避免按内容收缩时的像素取整把最后一个状态挤到上一行。 */
     width: calc(var(--lc-right-start) - var(--lc-inset) * 2);
-    min-height: 8.4vmin;
+  }
+  .lc-effect-strip::before {
+    content:"";
+    position:absolute;
+    inset:-1vmin auto -.85vmin -1.8vmin;
+    width:min(100% + 3.6vmin, var(--effect-count) * (var(--badge) + var(--space)) - var(--space) + 3.6vmin);
+    background:linear-gradient(#100a07ad,#0d0805dc 56%,#0c0705b8);
+    backdrop-filter:blur(.45vmin);
+    mask-image:linear-gradient(90deg,transparent,#000 2vmin,#000 calc(100% - 2vmin),transparent),
+               linear-gradient(transparent,#000 1.6vmin,#000 calc(100% - 1.5vmin),transparent);
+    mask-composite:intersect;
+    pointer-events:none;
+  }
+  .lc-effects {
+    position:relative;
     max-height: 34vh;
-    padding-top: 1.2vmin;
+    padding-block:.45vmin .65vmin;
     overflow-y: auto;
     scrollbar-width: thin;
     display: flex;
     flex-flow: row wrap;
     align-content: flex-start;
-    gap: 1.65vmin .64vmin;
+    gap: .85vmin var(--space);
     pointer-events: auto;
   }
-  .lc-effects:not(:has(> [data-buff-name])) { display: none; }
   .lc-effects > [data-buff-name] {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0,1fr));
-    grid-template-rows: minmax(3.05vmin,auto) auto;
+    grid-template-columns: 1fr 2.45vmin 1fr;
+    grid-template-rows: 4.08vmin 2vmin;
     align-content: start;
     align-items: end;
     position: relative;
-    flex: 0 0 6.3vmin;
+    flex: 0 0 var(--badge);
     min-width: 0;
-    padding: 0 .23vmin .24vmin;
     row-gap: .16vmin;
-    background: #100b0bbf;
     text-align: center;
     font-weight: 700;
     line-height: 1.1;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space:nowrap;
+    text-shadow:0 1px 2px #060300;
     cursor: help;
   }
+  .lc-effects [data-buff-type="shield"] { color:#65ceff; }
   .lc-effects > [data-buff-name]:is(:hover,:focus-visible) {
-    background: #251b12e8;
-    outline: 1px solid #c58c4e;
-    outline-offset: -1px;
+    background: radial-gradient(ellipse,#ffc25940,transparent 72%);
+    filter:brightness(1.22);
   }
   .lc-effects img {
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    width: 3.62vmin;
-    height: 3.62vmin;
-    top: -.88vmin;
+    width: 4.08vmin;
+    height: 4.08vmin;
+    top:0;
   }
   .lc-effects small {
     position: relative;
     min-width: 0;
-    font-size: 1.6vmin;
+    font-size:min(1.43vmin,calc(3.6vmin / var(--digits)));
+    font-weight:900;
     font-variant-numeric: tabular-nums;
-    text-align: left;
-    text-shadow: 0 0 2px black, 0 1px 2px black;
+    -webkit-text-stroke:.24vmin #100904;
+    paint-order:stroke fill;
   }
-  .lc-effects small + small { text-align: right; }
+  .lc-effects .lc-stacks { grid-column:1; text-align:right; }
+  .lc-effects .lc-intensity { grid-column:3; text-align:left; }
   .lc-effects b {
     grid-column: 1 / -1;
     min-width: 0;
-    font-size: 1.7vmin;
+    font-size:min(1.78vmin,calc(6.3vmin / var(--letters)));
     line-height: 1.12;
     align-self: start;
-    text-wrap: balance;
   }
 
   /* 左下的信息保留原来栏宽和分隔线，稍微缩小标题、读数、抗性图标。 */
@@ -1771,4 +1833,8 @@
   .lc-edit-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .2em 1.3em; }
   .lc-edit-fields label:first-child { grid-column: span 2; }
   .lc-edit-fields input[type=text] { flex: 1; }
+}
+
+@keyframes lc-shield-wave {
+  to { transform:translateX(-6vmin); }
 }

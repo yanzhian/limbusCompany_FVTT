@@ -47,8 +47,8 @@
         {{#each buffs}}
         <div class="lc-buff" data-buff-id="{{id}}">
           <span>{{name}} {{whenAdded}}</span>
-          <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="intensity" title="强度" value="{{intensity}}" disabled>
           <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="stacks" title="层数" value="{{stacks}}" disabled>
+          <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="intensity" title="强度" value="{{intensity}}" disabled>
           {{#if ../isEditable}}
           <button type="button" class="buff-trigger">触发</button>
           <button type="button" class="buff-delete">删除</button>
@@ -73,13 +73,21 @@
         <button type="button" data-ui="save">保存</button>
       </aside>
       {{/if}}
-      <aside class="lc-effects" aria-label="战斗状态栏">
-        {{#each buffs}}
-        <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" aria-label="{{name}} {{whenAdded}}">
-          <img src="{{icon}}" alt=""><small>{{#if intensity}}{{intensity}}{{/if}}</small><small>{{stacks}}</small><b>{{name}}</b>
-        </div>
-        {{/each}}
-      </aside>
+      {{#if buffs.length}}
+      <div class="lc-effect-strip" style="--effect-count:{{buffs.length}}">
+        <aside class="lc-effects" aria-label="战斗状态栏">
+          {{#each buffs}}
+          <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" data-buff-type="{{type}}"
+               aria-label="{{name}}，{{whenAdded}}，层数 {{stacks}}，强度 {{intensity}}">
+            <img src="{{icon}}" alt="">
+            <small class="lc-stacks" style="--digits:{{stackDigits}}">{{stacks}}</small>
+            <small class="lc-intensity" style="--digits:{{intensityDigits}}">{{intensity}}</small>
+            <b style="--letters:{{nameLength}}">{{shortName}}</b>
+          </div>
+          {{/each}}
+        </aside>
+      </div>
+      {{/if}}
       <section class="lc-bottom" aria-label="常驻信息">
         <div class="lc-groups">
           <div>
@@ -133,14 +141,17 @@
           <div class="lc-meter" style="--fill:{{xpFill}}%" aria-label="经验值"></div>
         </div>
         <div class="lc-stat lc-health" data-panel="editor">
-          <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Health.webp" alt="">体力</b><small><em>{{system.hp.value}}</em>/{{system.hp.max}}</small></div>
+          <div class="lc-line">
+            <b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Health.webp" alt="">体力</b>
+            <small><span><em>{{system.hp.value}}</em>/{{system.hp.max}}</span>{{#if shield}}<strong class="lc-shield-value" title="护盾 {{shield.value}}" aria-label="护盾 {{shield.value}}">{{shield.value}}</strong>{{/if}}</small>
+          </div>
           <div class="lc-meter" style="--fill:{{hpFill}}%" aria-label="体力">
+            {{#if shield}}<span class="lc-shield-fill" style="left:{{shield.start}}%;width:{{shield.width}}%" aria-hidden="true"></span>{{/if}}
             {{#each chaosMarks}}
             <span class="lc-chaos-mark{{#if triggered}} burned{{/if}}" style="left:{{chaosLinePos this.percent}}"
                   title="混乱阈值 {{chaosLinePos this.percent}}（体力 ≤ {{hp}}）{{#if triggered}} · 已触发{{/if}}"></span>
             {{/each}}
           </div>
-          {{#if shieldStacks}}<small>护盾 +{{shieldStacks}}</small>{{/if}}
         </div>
         <div class="lc-sanity" data-panel="editor">
           <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" alt="">理智值</b><strong>{{system.sanity.value}}</strong></div>

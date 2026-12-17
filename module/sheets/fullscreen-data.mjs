@@ -110,6 +110,30 @@ export function editFields(actor, attributes) {
   ].map(([key, label, value]) => ({ key, label, value, type: key === "name" ? "text" : "number" }));
 }
 
+/** 只截短常驻栏的文字，悬浮卡和编辑器仍使用完整名称。 */
+export function statusBadge(buff) {
+  const label = Array.from(buff.name ?? "").slice(0, 5);
+  return {
+    ...buff,
+    shortName: label.join(""),
+    nameLength: Math.max(1, label.length),
+    stackDigits: String(buff.stacks ?? 0).length,
+    intensityDigits: String(buff.intensity ?? 0).length,
+  };
+}
+
+/** 与伤害结算一样只读当前回合的护盾。先填空缺，触及右端后向左覆盖体力。 */
+export function shieldMeter(system) {
+  const buff = system.buffs?.find(b => b.type === "shield" && b.whenAdded !== "下回合");
+  const value = buff?.stacks ?? 0;
+  if (value <= 0) return null;
+  const { value: hp, max } = system.hp;
+  if (!(max > 0)) return { value, start: 0, width: 0 };
+  const width = Math.min(value, max);
+  const start = Math.min(Math.max(0, hp), max - width);
+  return { value, start: start / max * 100, width: width / max * 100 };
+}
+
 /** 使用与 Actor 受伤判定相同的百分比和最大体力，包括震颤前移和已烧断的线。 */
 export function chaosMarks(system) {
   const thresholds = system.chaosThresholds ?? system.getDefaultChaosThresholds?.() ?? [];

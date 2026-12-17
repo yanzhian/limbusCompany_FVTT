@@ -3,7 +3,7 @@ import { LimbusActorSheet } from "./actor-sheet.mjs";
 import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
-import { chaosMarks, groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { chaosMarks, groupSkills, resistance, gradeName, editFields, statusBadge, shieldMeter } from "./fullscreen-data.mjs";
 import { captureSheetView, playSheetMotion } from "./fullscreen-motion.mjs";
 import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
@@ -188,6 +188,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         label, number: i + 1, active: this.page === i + 1,
       })),
       chaosMarks: chaosMarks(system),
+      buffs: data.buffs.map(statusBadge),
+      shield: shieldMeter(system),
       bagItems,
       bagGrid,
       fields: editFields(this.actor, attributes),
