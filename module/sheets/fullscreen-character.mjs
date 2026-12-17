@@ -408,10 +408,18 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   _bindToolbar(root, el, syncPortrait) {
-    el.close.addEventListener("click", (event) => {
+    const closeSheet = (event) => {
       event.preventDefault();
       event.stopPropagation();
       void this.close();
+    };
+    el.close.addEventListener("click", closeSheet);
+    root.addEventListener("dblclick", (event) => {
+      // 左侧场景透过表单显示。锁定的头像也会透传点击，不能误当成场景。
+      if (!el["portrait-layer"].hidden || event.button !== 0) return;
+      if (event.target !== root && !event.target.matches(".lc-effects")) return;
+      const { right, top } = root.querySelector(".lc-bottom").getBoundingClientRect();
+      if (event.clientX < right && event.clientY < top) closeSheet(event);
     });
     el.uuid.onclick = async () => {
       try {

@@ -397,24 +397,25 @@
   .lc-list label:has(:checked) { background:#392311; }
   .lc-list input { width:2.2cqw; height:2.2cqw; accent-color:var(--lc-active); }
 
-  /* 两个数值与图标占第一行，名称从下一行起自然换行。多排状态向上堆叠。 */
+  /* 数字和图标在上，名称在下。状态按行从左向右排，整栏向上增高，超出限高后可向下滚动。 */
   .lc-effects {
     position: absolute;
     bottom: calc(100% - var(--lc-bottom-start) + .25vh);
     left: calc(var(--lc-inset) * 1.5);
-    max-width: calc(var(--lc-right-start) - var(--lc-inset) * 2);
+    /* 直接按左栏分配宽度，避免按内容收缩时的像素取整把最后一个状态挤到上一行。 */
+    width: calc(var(--lc-right-start) - var(--lc-inset) * 2);
     min-height: 8.4vmin;
     max-height: 34vh;
     padding-top: 1.2vmin;
     overflow-y: auto;
     scrollbar-width: thin;
     display: flex;
-    flex-wrap: wrap-reverse;
-    align-content: flex-end;
+    flex-flow: row wrap;
+    align-content: flex-start;
     gap: 1.65vmin .64vmin;
     pointer-events: auto;
   }
-  .lc-effects:empty { display: none; }
+  .lc-effects:not(:has(> [data-buff-name])) { display: none; }
   .lc-effects > [data-buff-name] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0,1fr));
