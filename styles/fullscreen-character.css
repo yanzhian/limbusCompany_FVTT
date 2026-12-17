@@ -2,6 +2,10 @@
 .lc-fullscreen-window:is(.window-app, .application) {
   position: fixed !important;
   z-index: 89 !important;
+  /* Foundry 只管理外壳；入场、退场由卡内的左右两栏播放。 */
+  opacity: 1 !important;
+  animation: none !important;
+  transition: none !important;
   inset: 0 !important;
   width: 100vw !important;
   height: 100vh !important;
@@ -71,6 +75,11 @@
   }
 
   /* 让背景和内容一起移动，外层裁切移出屏幕的部分。 */
+  .lc-sheet[data-motion=waiting] { visibility: hidden; }
+  .lc-sheet[data-motion] > :is(.lc-left,.lc-right) {
+    will-change: transform, opacity;
+    transition: none !important;
+  }
   .lc-left { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
   .lc-right { isolation: isolate; }
   .lc-right::before,
@@ -388,25 +397,41 @@
   .lc-list label:has(:checked) { background:#392311; }
   .lc-list input { width:2.2cqw; height:2.2cqw; accent-color:var(--lc-active); }
 
-  /* 状态栏以状态为单位换行，强度和层数分列在图标左右。 */
+  /* 两个数值与图标占第一行，名称从下一行起自然换行。多排状态向上堆叠。 */
   .lc-effects {
     position: absolute;
-    bottom: calc(100% - var(--lc-bottom-start) + 2.55vh);
+    bottom: calc(100% - var(--lc-bottom-start) + .25vh);
     left: calc(var(--lc-inset) * 1.5);
     max-width: calc(var(--lc-right-start) - var(--lc-inset) * 2);
+    min-height: 8.4vmin;
+    max-height: 34vh;
+    padding-top: 1.2vmin;
+    overflow-y: auto;
+    scrollbar-width: thin;
     display: flex;
     flex-wrap: wrap-reverse;
-    row-gap: 2.1vh;
+    align-content: flex-end;
+    gap: 1.65vmin .64vmin;
     pointer-events: auto;
   }
+  .lc-effects:empty { display: none; }
   .lc-effects > [data-buff-name] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    grid-template-rows: minmax(3.05vmin,auto) auto;
+    align-content: start;
+    align-items: end;
     position: relative;
-    width: 5.7vmin;
-    height: 4.55vmin;
+    flex: 0 0 6.3vmin;
+    min-width: 0;
+    padding: 0 .23vmin .24vmin;
+    row-gap: .16vmin;
     background: #100b0bbf;
     text-align: center;
     font-weight: 700;
-    line-height: 1.05;
+    line-height: 1.1;
+    white-space: normal;
+    overflow-wrap: anywhere;
     cursor: help;
   }
   .lc-effects > [data-buff-name]:is(:hover,:focus-visible) {
@@ -422,9 +447,23 @@
     height: 3.62vmin;
     top: -.88vmin;
   }
-  .lc-effects small { position:absolute; font-size:1.66vmin; left:.58vmin; top:1.28vmin; text-shadow:0 1px 2px black; }
-  .lc-effects small+small { left:auto; right:.85vmin; }
-  .lc-effects b { position:absolute; bottom:-.22vmin; inset-inline:0; font-size:1.7vmin; }
+  .lc-effects small {
+    position: relative;
+    min-width: 0;
+    font-size: 1.6vmin;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    text-shadow: 0 0 2px black, 0 1px 2px black;
+  }
+  .lc-effects small + small { text-align: right; }
+  .lc-effects b {
+    grid-column: 1 / -1;
+    min-width: 0;
+    font-size: 1.7vmin;
+    line-height: 1.12;
+    align-self: start;
+    text-wrap: balance;
+  }
 
   /* 左下的信息保留原来栏宽和分隔线，稍微缩小标题、读数、抗性图标。 */
   .lc-bottom {
@@ -1653,7 +1692,6 @@
   .banner-title { color: color-mix(in srgb, var(--banner-ink) 70%, white); }
   [data-ui="item-tags"], [data-ui="skill-tags"] { min-width:0; overflow-x:auto; scrollbar-width:none; }
   [data-ui="item-tags"] span, [data-ui="skill-tags"] span { white-space:nowrap; }
-  .lc-effects { max-height: 34vh; padding-top: 1.5vh; overflow-y: auto; scrollbar-width: thin; }
   [data-ui="ap-coins"] { overflow-x: auto; max-width: 72%; scrollbar-width: thin; }
   [data-ui="bag-grid"] {
     grid-auto-rows: var(--cell);

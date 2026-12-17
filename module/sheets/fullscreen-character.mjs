@@ -4,13 +4,13 @@ import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { chaosMarks, groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { captureSheetView, playSheetMotion } from "./fullscreen-motion.mjs";
 import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
 
 const SYSTEM = "limbusCompany_FVTT";
 const ASSETS = "systems/limbusCompany_FVTT/assets/";
 const clamp = (value, max = 1) => Math.max(0, Math.min(value, max));
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const portraitVisible = new Set(); // 当前客户端的显示偏好，观察者也可以切换
 const portraitFlag = "flags.limbusCompany_FVTT.fullscreenPortrait";
 
@@ -106,47 +106,6 @@ function bindPortrait(sheet, el) {
   return sync;
 }
 
-async function animateSheet(root, opening) {
-  if (!root?.animate || reducedMotion()) return;
-  root.dataset.motion = opening ? "opening" : "closing";
-  const leftFrames = [
-    { opacity: 0, offset: 0, easing: "cubic-bezier(.2,0,.23,1)" },
-    { opacity: 1, offset: 0.88 },
-    { opacity: 1, offset: 1 },
-  ];
-  // 主行程 335 ms。撞停后向右弹开，左右摆幅逐次衰减。
-  const rightFrames = [
-    { transform: "translate3d(100%,0,0)", opacity: 0, offset: 0, easing: "cubic-bezier(.22,.02,.45,.73)" },
-    { transform: "translate3d(0,0,0)", opacity: 1, offset: 0.62, easing: "cubic-bezier(.16,.72,.36,1)" },
-    { transform: "translate3d(min(.56vw,12px),0,0)", opacity: 1, offset: 0.715, easing: "ease-in-out" },
-    { transform: "translate3d(max(-.22vw,-5px),0,0)", opacity: 1, offset: 0.825, easing: "ease-in-out" },
-    { transform: "translate3d(min(.085vw,2px),0,0)", opacity: 1, offset: 0.916, easing: "ease-in-out" },
-    { transform: "translate3d(0,0,0)", opacity: 1, offset: 1 },
-  ];
-  const timing = {
-    duration: opening ? 540 : 375,
-    direction: opening ? "normal" : "reverse",
-    fill: opening ? "backwards" : "both",
-  };
-  // 后台标签页会暂停动画，不能让 finished 一直阻塞 Foundry 的关闭流程。
-  let timer;
-  try {
-    const animations = [
-      root.querySelector(".lc-left").animate(leftFrames, timing),
-      root.querySelector(".lc-right").animate(rightFrames, timing),
-    ];
-    await Promise.race([
-      Promise.allSettled(animations.map((a) => a.finished)),
-      new Promise((resolve) => { timer = setTimeout(resolve, timing.duration + 100); }),
-    ]);
-  } catch (error) {
-    console.warn("limbusCompany_FVTT | 跳过角色卡动画", error);
-  } finally {
-    clearTimeout(timer);
-    if (opening && root.dataset.motion === "opening") delete root.dataset.motion;
-  }
-}
-
 /** 独立注册，沿用原角色卡的数据、行动池和文档操作，不修改原卡模板。 */
 export class LimbusFullscreenSheet extends LimbusActorSheet {
   static get defaultOptions() {
@@ -230,21 +189,6 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     return data;
   }
 
-  /** 双击具体 Token 时优先使用该 Token，C 键打开时优先使用选中的可见 Token。 */
-  _focusToken(token) {
-    const view = globalThis.canvas;
-    if (!view?.ready || reducedMotion() || portraitVisible.has(this.actor.uuid)) return;
-    const tokens = this.actor.getActiveTokens?.() ?? [];
-    const target = token ?? tokens.find((t) => t.controlled && t.visible) ?? tokens.find((t) => t.visible);
-    if (!target?.visible || !target.center) return;
-    const scale = view.stage.scale.x || 1;
-    view.animatePan({
-      x: target.center.x + (window.innerWidth * 0.25) / scale,
-      y: target.center.y + (window.innerHeight * 0.18) / scale,
-      duration: 450,
-    });
-  }
-
   /** 营地固定在 90，普通物品和对话框从 100 起。点击全屏卡不提升窗口。 */
   bringToTop() {
     const host = this.element?.[0];
@@ -256,7 +200,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     if (this._closingFullscreen) return;
     cancelAnimationFrame(this._refreshFrame);
     this._refreshFrame = null;
-    this._pendingFullscreen = { force: force || !!this._pendingFullscreen?.force, options };
+    const pending = this._pendingFullscreen;
+    this._pendingFullscreen = {
+      force: force || !!pending?.force,
+      options: { ...pending?.options, ...options },
+    };
     if (this._fullscreenRender) return this._fullscreenRender;
     // 物品拖动中保留原网格和抓取点。松手或取消后只重绘最后一次。
     if (GridDnD.dragging && this.rendered) {
@@ -284,7 +232,9 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   async _renderFullscreen(force, options) {
-    const first = !this.rendered;
+    // V1 渲染状态和窗口是否已经播放过入场动画是两件事。
+    const first = !this._watchIds;
+    const snapshot = first ? captureSheetView(this.actor, options.limbusToken ?? this.token?.object) : null;
     if (first && force) {
       try {
         await ensureFullscreenStyles();
@@ -294,7 +244,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         return new LimbusActorSheet(this.actor, { editable: this.isEditable }).render(true);
       }
     }
-    await super._render(force, options);
+    await super._render(force, { ...options, animate: false });
     if (!this.rendered || this._closingFullscreen) return;
 
     const host = this.element[0];
@@ -302,8 +252,10 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     this.bringToTop();
     this._watchFullscreen();
     if (first) {
-      this._focusToken(options.limbusToken);
-      animateSheet(this._fullscreenRoot, true);
+      // 结束原生 jQuery 窗口动画，等表单挂载后再从起点播放左右两栏。
+      this.element.stop?.(true, true);
+      this._sheetView = snapshot;
+      void playSheetMotion(this, true);
     }
   }
 
@@ -360,8 +312,9 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     const root = this._fullscreenRoot;
     const host = root?.closest(".lc-fullscreen-window");
     try {
-      if (options.animate !== false && root?.isConnected) await animateSheet(root, false);
+      await playSheetMotion(this, false, options.animate !== false);
     } finally {
+      this._sheetView = null;
       window.removeEventListener("keydown", this._onSheetKey, true);
       for (const [name, id] of Object.entries(this._watchIds ?? {})) Hooks.off(name, id);
       this._watchIds = null;
@@ -397,6 +350,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     const root = html[0].matches(".lc-sheet") ? html[0] : html[0].querySelector(".lc-sheet");
     GridDnD.unregister(this._fullscreenRoot?.querySelector('[data-ui="bag-grid"]'));
     this._fullscreenRoot = root;
+    if (this._motion) this._motion.paint(root);
+    else if (!this._watchIds) root.dataset.motion = "waiting";
     const el = Object.fromEntries(Array.from(root.querySelectorAll("[data-ui]"), (n) => [n.dataset.ui, n]));
     this._portraitObserver?.disconnect();
     this._onItemHoverEnd(true);
