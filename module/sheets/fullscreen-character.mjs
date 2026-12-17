@@ -20,10 +20,27 @@ function plainText(html) {
   return template.content.textContent.trim();
 }
 
+// Tokenizer 会在捕获阶段拦截 data-edit 点击。全屏卡需要先排除拖动，再调用模组。
+function portraitTokenizer() {
+  const mod = game.modules?.get("vtta-tokenizer");
+  if (!mod?.active) return null;
+  const api = typeof mod.api?.tokenizeActor === "function" ? mod.api : globalThis.Tokenizer;
+  if (typeof api?.tokenizeActor !== "function") return null;
+  // 与 Tokenizer 自带的角色卡入口使用相同的玩家权限判断。
+  if (game.user.can?.("FILES_UPLOAD") === false && game.settings.get("vtta-tokenizer", "disable-player")) return null;
+  return api;
+}
+
 function bindPortrait(sheet, el) {
   const actor = sheet.actor;
   const image = el["portrait-image"];
   const art = el["portrait-art"];
+  const tokenizer = portraitTokenizer();
+  if (tokenizer) {
+    const hint = "点击打开 Tokenizer · Shift 点击选图 · 拖动调整位置";
+    el["portrait-layer"].querySelector(".lc-art-tip").textContent = hint;
+    art.setAttribute("aria-label", "玩家头像，" + hint);
+  }
   const saved = actor.getFlag(SYSTEM, "fullscreenPortrait");
   let x = clamp(saved?.x ?? 0.5),
     y = clamp(saved?.y ?? 0.5);
@@ -87,8 +104,22 @@ function bindPortrait(sheet, el) {
     art.classList.remove("moving");
     position();
   };
-  art.onclick = (event) => {
-    if (art.disabled || (event.detail && ignoreClick)) return;
+  art.onclick = async (event) => {
+    if (art.disabled || !sheet.isEditable || !sheet._editUnlocked || (event.detail && ignoreClick)) return;
+    if (tokenizer && !event.shiftKey) {
+      try {
+        const token = sheet.token;
+        if (token && typeof tokenizer.tokenizeSceneToken === "function") {
+          await tokenizer.tokenizeSceneToken({ actor, token });
+        } else {
+          await tokenizer.tokenizeActor(actor);
+        }
+        return;
+      } catch (error) {
+        console.warn("limbusCompany_FVTT | Tokenizer 启动失败", error);
+        ui.notifications.warn("Tokenizer 启动失败，已切换到文件选择器。");
+      }
+    }
     const Picker = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
     new Picker({
       type: "image",
