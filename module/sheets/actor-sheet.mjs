@@ -858,42 +858,7 @@ export class LimbusActorSheet extends ActorSheet {
     html.find(".bag-cg .cg-cell").on("drop", this._onBagCellDrop.bind(this));
     // pointer 自绘拖放：幽灵 / 落点预览 / R 旋转
     const bagRoot = html.find(".bag-cg")[0];
-    if (bagRoot) {
-      const grid = this._bagGridCache ?? null;
-      GridDnD.register(bagRoot, {
-        key:        `bag:${this.actor.uuid}`,
-        cols:       BAG_COLS,
-        rows:       grid?.rows ?? BAG_ROWS,
-        editable:   () => this.isEditable,
-        placements: () => (grid?.tiles ?? []).map(t => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
-        // 悬停在容器图块上时：这个容器收不收拖着的这件东西（红框即不收）
-        tileAccepts: (tileEl, payload) => {
-          const box = this.actor.items.get(tileEl.dataset.itemId ?? "");
-          if (!box || !payload.itemMeta) return true;
-          return canContainerAccept(box, payload.itemMeta).ok;
-        },
-        payloadFor: (tile) => {
-          const id = tile.dataset.itemId ?? "";
-          if (!id) return null;
-          const idx = (grid?.tiles ?? []).findIndex(t => t.id === id);
-          const doc = this.actor.items.get(id);
-          return {
-            itemMeta: {
-              type:   doc?.type ?? "",
-              system: { category: doc?.system?.category ?? "", subtype: doc?.system?.subtype ?? "" },
-            },
-            type: "Item",
-            uuid: tile.dataset.itemUuid ?? "",
-            x: parseInt(tile.dataset.x ?? 0),
-            y: parseInt(tile.dataset.y ?? 0),
-            w: parseInt(tile.dataset.w ?? 1),
-            h: parseInt(tile.dataset.h ?? 1),
-            placementIdx: idx,
-            fromBag: { actorId: this.actor.id, itemId: id },
-          };
-        },
-      });
-    }
+    if (bagRoot) this._registerBagGrid(bagRoot);
     html.find(".filter-favorite-btn").on("click", this._onFavFilter.bind(this));
 
     // ── 搜索框 ────────────────────────────────────────────────────────────
@@ -2525,6 +2490,45 @@ export class LimbusActorSheet extends ActorSheet {
     this.actor.update({ "system.bagLayout": next })
       .catch(err => console.warn("[背包] 摆放坐标写入失败", err))
       .finally(() => { this._bagLayoutSyncing = false; });
+  }
+
+  /** 原版和全屏卡共用同一套碰撞、容器限制和跨窗口拖放数据。 */
+  _registerBagGrid(bagRoot) {
+    const grid = this._bagGridCache ?? null;
+    GridDnD.register(bagRoot, {
+      key:        `bag:${this.actor.uuid}`,
+      cols:       BAG_COLS,
+      rows:       grid?.rows ?? BAG_ROWS,
+      editable:   () => this.isEditable,
+      placements: () => (grid?.tiles ?? []).map(t => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+      // 悬停在容器图块上时：这个容器收不收拖着的这件东西（红框即不收）
+      tileAccepts: (tileEl, payload) => {
+        const box = this.actor.items.get(tileEl.dataset.itemId ?? "");
+        if (!box || !payload.itemMeta) return true;
+        return canContainerAccept(box, payload.itemMeta).ok;
+      },
+      payloadFor: (tile) => {
+        const id = tile.dataset.itemId ?? "";
+        if (!id) return null;
+        const idx = (grid?.tiles ?? []).findIndex(t => t.id === id);
+        const doc = this.actor.items.get(id);
+        return {
+          itemMeta: {
+            type:   doc?.type ?? "",
+            system: { category: doc?.system?.category ?? "", subtype: doc?.system?.subtype ?? "" },
+          },
+          type: "Item",
+          uuid: tile.dataset.itemUuid ?? "",
+          x: parseInt(tile.dataset.x ?? 0),
+          y: parseInt(tile.dataset.y ?? 0),
+          w: parseInt(tile.dataset.w ?? 1),
+          h: parseInt(tile.dataset.h ?? 1),
+          placementIdx: idx,
+          rotated: !!grid?.tiles[idx]?.rotated,
+          fromBag: { actorId: this.actor.id, itemId: id },
+        };
+      },
+    });
   }
 
   async _onBagCellDrop(event) {

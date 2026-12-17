@@ -135,7 +135,10 @@
         <div class="lc-stat lc-health" data-panel="editor">
           <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Health.webp" alt="">体力</b><small><em>{{system.hp.value}}</em>/{{system.hp.max}}</small></div>
           <div class="lc-meter" style="--fill:{{hpFill}}%" aria-label="体力">
-            {{#each chaosThresholds}}{{#unless triggered}}<i style="left:{{percent}}%"></i>{{/unless}}{{/each}}
+            {{#each chaosMarks}}
+            <span class="lc-chaos-mark{{#if triggered}} burned{{/if}}" style="left:{{percent}}%"
+                  title="混乱阈值 {{percent}}%（体力 ≤ {{hp}}）{{#if triggered}} · 已触发{{/if}}"></span>
+            {{/each}}
           </div>
           {{#if shieldStacks}}<small>护盾 +{{shieldStacks}}</small>{{/if}}
         </div>
@@ -145,13 +148,13 @@
       </div>
 
       <div class="lc-tabs" role="tablist" aria-label="角色卡分页">
-        <button type="button" role="tab" data-ui="tab-1" aria-selected="true" aria-label="总览"><span>总览</span></button>
-        <button type="button" role="tab" data-ui="tab-2" aria-selected="false" tabindex="-1" aria-label="物品"><span>物品</span></button>
-        <button type="button" role="tab" data-ui="tab-3" aria-selected="false" tabindex="-1" aria-label="技能"><span>技能</span></button>
-        <button type="button" role="tab" data-ui="tab-4" aria-selected="false" tabindex="-1" aria-label="恐慌"><span>恐慌</span></button>
+        {{#each sheetPages}}
+        <button type="button" role="tab" data-ui="tab-{{number}}" aria-selected="{{active}}"
+                tabindex="{{#if active}}0{{else}}-1{{/if}}" aria-label="{{label}}"><span>{{label}}</span></button>
+        {{/each}}
       </div>
       <div class="lc-pages">
-        <section data-ui="pane-1" role="tabpanel" tabindex="0">
+        <section data-ui="pane-1" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 1)}}hidden{{/unless}}>
           <div class="lc-flow">
             <section class="lc-row" data-ui="checks">
               <h2>鉴定</h2>
@@ -184,9 +187,9 @@
             {{/if}}
           </div>
         </section>
-        <section data-ui="pane-2" role="tabpanel" tabindex="0" hidden>
+        <section data-ui="pane-2" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 2)}}hidden{{/unless}}>
           <div class="inv-layout catalog-layout">
-            <section class="inv-bag">
+            <section class="inv-bag item-list-panel">
               <header class="catalog-header">
                 <h2>物品栏</h2>
                 <button type="button" data-ui="view-mode" class="catalog-action">
@@ -201,7 +204,7 @@
                 </button>
               </header>
               <p hidden data-ui="empty-bag" class="no-matches">没有符合条件的物品</p>
-              <div data-ui="bag-grid" aria-label="背包，5 列 8 行"></div>
+              <div class="cg-wrap limbuscompany" data-ui="bag-grid" aria-label="背包，5 列 8 行"></div>
               <div data-ui="bag-list" hidden>
                 <div class="line-labels"><span>物品名称</span><span>数量</span></div>
                 <div data-ui="bag-lines"></div>
@@ -230,7 +233,7 @@
           </div>
 
         </section>
-        <section data-ui="pane-3" role="tabpanel" tabindex="0" hidden>
+        <section data-ui="pane-3" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 3)}}hidden{{/unless}}>
           <div class="lc-flow skill-board catalog-layout">
             <section class="skill-library">
               <header class="catalog-header">
@@ -289,7 +292,7 @@
             </footer>
           </div>
         </aside>
-        <section data-ui="pane-4" role="tabpanel" tabindex="0" hidden>
+        <section data-ui="pane-4" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 4)}}hidden{{/unless}}>
           <div class="pc-body">
             <div class="pc-heading"><h2>恐慌鉴定</h2></div>
             <section class="pc-gauge" aria-label="恐慌与坚定计数">

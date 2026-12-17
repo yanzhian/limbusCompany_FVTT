@@ -2,7 +2,8 @@ import { QuickActionHUD } from "./quick-action-hud.mjs";
 import { LimbusActorSheet } from "./actor-sheet.mjs";
 import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
-import { groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { GridDnD } from "../helpers/grid-dnd.mjs";
+import { chaosMarks, groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
 import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
 
@@ -105,8 +106,8 @@ function bindPortrait(sheet, el) {
   return sync;
 }
 
-function animateSheet(root, opening) {
-  if (!root || reducedMotion()) return Promise.resolve();
+async function animateSheet(root, opening) {
+  if (!root?.animate || reducedMotion()) return;
   root.dataset.motion = opening ? "opening" : "closing";
   const leftFrames = [
     { opacity: 0, offset: 0, easing: "cubic-bezier(.2,0,.23,1)" },
@@ -127,13 +128,23 @@ function animateSheet(root, opening) {
     direction: opening ? "normal" : "reverse",
     fill: opening ? "backwards" : "both",
   };
-  const animations = [
-    root.querySelector(".lc-left").animate(leftFrames, timing),
-    root.querySelector(".lc-right").animate(rightFrames, timing),
-  ];
-  return Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+  // 后台标签页会暂停动画，不能让 finished 一直阻塞 Foundry 的关闭流程。
+  let timer;
+  try {
+    const animations = [
+      root.querySelector(".lc-left").animate(leftFrames, timing),
+      root.querySelector(".lc-right").animate(rightFrames, timing),
+    ];
+    await Promise.race([
+      Promise.allSettled(animations.map((a) => a.finished)),
+      new Promise((resolve) => { timer = setTimeout(resolve, timing.duration + 100); }),
+    ]);
+  } catch (error) {
+    console.warn("limbusCompany_FVTT | 跳过角色卡动画", error);
+  } finally {
+    clearTimeout(timer);
     if (opening && root.dataset.motion === "opening") delete root.dataset.motion;
-  });
+  }
 }
 
 /** 独立注册，沿用原角色卡的数据、行动池和文档操作，不修改原卡模板。 */
@@ -182,6 +193,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     this._bagGridCache = bagGrid;
     this._fsData = Object.assign(data, {
       actor: this.actor,
+      sheetPage: this.page,
+      sheetPages: ["总览", "物品", "技能", "恐慌"].map((label, i) => ({
+        label, number: i + 1, active: this.page === i + 1,
+      })),
+      chaosMarks: chaosMarks(system),
       bagItems,
       bagGrid,
       fields: editFields(this.actor, attributes),
@@ -229,7 +245,45 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     });
   }
 
+  /** 营地固定在 90，普通物品和对话框从 100 起。点击全屏卡不提升窗口。 */
+  bringToTop() {
+    const host = this.element?.[0];
+    if (host) host.style.zIndex = "89";
+  }
+
+  // V1 在 RENDERING 期间会跳过第二次渲染。合并期间收到的请求，最后再取一次最新数据。
   async _render(force, options = {}) {
+    if (this._closingFullscreen) return;
+    cancelAnimationFrame(this._refreshFrame);
+    this._refreshFrame = null;
+    this._pendingFullscreen = { force: force || !!this._pendingFullscreen?.force, options };
+    if (this._fullscreenRender) return this._fullscreenRender;
+    // 物品拖动中保留原网格和抓取点。松手或取消后只重绘最后一次。
+    if (GridDnD.dragging && this.rendered) {
+      const afterDrop = () => {
+        const next = this._pendingFullscreen;
+        if (!next) return;
+        if (GridDnD.dragging) this._refreshFrame = requestAnimationFrame(afterDrop);
+        else this.render(next.force, next.options);
+      };
+      this._refreshFrame = requestAnimationFrame(afterDrop);
+      return;
+    }
+    this._fullscreenRender = Promise.resolve().then(async () => {
+      try {
+        while (this._pendingFullscreen && !this._closingFullscreen) {
+          const next = this._pendingFullscreen;
+          this._pendingFullscreen = null;
+          await this._renderFullscreen(next.force, next.options);
+        }
+      } finally {
+        this._fullscreenRender = null;
+      }
+    });
+    return this._fullscreenRender;
+  }
+
+  async _renderFullscreen(force, options) {
     const first = !this.rendered;
     if (first && force) {
       try {
@@ -241,33 +295,94 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       }
     }
     await super._render(force, options);
-    if (!this.rendered) return;
+    if (!this.rendered || this._closingFullscreen) return;
 
-    // 以实际的窗口外壳为准。部分渲染路径会重建窗口或替换 options.classes。
     const host = this.element[0];
     host.classList.add("lc-fullscreen-window");
+    this.bringToTop();
+    this._watchFullscreen();
     if (first) {
       this._focusToken(options.limbusToken);
-      animateSheet(host.querySelector(".lc-sheet"), true);
+      animateSheet(this._fullscreenRoot, true);
     }
   }
 
-  async close(options = {}) {
-    if (this._closingFullscreen) return this._closingFullscreen;
-    this._onItemHoverEnd(true);
-    this._portraitObserver?.disconnect();
-    const root = this.element?.[0]?.querySelector(".lc-sheet");
-    this._closingFullscreen = (async () => {
-      if (options.animate !== false) await animateSheet(root, false);
+  // HUD、GM 代写和未链接 Token 也会改动当前角色。若 Foundry 已主动重绘，
+  // _render 会取消本帧的补绘；移动 Token 本身不会触发重绘。
+  _watchFullscreen() {
+    if (this._watchIds) return;
+    const refresh = (actor) => {
+      if (this._closingFullscreen || this._pendingFullscreen || this._refreshFrame != null) return;
+      if (actor?.uuid !== this.actor.uuid) return;
+      this._refreshFrame = requestAnimationFrame(() => {
+        this._refreshFrame = null;
+        if (!this._closingFullscreen && this._fullscreenRoot?.isConnected) this.render(false, { focus: false });
+      });
+    };
+    const itemChanged = (item) => refresh(item.parent);
+    this._watchIds = {
+      updateActor: Hooks.on("updateActor", refresh),
+      updateToken: Hooks.on("updateToken", (token, change = {}) => {
+        if (change.delta || change.actorData || change.system) refresh(token.actor);
+      }),
+      createItem: Hooks.on("createItem", itemChanged),
+      updateItem: Hooks.on("updateItem", itemChanged),
+      deleteItem: Hooks.on("deleteItem", itemChanged),
+    };
+    window.addEventListener("keydown", this._onSheetKey, true);
+  }
+
+  _onSheetKey = (event) => {
+    if (event.code !== "KeyC" || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target.isContentEditable || event.target.closest?.("input, textarea, select")) return;
+    // 多张卡同时打开时只关最上面的一张，未打开全屏卡时仍由 Foundry 处理 C。
+    const sheets = document.querySelectorAll(".lc-fullscreen-window .lc-sheet");
+    if (sheets[sheets.length - 1] !== this._fullscreenRoot) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) void this.close();
+  };
+
+  close(options = {}) {
+    if (!this._closingFullscreen) {
+      this._pendingFullscreen = null;
+      this._closingFullscreen = this._closeFullscreen(options).finally(() => {
+        this._closingFullscreen = null;
+      });
+    }
+    return this._closingFullscreen;
+  }
+
+  async _closeFullscreen(options) {
+    // 先等正在替换 HTML 的渲染结束，避免关掉旧表单后又插入一张无法更新的新表单。
+    await this._fullscreenRender?.catch(() => {});
+    const root = this._fullscreenRoot;
+    const host = root?.closest(".lc-fullscreen-window");
+    try {
+      if (options.animate !== false && root?.isConnected) await animateSheet(root, false);
+    } finally {
+      window.removeEventListener("keydown", this._onSheetKey, true);
+      for (const [name, id] of Object.entries(this._watchIds ?? {})) Hooks.off(name, id);
+      this._watchIds = null;
+      cancelAnimationFrame(this._refreshFrame);
+      this._refreshFrame = null;
+      this._portraitObserver?.disconnect();
+      this._onItemHoverEnd(true);
+      GridDnD.unregister(root?.querySelector('[data-ui="bag-grid"]'));
       this._editUnlocked = false;
       this._popup = null;
       this._catalog.filtering = false;
-      return super.close({ ...options, animate: false });
-    })();
-    try {
-      await this._closingFullscreen;
-    } finally {
-      this._closingFullscreen = null;
+      // 交还给 V1 关闭时解除 fullscreen 的固定高度、定位等 !important 规则。
+      host?.classList.remove("lc-fullscreen-window");
+      if (host) host.style.visibility = "hidden";
+      try {
+        await super.close({ ...options, animate: false, submit: false, force: true });
+      } finally {
+        // 只清理本次关闭的旧表单，避免残留一张已从文档应用中注销的卡。
+        if (root?.isConnected) (host ?? root).remove();
+        this._fullscreenRoot = null;
+      }
     }
   }
 
@@ -280,6 +395,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   activateListeners(html) {
     super.activateListeners(html);
     const root = html[0].matches(".lc-sheet") ? html[0] : html[0].querySelector(".lc-sheet");
+    GridDnD.unregister(this._fullscreenRoot?.querySelector('[data-ui="bag-grid"]'));
+    this._fullscreenRoot = root;
     const el = Object.fromEntries(Array.from(root.querySelectorAll("[data-ui]"), (n) => [n.dataset.ui, n]));
     this._portraitObserver?.disconnect();
     this._onItemHoverEnd(true);
@@ -336,7 +453,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   _bindToolbar(root, el, syncPortrait) {
-    el.close.onclick = () => this.close();
+    el.close.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.close();
+    });
     el.uuid.onclick = async () => {
       try {
         if (game.clipboard?.copyPlainText) await game.clipboard.copyPlainText(this.actor.uuid);
@@ -429,6 +550,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         this.actor.items.get(e.currentTarget.dataset.doc)?.sheet?.render(true);
       })
       .on("mouseenter", selector, (event) => {
+        if (GridDnD.dragging) return;
         const { doc, buffName } = event.currentTarget.dataset;
         const item = this.actor.items.get(doc);
         this._onItemHoverEnd(true);
@@ -480,6 +602,9 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       this._setIconDragImage(original, btn, item.img);
       original.dataTransfer.setData("text/plain", JSON.stringify(payload));
     });
+    root.addEventListener("pointerdown", (event) => {
+      if (event.target.closest(".cg-item-tile")) this._onItemHoverEnd(true);
+    });
     const targets = ".equip-slot,.skill-slot-wrap";
     let highlighted;
     const highlight = (target) => {
@@ -503,6 +628,17 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       if (event.target.closest(".panic-slot")) return;
       const data = TextEditor.getDragEventData(event);
       if (data.type !== "Item") return;
+      // 货架购买和战利品领取由来源窗口处理，不能把它们当作普通目录物品导入。
+      if (data.fromShelf || data.fromLootGrid) return;
+      if (data.fromCampWarehouse) {
+        // 复用已打开营地的取出流程，保留 GM 代写、数量、旋转和目标格校验。
+        const camp = Object.values(ui.windows ?? {}).find(
+          (app) => app.actor?.id === data.fromCampWarehouse.campActorId && app._charGridCache?.actorId === this.actor.id,
+        );
+        const cell = event.target.closest(".cg-cell");
+        if (!camp || !cell) return;
+        return camp._onCharGridDrop($.Event(event, { currentTarget: cell }));
+      }
       const target = event.target.closest(targets);
       const source = this.actor.items.contents.find((i) => i.uuid === data.uuid);
       // 移动已有技能不消耗星芒。替换槽位时让 Actor 按旧物品的退款校验预算。
@@ -530,8 +666,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         }
         if (data.fromSkillSlotType && source.type === "skill") return this.actor.unequipSkill(source.id);
         if (data.fromBag?.itemId === source.id) {
-          const cell = event.target.closest("i[data-x]");
-          const tile = event.target.closest("button[data-bag]");
+          const cell = event.target.closest(".cg-cell");
+          const tile = event.target.closest(".cg-tile-container");
           if (cell) return this._onBagCellDrop($.Event(event, { currentTarget: cell }));
           if (tile && this.actor.items.get(tile.dataset.doc)?.type === "container") {
             return this._onBagTileDropOnContainer($.Event(event, { currentTarget: tile }));

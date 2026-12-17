@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { LIMBUSCOMPANY as cfg } from "../module/config.mjs";
 import {
+  chaosMarks,
   groupSkills,
   gradeName,
   resistance,
@@ -97,4 +98,17 @@ test("两种抗性共用倍率与配色，模板静态图片在仓库内可用",
   for (const action of ["lock", "menu", "uuid", "portrait", "close"]) {
     assert.ok(hbs.includes('data-ui="' + action + '"'));
   }
+});
+
+test("体力条显示角色的动态混乱阈值，已触发和未触发分别保留", () => {
+  const system = {
+    hp: { max: 214, value: 85 },
+    chaosThresholds: [{ percent: 65, triggered: true }, { percent: 35, triggered: false }],
+  };
+  assert.deepEqual(chaosMarks(system), [
+    { percent: 65, triggered: true, hp: 139 },
+    { percent: 35, triggered: false, hp: 74 },
+  ]);
+  system.chaosThresholds = [{ percent: 100 }];
+  assert.deepEqual(chaosMarks(system), [{ percent: 100, triggered: false, hp: 214 }]);
 });

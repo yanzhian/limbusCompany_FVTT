@@ -94,12 +94,17 @@ export function bindCatalog(sheet, root, el, data, state) {
   const selected = () => actor.items.get(state.picked[group()]);
   const selectedButton = (btn) => btn.setAttribute("aria-pressed", btn.dataset.doc === state.picked[group()]);
 
-  function docButton(item, cls) {
-    const btn = node("button", null, cls);
+  function docButton(item, cls, tile = false) {
+    // GridDnD 将 button 视为图块内部的小按钮，图块本身沿用原卡的 div。
+    const btn = node(tile ? "div" : "button", null, cls);
+    if (tile) {
+      btn.tabIndex = 0;
+      btn.setAttribute("role", "button");
+    }
     if (!item) return btn;
     btn.dataset.doc = btn.dataset.itemId = item.id;
     btn.setAttribute("aria-label", item.name);
-    btn.draggable = isEditable;
+    btn.draggable = isEditable && !tile;
     btn.addEventListener("click", () => {
       state.picked[group()] = item.id;
       if (state.filtering) toggleFilter(false);
@@ -115,7 +120,7 @@ export function bindCatalog(sheet, root, el, data, state) {
   }
 
   function showSelection() {
-    root.querySelectorAll('[role="tabpanel"]:not([hidden]) button[data-doc]').forEach(selectedButton);
+    root.querySelectorAll('[role="tabpanel"]:not([hidden]) [data-doc]').forEach(selectedButton);
     const item = selected();
     const bag = group() === "bag";
     const detail = root.querySelector(bag ? ".inv-detail" : ".skill-selection");
@@ -211,18 +216,19 @@ export function bindCatalog(sheet, root, el, data, state) {
     grid.replaceChildren();
     el["bag-lines"].replaceChildren();
     if (!state.list) {
-      for (let i = 0; i < data.bagGrid.rows * 5; i++) {
-        const cell = node("i");
-        cell.dataset.x = i % 5;
-        cell.dataset.y = Math.floor(i / 5);
+      for (const { x, y, col, row, occupied } of data.bagGrid.cells) {
+        const cell = node("div", null, occupied ? "cg-cell cg-occupied" : "cg-cell");
+        Object.assign(cell.dataset, { x, y });
+        cell.style.gridColumn = col;
+        cell.style.gridRow = row;
         grid.append(cell);
       }
     }
     const start = state.page * PAGE_SIZE;
     for (const item of state.list ? items.slice(start, start + PAGE_SIZE) : items) {
-      const btn = docButton(item, gearIds.has(item.id) ? "worn" : "");
+      const btn = docButton(item, gearIds.has(item.id) ? "worn" : "", !state.list);
       btn.dataset.bag = "";
-      btn.append(image(item.img));
+      btn.append(image(item.img, state.list ? "" : "cg-tile-icon"));
       const qty = item.system.quantity ?? 1;
       if (state.list) {
         btn.style.setProperty("--lc-art", "url(" + JSON.stringify(btn.firstElementChild.src) + ")");
@@ -232,10 +238,18 @@ export function bindCatalog(sheet, root, el, data, state) {
         const tile = slots.get(item.id);
         if (!tile) continue;
         btn.style.gridArea = [tile.row, tile.col, "span " + tile.h, "span " + tile.w].join(" / ");
-        btn.style.setProperty("--tone", cfg.RARITY_COLORS[item.system.rarity] ?? "#765331");
-        if (qty > 1) btn.append(node("small", "×" + qty));
+        const { uuid, name, x, y, w, h, rarity, isContainer } = tile;
+        Object.assign(btn.dataset, { itemUuid: uuid, itemName: name, x, y, w, h });
+        btn.classList.add("cg-item-tile", "rarity-" + rarity);
+        btn.classList.toggle("cg-tile-container", isContainer);
+        btn.append(node("span", name, "cg-tile-name"));
+        if (qty > 1) btn.append(node("span", "×" + qty, "cg-tile-qty"));
         grid.append(btn);
       }
+    }
+    if (!state.list) {
+      sheet._registerBagGrid(grid);
+      if (isEditable) sheet._persistBagLayout(data.bagGrid);
     }
   }
 

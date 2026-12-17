@@ -109,3 +109,12 @@ export function editFields(actor, attributes) {
     ...attributes.map((a) => ["system.attributes." + a.key, a.label, a.value]),
   ].map(([key, label, value]) => ({ key, label, value, type: key === "name" ? "text" : "number" }));
 }
+
+/** 使用与 Actor 受伤判定相同的百分比和最大体力，包括震颤前移和已烧断的线。 */
+export function chaosMarks(system) {
+  const thresholds = system.chaosThresholds ?? system.getDefaultChaosThresholds?.() ?? [];
+  return thresholds.map(({ percent, triggered }) => {
+    const position = Math.min(100, Math.max(0, Number(percent) || 0));
+    return { percent: position, triggered: !!triggered, hp: Math.floor(system.hp.max * position / 100) };
+  });
+}
