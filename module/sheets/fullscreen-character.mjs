@@ -302,7 +302,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         if (!this._closingFullscreen && this._fullscreenRoot?.isConnected) this.render(false, { focus: false });
       });
     };
-    const itemChanged = (item) => refresh(item.parent);
+    const itemChanged = (item) => {
+      // 背景通过 UUID 关联，世界物品和合集物品的父级都不是当前角色。
+      const linkedBackground = item.type === "background" && item.uuid === this.actor.system.background?.uuid;
+      refresh(linkedBackground ? this.actor : item.parent);
+    };
     this._watchIds = {
       updateActor: Hooks.on("updateActor", refresh),
       updateToken: Hooks.on("updateToken", (token, change = {}) => {

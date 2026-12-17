@@ -76,11 +76,11 @@ export class LimbusActorSheet extends ActorSheet {
     context.isEditable = this.isEditable;
     this._editUnlocked ??= false;
 
-    // ── 背景（name-row-top：未设置显示"添加背景"，否则显示背景名称） ──────
+    // 原版卡显示背景名称，全屏卡优先显示背景物品的副标题。
     const bgUuid = system.background?.uuid ?? "";
-    context.backgroundName = bgUuid
-      ? (await fromUuid(bgUuid).catch(() => null))?.name ?? "（背景已失效）"
-      : "";
+    const background = bgUuid ? await fromUuid(bgUuid).catch(() => null) : null;
+    context.backgroundName = bgUuid ? (background?.name ?? "（背景已失效）") : "";
+    context.backgroundLabel = background?.system?.subtitle?.trim() || context.backgroundName;
 
     // ── 经验/HP/理智百分比 ────────────────────────────────────────────────
     context.xpPercent     = system.xp.next  > 0 ? ((system.xp.value  / system.xp.next)  * 100) : 0;

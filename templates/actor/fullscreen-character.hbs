@@ -123,7 +123,7 @@
         <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
       </svg>
       <header class="lc-profile">
-        <div class="lc-origin" data-action="{{#if backgroundName}}open-background-item{{else}}open-background-wizard{{/if}}">背景 － {{#if backgroundName}}{{backgroundName}}{{else}}添加背景{{/if}}</div>
+        <div class="lc-origin" data-action="{{#if system.background.uuid}}open-background-item{{else}}open-background-wizard{{/if}}">{{#if backgroundLabel}}{{backgroundLabel}}{{else}}添加背景{{/if}}</div>
         <h1 data-panel="editor">{{actor.name}}</h1>
       </header>
       <div class="lc-vitals">
