@@ -354,6 +354,10 @@ export function bindCatalog(sheet, root, el, data, state) {
   }
 
   buildRacks();
+  // 筛选面板覆盖技能槽，从结果起拖时收起面板，保留已选条件和列表节点。
+  skillList.addEventListener("dragstart", () => {
+    if (state.filtering) toggleFilter(false);
+  });
   el["item-use"].onclick = (event) => {
     const item = selected();
     if (!item || !isEditable) return;

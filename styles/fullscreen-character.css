@@ -684,7 +684,6 @@
   .inv-layout button[draggable=true]:active { cursor:grabbing; }
   .inv-layout button img { pointer-events:none; }
   [data-ui="equipment"] button.drop-target { border:.28vmin solid var(--lc-active); background-color:#77512e; }
-  .skill-rack button.drop-target { filter:brightness(1.4) drop-shadow(0 0 .4vmin #e09931); }
 
   /* 总览 · 装备和普通技能各占四列。每列始终等宽，最后一行从左开始排。 */
   [data-ui="gear-slots"], [data-ui="skill-slots"] {
@@ -696,7 +695,7 @@
   }
   [data-ui="checks"] { padding-bottom:4.25vh; }
   [data-ui="gear-row"],[data-ui="skill-row"] { padding-top:1.95vh; padding-bottom:1.64vh; }
-  [data-ui="gear-slots"] span { margin-right:2.3cqw; }
+  [data-ui="gear-slots"] span { position:relative; margin-right:2.3cqw; }
   [data-ui="skill-slots"] span {
     position:relative;
     width:min(10.35cqw,10vh);
@@ -763,6 +762,23 @@
       radial-gradient(#22100b95 24%,transparent 28%) 0 0 / .46vh .46vh,var(--band);
     color:var(--name);
     text-shadow:0 .18vmin .16vmin #210c05,0 0 .42vmin #4f1907;
+  }
+
+  /* 总览只描已装配的图标，保留上层的技能数量与 E.G.O 等级条。 */
+  [data-ui="pane-1"] [data-doc]:hover::after {
+    content:"";
+    position:absolute;
+    inset:-1px;
+    z-index:1;
+    pointer-events:none;
+    border:max(2px,.28vmin) solid #ffdf24;
+    border-radius:inherit;
+    filter:drop-shadow(0 0 .15vmin #ff6c00) drop-shadow(0 0 .44vmin #ff8c00);
+  }
+  [data-ui="pane-1"] [data-frame][data-doc]:hover::after {
+    inset:0;
+    border:0;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M29 9H71L93 40L84 77L50 94L16 77L7 40Z' fill='none' stroke='%23ffdf24' stroke-width='3.3'/%3E%3C/svg%3E") center/contain no-repeat;
   }
 
   /* 左列只显示列表。右列的基础槽按三列排，守备单独居中。 */
@@ -884,7 +900,7 @@
   [data-ui="skill-list"] button:hover,[data-ui="skill-menu"]:hover { border-color:var(--glow); }
   .skill-board button:focus-visible { outline:2px solid #ffd464; outline-offset:-2px; }
   .skill-socket:hover,.skill-socket[aria-pressed=true],.skill-socket.compatible { filter:drop-shadow(0 0 .35vmin #c78431); }
-  .skill-socket.aim { filter:drop-shadow(0 0 .56vmin #ffc91a) brightness(1.46); }
+  .skill-rack .skill-socket.drop-target { filter:drop-shadow(0 0 .56vmin #ffc91a) brightness(1.46); }
   .dragging-skill .skill-socket:not(.compatible) { opacity:.42; }
   [data-ui="inventory-foot"].skill-foot span:not(:nth-child(2)) { display:none; }
   [data-ui="inventory-foot"].skill-foot { justify-content:flex-end; }
@@ -980,7 +996,7 @@
     text-align:left;
     min-width:0;
   }
-  [data-ui="grade-rack"] .ego-banner:is(:hover,[aria-pressed=true],.aim,:focus-visible),
+  [data-ui="grade-rack"] .ego-banner:is(:hover,[aria-pressed=true],.drop-target,:focus-visible),
   [data-ui="skill-list"].ego-library .ego-banner:is(:hover,[aria-pressed=true],:focus-visible) {
     --trim:linear-gradient(#ffe5a0,#ffad34,#ffdf86);
     filter:brightness(1.12);

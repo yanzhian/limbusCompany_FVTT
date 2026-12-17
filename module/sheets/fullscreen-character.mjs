@@ -550,6 +550,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   _bindDrops(root) {
+    const skillPane = root.querySelector('[data-ui="pane-3"]');
+    const sockets = skillPane.querySelectorAll(".skill-socket");
     // 槽位在父类绑定完事件后创建，双击只打开文档，不触发原版双击卸下。
     $(root).on("dragstart", "button[draggable=true]", (event) => {
       this._onItemHoverEnd(true);
@@ -557,6 +559,15 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       const item = this.actor.items.get(btn.dataset.doc);
       if (!item) return;
       const original = event.originalEvent;
+      // 列表装备和槽间换位都在起拖时标记，dragover 阶段无法再读取拖放数据。
+      if (item.type === "skill") {
+        skillPane.classList.add("dragging-skill");
+        for (const socket of sockets) {
+          const { slotType, grade } = socket.dataset;
+          const matches = slotType === item.system.type && (slotType !== "ego" || grade === item.system.egoDiceRating);
+          socket.classList.toggle("compatible", matches);
+        }
+      }
       if (btn.matches(".equip-slot,.skill-slot-wrap")) {
         return this._onDragStart({ currentTarget: btn, dataTransfer: original.dataTransfer });
       }
@@ -571,10 +582,17 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     const targets = ".equip-slot,.skill-slot-wrap";
     let highlighted;
     const highlight = (target) => {
+      if (skillPane.classList.contains("dragging-skill") && !target?.classList.contains("compatible")) target = null;
       if (highlighted === target) return;
       highlighted?.classList.remove("drop-target");
       target?.classList.add("drop-target");
       highlighted = target;
+    };
+    const clearDrag = () => {
+      highlight(null);
+      if (!skillPane.classList.contains("dragging-skill")) return;
+      skillPane.classList.remove("dragging-skill");
+      for (const socket of sockets) socket.classList.remove("compatible");
     };
     root.addEventListener("dragover", (event) => {
       event.preventDefault();
@@ -583,11 +601,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     root.addEventListener("dragleave", (event) => {
       if (!root.contains(event.relatedTarget)) highlight(null);
     });
-    root.addEventListener("dragend", () => highlight(null));
+    root.addEventListener("dragend", clearDrag);
     root.addEventListener("drop", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      highlight(null);
+      clearDrag();
       if (event.target.closest(".panic-slot")) return;
       const data = TextEditor.getDragEventData(event);
       if (data.type !== "Item") return;
