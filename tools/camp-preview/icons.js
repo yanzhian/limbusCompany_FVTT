@@ -26,32 +26,8 @@ const paths={
   save:'M4 4h13l4 4v13H4zM8 4v7h8V4M8 21v-6h9v6'
 };
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" class="ico ${name}" fill="${name==='all'?'currentColor':'none'}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${name==='close'?2.7:1.85}"><path d="${paths[name]}"/></svg>`;
-const crest=`<svg viewBox="0 0 80 80" fill="#ffb443" aria-hidden="true">
+const crest=`<svg viewBox="0 0 80 80" fill="#f1c381" aria-hidden="true">
 <path fill="none" stroke="currentColor" stroke-width="2" d="M26 15 4 37l16 16m33-38 23 22-16 16M25 61l15 14 15-14"/>
 <path d="M39 3c2 17-26 19-15 44-3-9 4-18 9-20-4 16 9 11 13 24 4-6 3-14 1-17 7 6 8 10 7 14 8-7 9-22-2-29 2 5 0 9-3 11 3-10-1-18-10-27Z"/>
-<path fill="#ff7124" d="M33 39q-7 8 4 14 4-5-4-14M20 49l40 12-2 6-40-13zM60 49l2 5-12 4-10-3zm-30 9 9 3-17 6-2-6z"/></svg>`;
-// 营地顶栏的远景只由矢量建筑、桁架和架空线组成。
-function skyline(){
-  let seed=37;
-  const random=()=> (seed=seed*16807%2147483647)/2147483647;
-  let sky='';
-  for(const color of ['#a06a40','#59351d','#291b12','#100e0c']){
-    let x=0;
-    for(;x<1400;){
-      const w=Math.floor(12+random()*48), y=Math.floor(130-random()*79+['#a06a40','#59351d','#291b12','#100e0c'].indexOf(color)*10);
-      sky+=`<path fill="${color}" d="M${x} 170V${y}h${w}v130Z"/>`;
-      if(random()>.52)sky+=`<rect x="${x+7}" y="${y-26}" width="${w/4}" height="36" fill="${color}"/>`;
-      for(let i=0;i<10;i++)if(random()>.48)sky+=`<rect x="${x+Math.round(random()*w)}" y="${y+6+Math.round(random()*42)}" width="3" height="2" fill="#ffb154" opacity=".6"/>`;
-      x+=w-1;
-    }
-  }
-  return `<svg viewBox="0 0 1400 170" preserveAspectRatio="none">
-  <defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#352418"/><stop offset=".8" stop-color="#f19c45"/></linearGradient></defs>
-  <rect width="1400" height="170" fill="url(#sun)"/><circle fill="#ffca70" cx="643" cy="105" r="69"/>
-  ${sky}
-  <g stroke="#180f0a" fill="#180f0a"><path d="M498 153l4-130h11l4 130zm30 0 3-107h8l5 107zM812 145l3-134h15l4 134zm36 0 3-101h10l2 101z"/>
-  <path stroke-width="5" d="M900 115 960 6h12l56 130M969 27l-44 42h71l-32-39m-6 6 60 76h-110l72-77" fill="none"/>
-  <path fill="none" stroke-width="2.8" d="M240 -40Q380 80 510 43T967 16Q1250 109 1410 -50M240 -40Q380 60 510 40T967 16Q1250 199 1410 -50M500 -41Q698 118 969 9"/>
-  <path d="M375 164V31h8v130M347 33h67v4h-67zM838 104V72l17-9 34 23v58z"/>
-  </g></svg>`;
-}
+<path fill="#ad6935" d="M33 39q-7 8 4 14 4-5-4-14M20 49l40 12-2 6-40-13zM60 49l2 5-12 4-10-3zm-30 9 9 3-17 6-2-6z"/></svg>`;
+const funnel='<svg viewBox="0 0 48 40" class="ico" aria-hidden="true"><path fill="currentColor" d="M0 1h48L29.2 21v17.8L19 32.7V21Z"/></svg>';

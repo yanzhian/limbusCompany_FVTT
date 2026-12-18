@@ -80,12 +80,12 @@ const STOCK = [
   ['booze',7,10,2],['bottle',8,10],['book',11,11],
 ];
 const PLAYERS = [
-  {name:'维克托',items:[['dawn',0,0],['pistol',2,0],['record',4,0],['ear',4,1],['knife',2,2],
+  {name:'维克托',worn:['dawn','blade'],items:[['dawn',0,0],['pistol',2,0],['record',4,0],['ear',4,1],['knife',2,2],
     ['blade',0,3],['bottle',4,3],['satchel',0,4,1,[['pills',0,0,2]]],['med',2,4,2],['band',3,4,3],
     ['stim',4,4],['ammo',2,5,12],['wire',3,5,2],['gear',4,5,4],['jerky',0,6,2],['water',1,6,3]]},
-  {name:'林恩',items:[['redcoat',0,0],['bag',2,0],['glasses',2,2],['sword',0,3],['ammoPack',0,4,4],
+  {name:'林恩',worn:['redcoat','glasses'],items:[['redcoat',0,0],['bag',2,0],['glasses',2,2],['sword',0,3],['ammoPack',0,4,4],
     ['herb',1,4,5],['berry',2,4,4],['fireleaf',3,4],['potion',0,5,2],['water',1,5,3]]},
-  {name:'阿什',items:[['pack',0,0],['kit',2,0],['band',4,0,3],['axe',0,2],['hat',2,2],['pills',4,2,5],
+  {name:'阿什',worn:['axe','hat'],items:[['pack',0,0],['kit',2,0],['band',4,0,3],['axe',0,2],['hat',2,2],['pills',4,2,5],
     ['club',0,3],['nails',2,3,6],['hide',3,3,4],['fur',4,3,3],['rope',0,4,5],['coal',1,4,10]]},
 ];
 // [产物, 每次产量, 所需库存, 可选解锁配方表]

@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>营地 · 仓库与制作台</title>
 <link rel="stylesheet" href="camp.css">
+<link rel="stylesheet" href="inventory-grid.css">
 </head>
 <body>
 <div id="stage">
   <header>
-    <div id="sky" aria-hidden="true"></div>
+    <img class="desk" src="desk.svg" alt="">
     <div class="identity"><div id="crest"></div><h1>营地</h1><i></i><span id="campName"></span></div>
     <div class="actions">
       <button id="bench" class="brass" aria-expanded="false"></button><i></i>
@@ -29,12 +30,12 @@
     </aside>
     <section id="warehouse">
       <div class="panel-head">
-        <h2><i data-icon="warehouse"></i>营地仓库</h2>
+        <h2><img class="chest" src="bag.webp" alt="">营地仓库</h2>
         <span id="dimensions"></span><span id="matches"></span>
         <div id="whUse" class="used"></div>
         <button class="small" data-act="sort" data-in="wh" title="自动整理仓库"><i data-icon="sort"></i>整理</button>
       </div>
-      <div class="frame" id="whFrame"><div id="whGrid"></div><div class="corners"></div></div>
+      <div class="frame" id="whFrame"><div id="whGrid"></div></div>
     </section>
     <section id="right">
       <div id="pack" class="page">
@@ -45,7 +46,7 @@
         <div class="bagArea">
           <div class="who"><i data-icon="user"></i><select id="player" aria-label="切换背包所属角色"></select><i data-icon="down"></i>
           <button class="small" id="deposit" data-act="deposit" title="将背包中的材料放入营地仓库"><i data-icon="stash"></i>材料入库</button></div>
-          <div class="frame" id="bagFrame"><div id="bagScroll"><div id="bagGrid"></div></div><div class="corners"></div></div>
+          <div class="frame" id="bagFrame"><div id="bagScroll"><div id="bagGrid"></div></div></div>
         </div>
       </div>
       <div id="craft" class="page" hidden></div>
