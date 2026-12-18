@@ -2,7 +2,6 @@
 const $ = id => document.getElementById(id);
 const stage=$('stage'), main=document.querySelector('main');
 const desk=document.querySelector('.desk'),defaultDesk=desk.getAttribute('src');
-const colors=['','#7fa975','#609bd2','#b183da','#e6ad40','#df5e4b'];
 const rarity=['','common','fine','epic','artistic','mythic'];
 const glyphs=['all','weapon','armor','accessory','consume','material','box','book'];
 const docTypes=['','equipment','equipment','equipment','consumable','material','container','recipebook'];
@@ -23,7 +22,7 @@ function demo(){
     people:PLAYERS.map(p=>({name:p.name,items:initial(p.items).map(i=>({...i,worn:p.worn?.includes(i.key)}))})),
     learned:[],flip:false,labels:true,colors:true};
 }
-const storage='lc-camp-preview-v2';
+const storage='lc-camp-preview-v3';
 let state;
 try{state=JSON.parse(localStorage.getItem(storage))}catch{}
 state ||= demo();
@@ -171,9 +170,39 @@ function applyFilter(){
 function resetFilters(){
   type=0;tiers.clear();$('search').value='';
 }
+// 只采样图标的可见部分。透明留白不计入亮度，拖动和重绘时复用采样结果。
+const iconLight=new Map();
+const sample=document.createElement('canvas');
+sample.width=sample.height=48;
+const ctx=sample.getContext('2d',{willReadFrequently:true});
+function measureLight(img){
+  ctx.clearRect(0,0,48,48);
+  ctx.drawImage(img,0,0,48,48);
+  const {data}=ctx.getImageData(0,0,48,48);
+  let light=0,weight=0;
+  for(let i=0;i<data.length;i+=4){
+    const alpha=data[i+3];
+    light+=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])*alpha;
+    weight+=alpha;
+  }
+  const mean=weight?light/weight:255;
+  return mean<35?'dark':mean<58?'dim':'normal';
+}
+stage.addEventListener('load',({target:img})=>{
+  const key=img.dataset.art;
+  if(!key||!ctx)return;
+  if(!iconLight.has(key))iconLight.set(key,measureLight(img));
+  img.dataset.light=iconLight.get(key);
+},true);
+function artIcon(key){
+  return `<img draggable="false" data-art="${key}" data-light="${iconLight.get(key)||'normal'}" src="${ART[key]}" alt="">`;
+}
+function marks(tier){
+  return `<i class="grade" style="--grade:${tier}" aria-hidden="true"></i>`;
+}
 function drawRail(){
   $('types').innerHTML=TYPES.map((label,i)=>`<button class="type ${i===type?'selected':''}" data-type="${i}" aria-pressed="${i===type}">${icon(glyphs[i])}${label}<span>${state.wh.filter(p=>!i||item(p.key).type===i).length}</span></button>`).join('');
-  $('rarity').innerHTML=TIERS.slice(1).map((name,i)=>`<button data-tier="${i+1}" aria-pressed="${tiers.has(i+1)}" class="rarity ${tiers.has(i+1)?'selected':''}" style="--tone:${colors[i+1]}"><b></b>${name}</button>`).join('');
+  $('rarity').innerHTML=TIERS.slice(1).map((name,i)=>`<button data-tier="${i+1}" aria-pressed="${tiers.has(i+1)}" class="rarity rarity-${rarity[i+1]} ${tiers.has(i+1)?'selected':''}"><b></b>${marks(i+1)}${name}</button>`).join('');
   applyFilter();
 }
 function coordinates({x,y,w,h},cols,rows){
@@ -183,8 +212,8 @@ function tile(p,cols,rows){
   const d=item(p.key),large=p.h>=2&&p.w>=2;
   const sz=d.scale*(large?84:p.h===1&&p.w===1?79:92)*Math.min(p.w,p.h);
   const style=`${coordinates(p,cols,rows)};--iw:${sz/p.w}%;--ih:${sz/p.h}%;--angle:${d.angle+(p.rotated?90:0)}deg;--cy:${large||p.h===1?'55%':'50%'}`;
-  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]}${p.worn?' worn':''}" id="${p.id}" style="${style}" aria-label="${d.name} × ${p.q}" aria-pressed="false">
-  <img draggable="false" src="${ART[p.key]}" alt=""><strong>${d.name}</strong>${p.q>1?`<b>${p.q}</b>`:''}</button>`;
+  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]}${p.worn?' worn':''}" id="${p.id}" style="${style}" aria-label="${d.name} × ${p.q} · ${TIERS[d.tier]}" aria-pressed="false">
+  ${artIcon(p.key)}${marks(d.tier)}<strong>${d.name}</strong>${p.q>1?`<b>${p.q}</b>`:''}</button>`;
 }
 function paintGrid(place){
   const node=grid(place),[cols,rows]=sizeOf(place),list=contents(place);
@@ -219,7 +248,7 @@ function draw(){
 function showBox(){
   const p=findBox(),d=item(p.key);
   $('inside').innerHTML=`<div class="panel-head"><h2>${icon('box')}容器</h2><button class="small push" data-act="back">${icon('back')}返回背包</button></div>
-  <div class="boxInfo"><img src="${ART[p.key]}" alt=""><div><h3>${d.name}</h3><p>${state.wh.includes(p)?'营地仓库':html(owner())+'的背包'} · ${d.box.size.join(' × ')}</p></div><div class="used" id="boxUse"></div></div>
+  <div class="boxInfo">${artIcon(p.key)}<div><h3>${d.name}</h3><p>${state.wh.includes(p)?'营地仓库':html(owner())+'的背包'} · ${d.box.size.join(' × ')}</p></div><div class="used" id="boxUse"></div></div>
   <div class="frame"><div id="boxGrid"></div></div>
   <p class="note">${d.box.allowCategories?'仅收纳'+d.box.allowCategories+'类物品':d.box.allowTypes?'仅收纳'+d.box.allowTypes:'可存放除容器外的物品'}</p>
   <div class="buttons"><button class="small" data-act="sort" data-in="box">${icon('sort')}整理</button><button class="small" data-act="empty">全部取到背包</button></div>`;
@@ -287,7 +316,7 @@ function fillRecipes(){
   if(!list.some(r=>r[0]===recipe)){recipe=list[0]?.[0]||'';amount=1}
   $('recipeList').innerHTML=list.map(r=>{
     const [key,n]=r,d=item(key),can=available(r);
-    return `<button data-recipe="${key}" class="row ${key===recipe?'chosen':''}"><img src="${ART[key]}" alt=""><strong>${d.name}${n>1?' ×'+n:''}</strong><span class="${can?'ok':'lack'}">${can?'可制作 ×'+can:'缺材料'}</span></button>`;
+    return `<button data-recipe="${key}" class="row ${key===recipe?'chosen':''}">${artIcon(key)}<strong>${d.name}${n>1?' ×'+n:''}</strong><span class="${can?'ok':'lack'}">${can?'可制作 ×'+can:'缺材料'}</span></button>`;
   }).join('')||'<div class="empty">没有符合条件的配方<button data-act="allRecipes" class="small">查看全部</button></div>';
   const chosen=$('recipeList').querySelector('.chosen');
   if(chosen)chosen.scrollIntoView({block:'nearest'});
@@ -299,9 +328,9 @@ function fillDetail(){
   const r=recipes().find(i=>i[0]===recipe);
   const max=available(r);
   amount=Math.max(1,Math.min(max,amount));
-  $('recipeInfo').innerHTML=`<div class="making"><img src="${ART[recipe]}" alt=""><strong>${item(recipe).name} ×${r[1]*amount}</strong><div class="stepper"><button data-act="dec" ${amount<=1?'disabled':''}>−</button>${amount}<button data-act="inc" ${amount>=max?'disabled':''}>+</button></div></div>
+  $('recipeInfo').innerHTML=`<div class="making">${artIcon(recipe)}<strong>${item(recipe).name} ×${r[1]*amount}</strong><div class="stepper"><button data-act="dec" ${amount<=1?'disabled':''}>−</button>${amount}<button data-act="inc" ${amount>=max?'disabled':''}>+</button></div></div>
   <div class="inghead">所需材料 <span>仓库库存 / 需要</span></div>
-  <div class="parts">${Object.entries(r[2]).map(([k,q])=>`<button data-find="${k}" title="在仓库中定位"><img src="${ART[k]}" alt="">${item(k).name}<b class="${countStock(k)<amount*q?'lack':'ok'}">${countStock(k)} / ${amount*q}</b></button>`).join('')}</div>
+  <div class="parts">${Object.entries(r[2]).map(([k,q])=>`<button data-find="${k}" title="在仓库中定位">${artIcon(k)}${item(k).name}<b class="${countStock(k)<amount*q?'lack':'ok'}">${countStock(k)} / ${amount*q}</b></button>`).join('')}</div>
   <div class="target">产出至 ${['wh','bag'].map(t=>`<button data-dest="${t}" aria-pressed="${dest===t}" title="${html(placeName(t))}" class="small ${dest===t?'chosen':''}">${icon(t==='wh'?'warehouse':'bag')}${t==='wh'?'仓库':'背包'}</button>`).join('')}</div>
   <button id="make" data-act="make" class="brass" ${max?'':'disabled'}>${icon('hammer')}${max?'开始制作':'材料不足'}</button>`;
 }
@@ -348,7 +377,7 @@ function card(p){
   const d=item(p.key);
   const more=p.content?`<div class="itemNote">${used(p.content)} / ${d.box.size[0]*d.box.size[1]} 格 · ${p.content.length?p.content.map(v=>item(v.key).name+' ×'+v.q).join('、'):'空容器'}</div>`:
    d.type===7?`<div class="itemNote">收录后解锁  ${RECIPES.filter(r=>r[3]===p.key).map(r=>item(r[0]).name).join('、')}</div>`:'';
-  return `<div class="info" style="--tone:${colors[d.tier]}"><img src="${ART[p.key]}" alt=""><div><h3>${d.name}</h3><span>${TIERS[d.tier]}</span> · ${TYPES[d.type]}  ·  ${p.w} × ${p.h}</div></div>${more}`;
+  return `<div class="info rarity-${rarity[d.tier]}"><i class="info-icon">${artIcon(p.key)}</i><div><h3>${d.name}</h3><span>${TIERS[d.tier]}</span> · ${TYPES[d.type]}  ·  ${p.w} × ${p.h}</div></div>${more}`;
 }
 function popAt(el,x,y){
   el.hidden=false;
@@ -517,7 +546,7 @@ function settings(){
   <label>顶栏背景<img class="deskPreview" alt=""><button type="button" class="small" id="pickDesk">选择图片</button><button type="button" class="small" id="resetDesk">默认</button>
   <input type="file" id="deskFile" accept="image/png,image/webp,image/jpeg" hidden></label>
   <label>仓库尺寸<select name="size">${[8,10,12,14,16,18,20].map(v=>`<option value="${v}" ${v===state.size?'selected':''}>${v} × ${v}</option>`).join('')}</select></label>
-  ${check('flip','背包放在左侧')}${check('labels','显示物品名称')}${check('colors','显示稀有度底色')}
+  ${check('flip','背包放在左侧')}${check('labels','显示物品名称')}${check('colors','显示稀有度颜色与刻度')}
   <button type="button" class="reset" data-act="restore">${icon('reset')}恢复示例布局和库存</button>`,'应用',data=>{
     change(()=>{
       state.camp=data.get('name').trim()||state.camp;
@@ -573,6 +602,10 @@ function closeLayer(){
   hideTip();
 }
 const actions={
+  compare:()=>{
+    const enhanced=stage.classList.toggle('enhanced');
+    $('compare').querySelector('span').textContent=enhanced?'对比旧版格子':'返回新版格子';
+  },
   close:()=>{$('closed').hidden=false;hideTip()},
   open:()=>{$('closed').hidden=true},settings,undo,split,
   screen:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('请在浏览器中按 F11 切换全屏')}},
@@ -634,6 +667,7 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();undo()}
+  if(e.code==='KeyV'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)actions.compare();
   if(e.code==='KeyR'&&over){const {p,from}=findTile(over);change(()=>rotate(p,from))}
   if(e.code==='Slash'){e.preventDefault();$('search').focus()}
   if(e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)switchView(view==='craft'?'bag':'craft');

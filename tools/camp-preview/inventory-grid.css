@@ -55,3 +55,40 @@
 .drop{border:3px solid #8ecf80;background:#5de96245}
 .drop.bad{border-color:#ff6357;background:#e4453866}
 @media(prefers-reduced-motion:reduce){.tile{transition:none}}
+
+/* 稀有度颜色来自角色卡，斜刻度数量对应稀有度等级。 */
+.rarity,.info{--tone:color-mix(in srgb,var(--rc) 78%,#fff1d5)}
+.grade{display:none}
+.enhanced .rarity b{display:none}
+.enhanced .grade{
+  --step:6px;
+  display:block;width:calc(var(--grade) * var(--step) - 2px);height:6px;
+  color:color-mix(in srgb,var(--rc) 70%,#fff4cb);
+  transform:skewX(-22deg);pointer-events:none;
+  background:repeating-linear-gradient(90deg,currentColor 0 calc(var(--step) - 2px),transparent 0 var(--step));
+  filter:drop-shadow(0 1px 1px #000c);
+}
+.enhanced .cg-item-tile .grade{
+  position:absolute;left:6px;bottom:5px;
+}
+.enhanced .cg-item-tile:has(b) .grade,.enhanced .dense .grade{
+  --step:5px;left:4px;bottom:4px;height:5px;
+}
+/* 紧凑仓库已隐藏名称，把刻度移到左上角，给数量留完整一行。 */
+.enhanced .dense .cg-item-tile .grade{top:4px;bottom:auto}
+.noColor .cg-item-tile .grade{display:none}
+.enhanced:not(.noColor) .cg-item-tile{
+  background:
+    linear-gradient(90deg,var(--rc),transparent 88%) left bottom/100% 2px no-repeat,
+    radial-gradient(ellipse 85% 60% at bottom left,color-mix(in srgb,var(--rc) 34%,transparent),transparent),
+    rgba(21,14,9,.92);
+}
+/* 深色图标保留原图细节。投影跟随图标的透明轮廓，不覆盖文字、数量和勾号。 */
+.enhanced img[data-light="dark"]{
+  filter:brightness(1.42) contrast(.94)
+    drop-shadow(0 0 .85px #ffe9c8) drop-shadow(0 0 2.4px #ffdfb268)
+    drop-shadow(0 2px 2px #080501);
+}
+.enhanced img[data-light="dim"]{
+  filter:brightness(1.14) drop-shadow(0 0 1px #ffeaca9c) drop-shadow(0 2px 2px #0c0804);
+}

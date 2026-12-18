@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const here = dirname(fileURLToPath(import.meta.url));
 const base = resolve(here,'../..');
 const dest = resolve(process.argv[2] || 'camp-offline');
-const src = join(dest,'Camp-v2-source');
+const src = join(dest,'Camp-v3-source');
 mkdirSync(src,{recursive:true});
 const load = name => read(join(here,name),'utf8');
 const catalog = load('catalog.js');
@@ -30,7 +30,7 @@ const cells = sheet.match(/\[data-ui="bag-grid"\] \.cg-(?:cell|item-tile) \{[^}]
 const glow = common.match(/\.limbuscompany \.cg-item-tile(?:\.rarity-\w+\s*|\[class\*="rarity-"\]::before )\{[^}]*\}/g);
 if (cells?.length!==2 || glow?.length!==6) throw Error('请检查角色卡的格子和稀有度 CSS 选择器');
 const gridCss = cells.join('\n').replaceAll('[data-ui="bag-grid"] ', '')+'\n'
-  +glow.join('\n').replaceAll('.limbuscompany ', '')+'\n'+load('inventory-grid.css');
+  +glow.join('\n').replaceAll('.limbuscompany ', '').replaceAll('.cg-item-tile.rarity-', '.rarity-')+'\n'+load('inventory-grid.css');
 const files = {
   'inventory-grid.css':gridCss,
   'camp.css':load('camp.css'),'catalog.js':catalog,'icons.js':load('icons.js'),
@@ -55,5 +55,5 @@ for (const [name,code] of Object.entries(files)) {
     ? html.replace(`<link rel="stylesheet" href="${name}">`,()=>`<style>\n${code}\n</style>`)
     : html.replace(`<script src="${name}"></script>`,()=>`<script>\n${code}\n</script>`);
 }
-write(join(dest,'Camp-v2.html'),html);
+write(join(dest,'Camp-v3.html'),html);
 console.log('营地离线版',dest,Object.keys(pictures).length,'张物品图');

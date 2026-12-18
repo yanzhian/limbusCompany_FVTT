@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="inventory-grid.css">
 </head>
 <body>
-<div id="stage">
+<div id="stage" class="enhanced">
   <header>
     <img class="desk" src="desk.svg" alt="">
     <div class="identity"><div id="crest"></div><h1>营地</h1><i></i><span id="campName"></span></div>
@@ -57,6 +57,7 @@
     <div><kbd data-icon="mouse"></kbd>拖动存取</div><div><kbd>R</kbd>旋转物品</div>
     <div><kbd>Ctrl</kbd>＋ 点击快速转移</div><div><kbd>右键</kbd>物品操作</div>
     <div><kbd>双击</kbd>打开容器</div>
+    <button id="compare" data-act="compare" aria-keyshortcuts="V"><kbd>V</kbd><span>对比旧版格子</span></button>
     <button id="undo" data-act="undo"><i data-icon="undo"></i>撤销<span>Ctrl + Z</span></button>
   </footer>
   <div id="toast" role="status" hidden></div>
