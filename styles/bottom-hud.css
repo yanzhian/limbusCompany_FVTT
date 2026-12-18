@@ -11,6 +11,8 @@ img,button svg{pointer-events:none;-webkit-user-drag:none;display:block}
 .symbols{position:absolute;width:0;height:0}
 #hud{width:1813px;height:744px;position:absolute;bottom:0;left:50%;margin-left:-906.5px;transform-origin:center bottom;transform:scale(var(--scale));pointer-events:none}
 #hud>*{pointer-events:auto;position:absolute}
+#hud{transition:opacity .18s ease-out}
+#hud.idle{opacity:.8}
 #base{bottom:0;left:67px;width:1702px;height:172px;filter:drop-shadow(0 3px 3px #100b061a);transition:height .24s ease-out}
 #base>*{position:absolute}
 .frame{inset:0;width:100%;height:172px;pointer-events:none;clip-path:inset(0);transition:clip-path .24s ease-out}
@@ -256,9 +258,9 @@ nav svg{transition-delay:.08s,.08s,0s}
   #hud :is(#base,.frame,#portrait,#skills,.counter,#refresh,#pin,nav svg,nav,#xp,#rank span,#level,#statuses,#coins,.system button){
     transition-duration:.12s!important
   }
-  #turn b{animation:turnPulse 2.8s ease-in-out infinite}
-  @keyframes turnPulse{
-    0%,100%{opacity:.72}
-    18%,80%{opacity:1;text-shadow:0 0 10px #ffbc4288}
-  }
+}
+.simple-motion #turn b{animation:turnPulse 2.8s ease-in-out infinite}
+@keyframes turnPulse{
+  0%,100%{opacity:.72}
+  18%,80%{opacity:1;text-shadow:0 0 10px #ffbc4288}
 }

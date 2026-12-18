@@ -1,5 +1,5 @@
 import { QuickActionHUD } from "./quick-action-hud.mjs";
-import { markup, buildSeal, progress, renderSegments } from "./bottom-hud-art.mjs";
+import { markup, buildSeal, progress, renderSegments, updateMarkup } from "./bottom-hud-art.mjs";
 import { SinResourceHUD } from "../helpers/sin-resource-hud.mjs";
 import { attachHoverableTitleCard, buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 
@@ -33,10 +33,17 @@ export class BottomHUD extends QuickActionHUD {
 
   render() {
     if (!this._actor) return this;
-    if (!this._sameActor(this._bound, this._actor)) {
-      this._unmount();
+    if (!this._root) {
       this._mount();
-    } else this._bound = this._actor;
+    } else if (!this._sameActor(this._bound, this._actor)) {
+      this._resetActor();
+      // 不重新加载样式。只有技能行需要隔离上个角色还在排队的动画。
+      const tray = this._node("skills");
+      const next = tray.cloneNode(false);
+      next.classList.remove("busy");
+      tray.replaceWith(next);
+    }
+    this._bound = this._actor;
     if (this._gesture) { this._pending = true; return this; }
     const current = ++this._revision;
     this.getData().then(data => {
@@ -49,49 +56,63 @@ export class BottomHUD extends QuickActionHUD {
 
   _syncLayout() {
     if (!this._root) return;
-    const expanded = game.combat?.started || this._pinned || this._hovered ||
-      this._root.activeElement?.matches(":focus-visible") || this._gesture ||
-      this._panel || this._egoMode || this._casting || this._refill;
-    this._node("hud").classList.toggle("compact", !expanded);
+    const active = game.combat?.started || this._casting || this._refill || this._gesture || this._egoMode;
+    const expanded = active || (this._hasSelection && (this._pinned || this._hovered ||
+      this._root.activeElement?.matches(":focus-visible") || this._panel));
+    const hud = this._node("hud");
+    hud.classList.toggle("idle", !active && !this._hasSelection);
+    hud.classList.toggle("compact", !expanded);
+  }
+
+  _setHovered(near) {
+    if (near) {
+      clearTimeout(this._leaveTimer);
+      this._leaveTimer = null;
+      if (this._hovered) return;
+      this._hovered = true;
+      this._syncLayout();
+    } else if (this._hovered && !this._leaveTimer) {
+      this._leaveTimer = setTimeout(() => {
+        this._leaveTimer = null;
+        this._hovered = false;
+        this._syncLayout();
+      }, 220);
+    }
   }
 
   _setPinned(value) {
     this._pinned = value;
     const pin = this._node("pin");
     pin.setAttribute("aria-pressed", value);
-    pin.title = value ? "解锁 HUD，脱战后自动收起" : "锁定 HUD，保持展开";
+    pin.title = value ? "解锁 HUD，移出后自动收起" : "锁定 HUD，选中 Token 时保持展开";
     this._syncLayout();
   }
 
+  setSimpleMotion(value) {
+    this._simpleMotion = value;
+    this._root?.getElementById("hud").classList.toggle("simple-motion", value);
+  }
+
   _mount() {
-    this._bound = this._actor;
     const host = this._host = document.createElement("div");
     host.id = "lc-bottom-hud";
+    // Shadow DOM 的样式表异步加载。首帧就脱离 body 的 flex 布局，避免挤动侧栏。
+    Object.assign(host.style, {position:"fixed", inset:"0", pointerEvents:"none", display:"none"});
     const root = this._root = host.attachShadow({mode:"open"});
     root.innerHTML = markup;
+    this._buffCardCtrls = [];
+    this.setSimpleMotion(game.settings.get("limbusCompany_FVTT","simpleHudMotion"));
     this._setPinned(game.settings.get("limbusCompany_FVTT","pinBottomHUD"));
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = base+"styles/bottom-hud.css";
-    host.style.visibility = "hidden";
-    link.onload = () => { host.style.visibility = ""; };
+    link.onload = () => { host.style.display = ""; };
     link.onerror = () => ui.notifications.error("快捷 HUD 样式加载失败，请检查系统安装。");
     root.prepend(link);
     document.body.append(host);
     const q = this._node;
     this._element = $(q("hud"));
-    // 只在实际 HUD 命中区内展开。允许指针短暂越过头像、状态和面板之间的间隙。
-    q("hud").addEventListener("pointerenter", () => {
-      clearTimeout(this._leaveTimer);
-      this._hovered = true;
-      this._syncLayout();
-    });
-    q("hud").addEventListener("pointerleave", () => {
-      this._leaveTimer = setTimeout(() => {
-        this._hovered = false;
-        this._syncLayout();
-      }, 280);
-    });
+    q("hud").addEventListener("pointerenter", () => this._setHovered(true));
     root.addEventListener("focusin", () => this._syncLayout());
     root.addEventListener("focusout", () => queueMicrotask(() => this._syncLayout()));
     for (const img of root.querySelectorAll("[data-art]")) img.src = icon(img.dataset.art);
@@ -104,7 +125,20 @@ export class BottomHUD extends QuickActionHUD {
     this._events = new AbortController();
     const listen = (type, fn) => window.addEventListener(type, fn, {signal:this._events.signal, capture:true});
     listen("resize",scale);
-    listen("blur",()=>this._cancel());
+    // 监听画布上的指针，不用透明热区拦截 Token 的点击或框选。
+    const trackPointer = e => {
+      // 拖拽时事件仍发往 HUD，改用实际坐标判断鼠标是否已经移出。
+      if (e.target === host && !this._gesture) return this._setHovered(true);
+      const near = el => {
+        const r = el.getBoundingClientRect();
+        return e.clientX >= r.left-24 && e.clientX <= r.right+24 && e.clientY >= r.top-24 && e.clientY <= r.bottom+24;
+      };
+      this._setHovered(e.clientY >= innerHeight-210 && (near(q("base")) || near(q("portrait"))));
+    };
+    listen("pointermove",trackPointer);
+    listen("pointerup",trackPointer);
+    listen("pointerout",e=>{ if (!e.relatedTarget) this._setHovered(false); });
+    listen("blur",()=>{ this._setHovered(false); this._cancel(); });
     listen("keydown",e=>{
       if (e.key !== "Escape" || !(this._gesture || this._egoMode || this._panel)) return;
       e.stopPropagation();
@@ -136,24 +170,31 @@ export class BottomHUD extends QuickActionHUD {
     this._soundIcon();
   }
 
-  _unmount() {
+  _resetActor() {
     ++this._revision;
-    clearTimeout(this._leaveTimer);
-    this._hovered = false;
     this._casting = null;
-    this._events?.abort();
     this._pending = false;
     this._cancel();
     this._onHudItemHoverEnd(true);
     this._buffCardCtrls?.forEach(c=>c.close?.());
     this._buffCardCtrls = [];
-    this._host?.remove();
-    this._element = this._host = this._root = this._bound = null;
+    if (this._root) updateMarkup(this._node("statuses"),"");
+    this._bound = null;
     this._data = null;
     this._panel = "";
     this._egoMode = false;
     this._slideFromSlot = null;
     this._refill = null;
+  }
+
+  _unmount() {
+    this._resetActor();
+    clearTimeout(this._leaveTimer);
+    this._leaveTimer = null;
+    this._hovered = false;
+    this._events?.abort();
+    this._host?.remove();
+    this._element = this._host = this._root = null;
   }
 
   _hide() { this._unmount(); this._actor = null; }
@@ -163,29 +204,27 @@ export class BottomHUD extends QuickActionHUD {
     const q = this._node, sys = this._actor.system;
     const cfg = CONFIG.LIMBUSCOMPANY;
     this._data = data;
-    this._onHudItemHoverEnd(true);
     q("level").textContent = sys.level;
     q("level").style.transform = sys.level > 99 ? "scaleX(.68)" : "scaleX(.92)";
     q("xp").firstElementChild.style.height = pct(sys.xp?.value,sys.xp?.next)+"%";
     q("xp").title = `经验 ${sys.xp?.value}/${sys.xp?.next}`;
     const avatar = q("face").firstElementChild ?? q("face").appendChild(new Image());
-    avatar.src = data.actorImg;
+    if (avatar.getAttribute("src") !== data.actorImg) avatar.src = data.actorImg;
     q("hp").textContent = data.hpValue;
     q("red").style.setProperty("--angle",310*data.hpPct+"deg");
-    q("ring").querySelectorAll("i").forEach(i=>i.remove());
-    for (const line of data.chaosLines) {
-      const mark = document.createElement("i");
+    const marks = q("ring").querySelectorAll("i");
+    for (const [index,line] of data.chaosLines.entries()) {
+      const mark = marks[index] ?? q("ring").appendChild(document.createElement("i"));
       mark.classList.toggle("spent",line.triggered);
       mark.style.transform = "rotate("+line.angle+"deg)";
-      q("ring").append(mark);
     }
-    q("sp").innerHTML = `<span>${Number(data.sanValue)}</span>`;
+    for (let i=data.chaosLines.length;i<marks.length;i++) marks[i].remove();
+    updateMarkup(q("sp"),`<span>${Number(data.sanValue)}</span>`);
     q("sp").style.background = data.sanColor;
     q("resolve").lastElementChild.textContent = data.panicResolve;
     q("panic").lastElementChild.textContent = data.panicFear;
     q("turnZone").toggleAttribute("hidden", !data.isMyTurn);
     if (!this._refill) this._paintSkills(data);
-    this._buffCardCtrls.forEach(c=>c.close?.());
     const badges = data.buffSlots.filter(b=>b.buff).map(({buff,icon})=>{
       const name = Array.from(buff.name ?? buff.type).slice(0,5);
       const count = n => `<small style="--digits:${String(n).length}">${Number(n)}</small>`;
@@ -195,11 +234,13 @@ export class BottomHUD extends QuickActionHUD {
     });
     const lines = [];
     for (let i=0;i<badges.length;i+=8) lines.push(`<div class="effect-line">${badges.slice(i,i+8).join("")}</div>`);
-    q("statuses").innerHTML = lines.join("");
-    this._buffCardCtrls = Array.from(q("statuses").querySelectorAll("button"), el=>
-      attachHoverableTitleCard(el,()=>buildBuffTitleCard(el.dataset.buffName)));
-    q("coins").innerHTML = data.apCoins.map(({index,active})=>
-      `<button class="coin" data-ap="${index}" aria-label="行动值 ${index+1}"><img src="${icon(active?"硬币_正面":"硬币_反面")}" alt=""></button>`).join("");
+    if (updateMarkup(q("statuses"),lines.join(""))) {
+      this._buffCardCtrls.forEach(c=>c.close?.());
+      this._buffCardCtrls = Array.from(q("statuses").querySelectorAll("button"), el=>
+        attachHoverableTitleCard(el,()=>buildBuffTitleCard(el.dataset.buffName)));
+    }
+    updateMarkup(q("coins"),data.apCoins.map(({index,active})=>
+      `<button class="coin" data-ap="${index}" aria-label="行动值 ${index+1}"><img src="${icon(active?"硬币_正面":"硬币_反面")}" alt=""></button>`).join(""));
     const slots = cfg.EGO_GRADES.map(grade=>{
       const item = data.egoSlots.find(slot=>slot.grade===grade)?.item;
       return {item,grade,color:cfg.SIN_COLORS[item?.system.sinType] ?? "#815733",
@@ -208,8 +249,8 @@ export class BottomHUD extends QuickActionHUD {
     renderSegments(q,slots);
     const sins = SinResourceHUD.getSins();
     const cost = (sin,n) => `<span class="${sins[sin]<n?"lack":""}"><img src="${escape(cfg.SIN_ICON_PATHS[sin])}" alt="">${Number(n)}</span>`;
-    q("pool").innerHTML = Object.keys(cfg.SIN_ICON_PATHS).map(k=>cost(k,sins[k]??0)).join("");
-    q("orbit").innerHTML = slots.map(({item,grade,color,ready},i)=>{
+    updateMarkup(q("pool"),Object.keys(cfg.SIN_ICON_PATHS).map(k=>cost(k,sins[k]??0)).join(""));
+    updateMarkup(q("orbit"),slots.map(({item,grade,color,ready},i)=>{
       const [x,y]=positions[i];
       return `<button class="ego-slot qa-ego-slot ${!item?"vacant":ready?"ready":"low"}"
         ${item?`data-item-id="${item.id}"`:"disabled"} aria-disabled="${!ready}"
@@ -218,17 +259,30 @@ export class BottomHUD extends QuickActionHUD {
         <strong>${escape(item?.name??"未装备")}</strong>
         <span class="cost">${item?(item.system.sinCost??[]).map(c=>cost(c.sinType,c.amount)).join("")+`<em>理智 −${Number(item.system.sanityCost??0)}</em>`:""}</span>
       </button>`;
-    }).join("");
+    }).join(""));
     this._view(this._egoMode?"ego":this._panel);
   }
 
 
   _paintSkills(data) {
-    this._node("skills").innerHTML = data.basicSkills.map(({item,icon,slotIndex:i})=>
-      `<button class="skill qa-skill-slot" data-slot-index="${i}" ${i===2 || !item ? "disabled" : ""}
-        ${item ? `data-item-id="${item.id}" aria-label="${escape(item.name)}"` : ""}>
-        ${item ? `<span class="art"><img src="${escape(item.img)}" alt=""></span><img src="${escape(icon)}" alt="">` : ""}
-      </button>`).join("");
+    const tray = this._node("skills");
+    for (const {item,icon,slotIndex:i} of data.basicSkills) {
+      const button = tray.children[i] ?? tray.appendChild(document.createElement("button"));
+      if (!button.classList.contains("skill")) button.className = "skill qa-skill-slot";
+      button.classList.remove("qa-skill-slot--breaking");
+      if (button.dataset.slotIndex !== String(i)) button.dataset.slotIndex = i;
+      const disabled = i===2 || !item;
+      if (button.disabled !== disabled) button.disabled = disabled;
+      if (item) {
+        if (button.dataset.itemId !== item.id) button.dataset.itemId = item.id;
+        if (button.getAttribute("aria-label") !== item.name) button.setAttribute("aria-label",item.name);
+      } else {
+        button.removeAttribute("data-item-id");
+        button.removeAttribute("aria-label");
+      }
+      updateMarkup(button,item ? `<span class="art"><img src="${escape(item.img)}" alt=""></span><img src="${escape(icon)}" alt="">` : "");
+    }
+    while (tray.children.length > data.basicSkills.length) tray.lastElementChild.remove();
     this._replaySlotSlide(this._element);
   }
 
@@ -264,7 +318,8 @@ export class BottomHUD extends QuickActionHUD {
   async _playRefill(tray, slot, data) {
     const used = tray.children[slot];
     if (!used) return;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = this._simpleMotion;
+    const stride = tray.children[1]?.offsetLeft - tray.children[0].offsetLeft || 114;
     await used.animate([
       {transform:"translateY(0)", filter:"brightness(1)"},
       {transform:reduced ? "none" : "translateY(-8px) scale(1.12)", filter:"brightness(1.6) drop-shadow(0 0 12px #ffbd36)", offset:.32},
@@ -272,12 +327,14 @@ export class BottomHUD extends QuickActionHUD {
     ], {duration:reduced ? 180 : 300, fill:"forwards", easing:"ease-in"}).finished;
 
     if (!this._bound || this._node("skills") !== tray) return;
+    // 只抽走打出的节点。右侧原牌（包括同名牌）各移动一格，仅在末尾创建新牌。
+    used.remove();
     this._paintSkills(data);
     await Promise.all(Array.from(tray.children).slice(slot).map((el, j) => {
       const index = slot + j;
       const opacity = index === 2 ? .37 : 1;
       return el.animate([
-        {transform:reduced ? "translateX(8px)" : "translateX(114px)", opacity:reduced || index === 2 ? 0 : index === 1 ? .37 : 1},
+        {transform:reduced ? "translateX(8px)" : `translateX(${stride}px)`, opacity:reduced || index === 2 ? 0 : index === 1 ? .37 : 1},
         {transform:reduced ? "none" : "translateX(-5px)", opacity, offset:.74},
         {transform:"translateX(0)", opacity},
       ], {duration:reduced ? 260 : 440, delay:45*j, easing:"ease-out", fill:"backwards"}).finished;
@@ -302,10 +359,10 @@ export class BottomHUD extends QuickActionHUD {
     if (!this._panel || !this._data) return;
     const gear = name==="gear";
     const items = gear ? this._data.equipmentItems : this._data.consumableItems;
-    pane.innerHTML = items.map(item=>`<button class="row" data-item-id="${item.id}">
+    updateMarkup(pane,items.map(item=>`<button class="row" data-item-id="${item.id}">
       <img class="thumb" src="${escape(item.img)}" alt=""><span>${escape(item.name)}</span>
       <strong>×${Number(item.system.quantity??1)}</strong><img class="large" src="${escape(item.img)}" alt="">
-      ${gear?"<i>✓</i>":""}</button>`).join("") || `<div class="empty">${gear?"没有已装备的物品":"没有消耗品"}</div>`;
+      ${gear?"<i>✓</i>":""}</button>`).join("") || `<div class="empty">${gear?"没有已装备的物品":"没有消耗品"}</div>`);
     pane.scrollTop = scroll;
   }
 

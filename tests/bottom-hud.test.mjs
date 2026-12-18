@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 globalThis.Application = globalThis.ActorSheet = globalThis.ItemSheet = globalThis.Item = class {};
 globalThis.foundry = { abstract: { TypeDataModel: class {} } };
 const { BottomHUD, pickToken } = await import("../module/sheets/bottom-hud.mjs");
+const { updateMarkup } = await import("../module/sheets/bottom-hud-art.mjs");
 const { QuickActionHUD } = await import("../module/sheets/quick-action-hud.mjs");
 const { ClashManager } = await import("../module/helpers/clash.mjs");
 
@@ -39,7 +40,9 @@ test("玩家优先绑定角色，GM 随单选切换，空选和框选保留上�
     return hud._actor;
   };
   assert.equal(select(),a);
+  assert.equal(hud._hasSelection,false);
   assert.equal(select(b),a);
+  assert.equal(hud._hasSelection,true);
   user.character = null;
   assert.equal(select(b),b);
   b.isOwner = false;
@@ -50,11 +53,44 @@ test("玩家优先绑定角色，GM 随单选切换，空选和框选保留上�
   assert.equal(select(),null);
   assert.equal(select(b),b);
   assert.equal(select(),b);
+  assert.equal(hud._hasSelection,false);
   assert.equal(select(a,b),b);
+  assert.equal(hud._hasSelection,true);
   hud._pinned = true;
   assert.equal(select(a),a);
   actors.delete(a.id);
   assert.equal(select(),null);
+});
+
+test("相同内容的 HUD 更新不替换图片和按钮节点", () => {
+  let writes = 0;
+  const target = {set innerHTML(value) { writes++; }};
+  assert.equal(updateMarkup(target,"<button>1</button>"),true);
+  assert.equal(updateMarkup(target,"<button>1</button>"),false);
+  assert.equal(updateMarkup(target,"<button>2</button>"),true);
+  assert.equal(writes,2);
+});
+
+test("选择同一角色只更新布局，角色数据变化才重新绘制", t => {
+  const previous = QuickActionHUD.instance;
+  const oldGame = globalThis.game, oldCanvas = globalThis.canvas;
+  t.after(() => {
+    QuickActionHUD.instance = previous;
+    globalThis.game = oldGame;
+    globalThis.canvas = oldCanvas;
+  });
+  const actor = {id:"a", type:"character", isOwner:true};
+  globalThis.game = {user:{character:actor}};
+  globalThis.canvas = {tokens:{controlled:[]}};
+  const events = [];
+  const hud = QuickActionHUD.instance = new BottomHUD();
+  Object.assign(hud,{_actor:actor, _root:{}, render:()=>events.push("paint"),
+    _syncLayout:()=>events.push(hud._hasSelection)});
+  QuickActionHUD.onControlToken();
+  canvas.tokens.controlled = [{actor}];
+  QuickActionHUD.onControlToken();
+  QuickActionHUD.onActorUpdate(actor);
+  assert.deepEqual(events,[false,true,"paint"]);
 });
 
 test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本角色回合显示按钮", t => {
@@ -62,33 +98,41 @@ test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本�
   t.after(() => { globalThis.game = oldGame; });
   globalThis.game = {combat:null};
   const hud = new BottomHUD();
-  let compact;
+  const flags = {};
   const pin = {setAttribute(){}};
   hud._actor = {id:"a"};
   hud._root = {};
-  hud._node = id => id==="pin" ? pin : {classList:{toggle:(_,v)=>{compact=v;}}};
+  hud._node = id => id==="pin" ? pin : {classList:{toggle:(key,v)=>{flags[key]=v;}}};
   hud._setPinned(false);
-  assert.equal(compact,true);
+  assert.deepEqual(flags,{compact:true,idle:true});
+  hud._hovered = true;
+  hud._setPinned(true);
+  assert.deepEqual(flags,{compact:true,idle:true});
+  hud._hovered = false;
+  hud._hasSelection = true;
+  hud._setPinned(false);
+  assert.deepEqual(flags,{compact:true,idle:false});
   for (const key of ["_hovered","_refill","_panel","_gesture","_casting","_egoMode"]) {
     hud[key] = true;
     hud._syncLayout();
-    assert.equal(compact,false,key);
+    assert.equal(flags.compact,false,key);
     hud[key] = false;
   }
   hud._setPinned(true);
-  assert.equal(compact,false);
+  assert.equal(flags.compact,false);
   hud._setPinned(false);
-  assert.equal(compact,true);
+  assert.equal(flags.compact,true);
+  hud._hasSelection = false;
   game.combat = {started:true, combatant:{actorId:"b"}};
   hud._syncLayout();
-  assert.equal(compact,false);
+  assert.deepEqual(flags,{compact:false,idle:false});
   assert.equal(hud._isMyTurn(),false);
   game.combat.combatant = {actorId:"a"};
   assert.equal(hud._isMyTurn(),true);
   game.combat.started = false;
   assert.equal(hud._isMyTurn(),false);
   hud._syncLayout();
-  assert.equal(compact,true);
+  assert.deepEqual(flags,{compact:true,idle:true});
 });
 
 test("画布平移缩放后，圆心和箭尖仍在目标中心，排除自身、不可见和空地", () => {
@@ -150,6 +194,20 @@ test("关闭对抗框不消耗资源，确认时按罪孽检查且只扣除一�
   assert.equal(casts,1);
 });
 
+function fakeTray(record) {
+  const tray = {children:[],classList:{add(){},remove(){}}};
+  tray.draw = () => tray.children.push({
+    get offsetLeft() { return tray.children.indexOf(this)*114; },
+    remove() { tray.children.splice(tray.children.indexOf(this),1); },
+    animate(frames) {
+      record(tray.children.indexOf(this), frames[0].transform);
+      return {finished:Promise.resolve()};
+    },
+  });
+  for (let i=0;i<3;i++) tray.draw();
+  return tray;
+}
+
 test("确认对抗后从实际抽牌事件补位，同名技能只推进一次", async () => {
   const { LimbusActorSheet } = await import("../module/sheets/actor-sheet.mjs");
   const state = {slots:["a","a","b","c","d","e"],pool:["f","g"]};
@@ -161,28 +219,25 @@ test("确认对抗后从实际抽牌事件补位，同名技能只推进一次",
   };
   const hud = new BottomHUD();
   const calls = [];
-  const tray = {
-    children:[0,1,2].map(i=>({animate(frames) {
-      calls.push([i,frames[0].transform]);
-      return {finished:Promise.resolve()};
-    }})),
-    classList:{add(){},remove(){}},
-  };
+  const tray = fakeTray((index,transform)=>calls.push([index,transform]));
+  const [first,,reserve] = tray.children;
   let finished;
   const done = new Promise(resolve=>{finished=resolve});
   Object.assign(hud,{
     _bound:actor, _node:()=>tray, _onHudItemHoverEnd(){},
     getData:async()=>state.slots.slice(0,3),
-    _paintSkills:ids=>calls.push(ids),
+    _paintSkills:ids=>{ calls.push(ids); tray.draw(); },
     render:finished,
   });
   const previous = QuickActionHUD.instance;
   QuickActionHUD.instance = hud;
-  globalThis.matchMedia = ()=>({matches:false});
+  globalThis.matchMedia = ()=>({matches:true});
   try {
     LimbusActorSheet.prototype._animateCombatSkillUse.call(sheet,1);
     assert.ok(hud._refill);
     await done;
+    assert.equal(tray.children[0],first);
+    assert.equal(tray.children[1],reserve);
     assert.deepEqual(calls,[[1,"translateY(0)"],["a","b","c"],[1,"translateX(114px)"],[2,"translateX(114px)"]]);
     assert.deepEqual(state.slots,["a","b","c","d","e","f"]);
     assert.deepEqual(state.pool,["g"]);
@@ -193,23 +248,18 @@ test("确认对抗后从实际抽牌事件补位，同名技能只推进一次",
   }
 });
 
-test("同角色不同实例的连续补位依次播完，减少动态效果时仍有反馈", async t => {
-  const oldMedia = globalThis.matchMedia;
-  t.after(() => { globalThis.matchMedia = oldMedia; });
-  globalThis.matchMedia = () => ({matches:true});
+test("同角色不同实例的连续补位依次播完，主动开启简化时仍有反馈", async () => {
   const hud = new BottomHUD();
   const events = [];
-  const tray = {
-    children:[0,1,2].map(i=>({animate(frames) {
-      if (frames[0].transform==="translateY(0)") events.push("use"+i);
-      return {finished:Promise.resolve()};
-    }})),
-    classList:{add(){}, remove(){}},
-  };
+  hud.setSimpleMotion(true);
+  const tray = fakeTray((index,transform)=>{
+    if (transform==="translateY(0)") events.push("use"+index);
+    else assert.equal(transform,"translateX(8px)");
+  });
   let cards = "bcd";
   Object.assign(hud,{
     _bound:{id:"A",uuid:"Actor.A"}, _node:()=>tray, _onHudItemHoverEnd(){},
-    getData:async()=>cards, _paintSkills:ids=>events.push(ids), render:()=>events.push("done"),
+    getData:async()=>cards, _paintSkills:ids=>{ events.push(ids); tray.draw(); }, render:()=>events.push("done"),
   });
   await hud.onBagAdvanced({id:"B"},0);
   const first = hud.onBagAdvanced({id:"A"},0);

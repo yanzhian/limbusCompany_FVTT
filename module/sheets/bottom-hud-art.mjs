@@ -133,18 +133,27 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
 </svg>
 
 `;
+// 相同的标记不重复创建节点，保留图片、鼠标事件和正在运行的动画。
+const lastMarkup = new WeakMap();
+export function updateMarkup(element, html) {
+  if (lastMarkup.get(element) === html) return false;
+  element.innerHTML = html;
+  lastMarkup.set(element, html);
+  return true;
+}
+
 export function renderSegments($, slots){
   const vertices=[[24.6,194.4],[0,86.4],[68.88,0],[177.12,0],[246,86.4],[221.4,194.4]];
   const point=([x,y],k)=>[123+(x-123)*k,120+(y-120)*k].map(v=>v.toFixed(2)).join(',');
   const bevel=(a,b,far,near)=>[point(a,far),point(b,far),point(b,near),point(a,near)].join(' ');
-  $('segments').innerHTML=slots.map((ego,i)=>{
+  updateMarkup($('segments'),slots.map((ego,i)=>{
     const a=vertices[i],b=vertices[i+1], color=ego.color,ready=ego.ready;
     return `<g class="edge ${ready?'lit':''}" data-grade="${ego.grade}" style="--sin:${color}" data-ready="${ready}">
       <polygon class="case" points="${bevel(a,b,1.101,.996)}"/>
       <polygon class="led" points="${bevel(a,b,1.082,1.018)}"/>
       <polygon class="line" points="${bevel(a,b,1.037,1.023)}"/>
     </g>`;
-  }).join('');
+  }).join(''));
 }
 export function buildSeal($){
   const at=(r,n,offset=0)=>{

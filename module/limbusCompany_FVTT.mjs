@@ -1344,6 +1344,12 @@ function _registerSettings() {
   game.settings.register("limbusCompany_FVTT", "pinBottomHUD", {
     scope: "client", config: false, type: Boolean, default: false,
   });
+  game.settings.register("limbusCompany_FVTT", "simpleHudMotion", {
+    name: "简化底部 HUD 战斗动画",
+    hint: "将技能补位改为短距离淡入，并让「下个回合」文字原地明暗变化。",
+    scope: "client", config: true, type: Boolean, default: false,
+    onChange: value => QuickActionHUD.instance?.setSimpleMotion?.(value),
+  });
 
   // 拼点 TOTAL 演出开关（每个玩家各自设置）
   game.settings.register("limbusCompany_FVTT", "clashTotalFx", {

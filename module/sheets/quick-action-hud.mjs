@@ -178,7 +178,7 @@ export class QuickActionHUD extends Application {
 
   /* ─── Token 控制变化回调 ────────────────────────────────────────────────── */
 
-  static onControlToken() {
+  static onControlToken({refresh = false} = {}) {
     const hud = QuickActionHUD.instance;
     if (!hud) return;
 
@@ -186,6 +186,7 @@ export class QuickActionHUD extends Application {
     const usable = actor => actor?.type === "character" && (user.isGM || actor.isOwner);
     const bound = !user.isGM && user.character;
     const controlled = canvas?.tokens?.controlled ?? [];
+    hud._hasSelection = controlled.some(token => usable(token.actor));
     const selected = controlled.length === 1 ? controlled[0].actor : null;
     let actor = usable(bound) ? bound : selected;
     // 切换 Token 时 Foundry 先释放旧选择。空选和框选都不能拆掉正在播放的 HUD。
@@ -198,6 +199,11 @@ export class QuickActionHUD extends Application {
       return;
     }
 
+    // 选择状态变化只影响大小和透明度，不重画同一角色的技能和状态。
+    if (!refresh && hud._actor === actor && hud._root && hud._syncLayout) {
+      hud._syncLayout();
+      return;
+    }
     const sameActor = hud._sameActor(hud._actor, actor);
     hud._actor = actor;
     if (!sameActor) {
@@ -222,7 +228,7 @@ export class QuickActionHUD extends Application {
   static onActorUpdate(actor) {
     const hud = QuickActionHUD.instance;
     if (!hud || !hud._actor) return;
-    if (hud._actor.id === actor.id) QuickActionHUD.onControlToken();
+    if (hud._actor.id === actor.id) QuickActionHUD.onControlToken({refresh:true});
   }
 
   /** 战斗轮次/回合变化 → 重渲染，让"下个回合"按钮及时出现或消失 */
