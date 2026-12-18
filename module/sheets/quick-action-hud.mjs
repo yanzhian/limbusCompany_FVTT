@@ -217,10 +217,24 @@ export class QuickActionHUD extends Application {
     return !!a?.id && (a.uuid ?? a.id) === (b?.uuid ?? b?.id);
   }
 
+  // game.combat 可能指向其他场景的遭遇战。同一场景中也只有参战角色常驻展开。
+  _inEncounter() {
+    const combat = game.combat;
+    const actor = this._actor;
+    if (!actor || !combat?.started || combat.active === false) return false;
+    const sceneId = combat.scene?.id ?? combat.scene;
+    const viewed = typeof canvas !== "undefined" ? canvas?.scene?.id : null;
+    if (sceneId && viewed && sceneId !== viewed) return false;
+    if (!combat.combatants) return true;
+    return combat.combatants.some(c => actor.isToken && actor.token?.id
+      ? c.tokenId === actor.token.id
+      : (c.actorId ?? c.actor?.id) === actor.id);
+  }
+
   _isMyTurn() {
     const combat = game.combat;
     const current = combat?.combatant;
-    return !!combat?.started && !!this._actor && (current?.actor?.id ?? current?.actorId) === this._actor.id;
+    return this._inEncounter() && (current?.actor?.id ?? current?.actorId) === this._actor.id;
   }
 
   /* ─── Actor 数据变化回调（用于双向同步） ─────────────────────────────────── */

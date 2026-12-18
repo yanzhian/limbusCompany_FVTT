@@ -56,12 +56,25 @@ export class BottomHUD extends QuickActionHUD {
 
   _syncLayout() {
     if (!this._root) return;
-    const active = game.combat?.started || this._casting || this._refill || this._gesture || this._egoMode;
-    const expanded = active || (this._hasSelection && (this._pinned || this._hovered ||
-      this._root.activeElement?.matches(":focus-visible") || this._panel));
+    const active = this._inEncounter() || this._refill || this._gesture || this._egoMode;
+    const keyboard = this._keyboardNav && this._root.activeElement?.matches(":focus-visible");
+    const expanded = active || (this._hasSelection && (this._pinned || this._hovered || keyboard));
     const hud = this._node("hud");
     hud.classList.toggle("idle", !active && !this._hasSelection);
     hud.classList.toggle("compact", !expanded);
+  }
+
+  _nearHud(x, y) {
+    // Shadow DOM 会把内部事件的 target 改写成占满视口的宿主，只按实际可见区域判定。
+    const near = (el, bottom = 0) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && x >= r.left-24 && x <= r.right+24 &&
+        y >= r.top-24 && y <= Math.max(r.bottom, bottom)+24;
+    };
+    const q = this._node;
+    const base = q("base");
+    if (this._panel && near(q("pane"),base.getBoundingClientRect().top)) return true;
+    return near(base) || near(q("portrait")) || near(q("statuses")) || near(q("coins"));
   }
 
   _setHovered(near) {
@@ -71,12 +84,16 @@ export class BottomHUD extends QuickActionHUD {
       if (this._hovered) return;
       this._hovered = true;
       this._syncLayout();
-    } else if (this._hovered && !this._leaveTimer) {
+    } else if ((this._hovered || this._panel) && !this._leaveTimer) {
       this._leaveTimer = setTimeout(() => {
         this._leaveTimer = null;
         this._hovered = false;
+        if (this._panel && !this._keyboardNav && !this._inEncounter() && !(this._pinned && this._hasSelection)) {
+          this._onHudItemHoverEnd(true);
+          return this._view("");
+        }
         this._syncLayout();
-      }, 220);
+      }, 180);
     }
   }
 
@@ -105,14 +122,14 @@ export class BottomHUD extends QuickActionHUD {
     this._setPinned(game.settings.get("limbusCompany_FVTT","pinBottomHUD"));
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = base+"styles/bottom-hud.css";
+    // HUD 的样式表在 Shadow DOM 中单独加载，更新后需避开客户端缓存的旧版规则。
+    link.href = base+"styles/bottom-hud.css?v=compact-2";
     link.onload = () => { host.style.display = ""; };
     link.onerror = () => ui.notifications.error("快捷 HUD 样式加载失败，请检查系统安装。");
     root.prepend(link);
     document.body.append(host);
     const q = this._node;
     this._element = $(q("hud"));
-    q("hud").addEventListener("pointerenter", () => this._setHovered(true));
     root.addEventListener("focusin", () => this._syncLayout());
     root.addEventListener("focusout", () => queueMicrotask(() => this._syncLayout()));
     for (const img of root.querySelectorAll("[data-art]")) img.src = icon(img.dataset.art);
@@ -127,25 +144,30 @@ export class BottomHUD extends QuickActionHUD {
     listen("resize",scale);
     // 监听画布上的指针，不用透明热区拦截 Token 的点击或框选。
     const trackPointer = e => {
-      // 拖拽时事件仍发往 HUD，改用实际坐标判断鼠标是否已经移出。
-      if (e.target === host && !this._gesture) return this._setHovered(true);
-      const near = el => {
-        const r = el.getBoundingClientRect();
-        return e.clientX >= r.left-24 && e.clientX <= r.right+24 && e.clientY >= r.top-24 && e.clientY <= r.bottom+24;
-      };
-      this._setHovered(e.clientY >= innerHeight-210 && (near(q("base")) || near(q("portrait"))));
+      const wasKeyboard = this._keyboardNav;
+      this._keyboardNav = false;
+      const nearBottom = e.clientY >= innerHeight-210 || this._panel || e.target === host;
+      this._setHovered(nearBottom && this._nearHud(e.clientX,e.clientY));
+      if (wasKeyboard) this._syncLayout();
     };
+    q("hud").addEventListener("pointerleave",e=>{
+      if (e.relatedTarget) trackPointer(e);
+      else this._setHovered(false);
+    });
     listen("pointermove",trackPointer);
+    listen("mousemove",trackPointer);
     listen("pointerup",trackPointer);
     listen("pointerout",e=>{ if (!e.relatedTarget) this._setHovered(false); });
-    listen("blur",()=>{ this._setHovered(false); this._cancel(); });
+    listen("blur",()=>{ this._keyboardNav=false; this._setHovered(false); this._cancel(); this._syncLayout(); });
     listen("keydown",e=>{
+      if (e.key === "Tab") this._keyboardNav = true;
       if (e.key !== "Escape" || !(this._gesture || this._egoMode || this._panel)) return;
       e.stopPropagation();
       if (this._gesture) this._cancel();
       else this._view("");
     });
     listen("pointerdown",e=>{
+      trackPointer(e);
       if (this._gesture && e.button === 2) this._cancel();
       if (e.target !== host && (this._panel || this._egoMode)) this._view("");
     });
@@ -192,6 +214,7 @@ export class BottomHUD extends QuickActionHUD {
     clearTimeout(this._leaveTimer);
     this._leaveTimer = null;
     this._hovered = false;
+    this._keyboardNav = false;
     this._events?.abort();
     this._host?.remove();
     this._element = this._host = this._root = null;

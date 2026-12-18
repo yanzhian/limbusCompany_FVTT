@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 globalThis.Application = globalThis.ActorSheet = globalThis.ItemSheet = globalThis.Item = class {};
 globalThis.foundry = { abstract: { TypeDataModel: class {} } };
 const { BottomHUD, pickToken } = await import("../module/sheets/bottom-hud.mjs");
-const { updateMarkup } = await import("../module/sheets/bottom-hud-art.mjs");
+const { markup, updateMarkup } = await import("../module/sheets/bottom-hud-art.mjs");
 const { QuickActionHUD } = await import("../module/sheets/quick-action-hud.mjs");
 const { ClashManager } = await import("../module/helpers/clash.mjs");
 
@@ -93,7 +93,8 @@ test("选择同一角色只更新布局，角色数据变化才重新绘制", t 
   assert.deepEqual(events,[false,true,"paint"]);
 });
 
-test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本角色回合显示按钮", t => {
+test("初始模板为未选中的精简栏，选择、悬停、锁定和参战分别决定布局", t => {
+  assert.match(markup, /id="hud" class="compact idle"/);
   const oldGame = globalThis.game;
   t.after(() => { globalThis.game = oldGame; });
   globalThis.game = {combat:null};
@@ -112,7 +113,7 @@ test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本�
   hud._hasSelection = true;
   hud._setPinned(false);
   assert.deepEqual(flags,{compact:true,idle:false});
-  for (const key of ["_hovered","_refill","_panel","_gesture","_casting","_egoMode"]) {
+  for (const key of ["_hovered","_refill","_gesture","_egoMode"]) {
     hud[key] = true;
     hud._syncLayout();
     assert.equal(flags.compact,false,key);
@@ -122,6 +123,14 @@ test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本�
   assert.equal(flags.compact,false);
   hud._setPinned(false);
   assert.equal(flags.compact,true);
+  hud._panel = "gear";
+  hud._casting = hud._actor;
+  hud._root.activeElement = {matches:()=>true};
+  hud._syncLayout();
+  assert.equal(flags.compact,true,"打开过面板、等待对抗或按钮残留焦点不常驻展开");
+  hud._keyboardNav = true;
+  hud._syncLayout();
+  assert.equal(flags.compact,false,"键盘使用者仍可操作完整栏");
   hud._hasSelection = false;
   game.combat = {started:true, combatant:{actorId:"b"}};
   hud._syncLayout();
@@ -133,6 +142,64 @@ test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本�
   assert.equal(hud._isMyTurn(),false);
   hud._syncLayout();
   assert.deepEqual(flags,{compact:true,idle:true});
+});
+
+test("只有当前场景正在进行且包含当前角色的遭遇战强制展开", t => {
+  const oldGame = globalThis.game, oldCanvas = globalThis.canvas;
+  t.after(() => { globalThis.game = oldGame; globalThis.canvas = oldCanvas; });
+  const a = {actorId:"a",tokenId:"t1"};
+  const combat = {started:true, active:true, scene:{id:"one"}, combatants:[a], combatant:a};
+  globalThis.game = {combat};
+  globalThis.canvas = {scene:{id:"two"}};
+  const hud = new BottomHUD();
+  hud._actor = {id:"a"};
+  assert.equal(hud._inEncounter(),false);
+  assert.equal(hud._isMyTurn(),false);
+  canvas.scene.id = "one";
+  assert.equal(hud._inEncounter(),true);
+  combat.active = false;
+  assert.equal(hud._inEncounter(),false);
+  combat.active = true;
+  combat.combatants = [{actorId:"b"}];
+  assert.equal(hud._inEncounter(),false);
+  combat.combatants = [];
+  assert.equal(hud._inEncounter(),false);
+  combat.combatants = [a];
+  hud._actor = {id:"a",isToken:true,token:{id:"t2"}};
+  assert.equal(hud._inEncounter(),false);
+  hud._actor.token.id = "t1";
+  assert.equal(hud._inEncounter(),true);
+});
+
+test("鼠标按实际边界判定，跨过二级菜单间隙不收起，离开后关闭菜单", t => {
+  const oldGame = globalThis.game;
+  t.after(() => { globalThis.game=oldGame; });
+  globalThis.game = {combat:null};
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const hud = new BottomHUD();
+  const rects = {base:[100,700,850,100],portrait:[470,630,110,145],pane:[680,510,270,105]};
+  hud._node = id=>({getBoundingClientRect() {
+    const [left,top,width,height] = rects[id] ?? [0,0,0,0];
+    return {left,top,width,height,right:left+width,bottom:top+height};
+  }});
+  hud._hasSelection = true;
+  hud._panel = "supply";
+  hud._onHudItemHoverEnd = () => {};
+  hud._view = name => {hud._panel=name;};
+  assert.equal(hud._nearHud(90,740),true);
+  assert.equal(hud._nearHud(500,620),true);
+  assert.equal(hud._nearHud(710,645),true);
+  assert.equal(hud._nearHud(300,310),false);
+  hud._setHovered(true);
+  hud._setHovered(false);
+  t.mock.timers.tick(80);
+  hud._setHovered(true);
+  t.mock.timers.tick(200);
+  assert.equal(hud._panel,"supply");
+  hud._setHovered(false);
+  t.mock.timers.tick(200);
+  assert.equal(hud._hovered,false);
+  assert.equal(hud._panel,"");
 });
 
 test("画布平移缩放后，圆心和箭尖仍在目标中心，排除自身、不可见和空地", () => {

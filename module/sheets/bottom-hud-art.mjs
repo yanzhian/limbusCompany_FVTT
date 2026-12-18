@@ -31,7 +31,7 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
     </symbol>
   </defs>
 </svg>
-<div id="hud">
+<div id="hud" class="compact idle">
   <div id="base">
     <svg viewBox="0 0 1702 172" class="frame" aria-hidden="true">
       <path fill="#080605" d="M0 24L24 0H1678L1702 24V147L1677 172H25L0 147Z"/>
