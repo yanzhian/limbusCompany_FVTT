@@ -9,6 +9,8 @@ import {
   resistance,
   filterGroups,
   matchesFilter,
+  statusBadge,
+  shieldMeter,
 } from "../module/sheets/fullscreen-data.mjs";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -98,6 +100,43 @@ test("两种抗性共用倍率与配色，模板静态图片在仓库内可用",
   for (const action of ["lock", "menu", "uuid", "portrait", "close"]) {
     assert.ok(hbs.includes('data-ui="' + action + '"'));
   }
+});
+
+test("状态栏按前五个字排版，保留原名和层数、强度的独立位数", () => {
+  for (const [name, shortName, length] of [
+    ["火", "火", 1],
+    ["呼吸法", "呼吸法", 3],
+    ["黎明之火", "黎明之火", 4],
+    ["攻击力提升", "攻击力提升", 5],
+    ["拼点威力提升", "拼点威力提", 5],
+    ["🔥攻击力提升", "🔥攻击力提", 5],
+  ]) {
+    const badge = statusBadge({ name, stacks: 123, intensity: 0 });
+    assert.equal(badge.name, name);
+    assert.equal(badge.shortName, shortName);
+    assert.equal(badge.nameLength, length);
+    assert.deepEqual([badge.stacks, badge.stackDigits, badge.intensity, badge.intensityDigits], [123, 3, 0, 1]);
+  }
+});
+
+test("护盾先补足空缺，超出部分向左覆盖，整条变蓝后保留真实护盾值", () => {
+  const meter = (hp, stacks) => shieldMeter({ hp: { value: hp, max: 86 }, buffs: [{ type: "shield", stacks }] });
+  for (const [hp, value, left] of [[68, 10, 68], [68, 18, 68], [68, 20, 66], [86, 21, 65]]) {
+    assert.deepEqual(meter(hp, value), { value, start: left / 86 * 100, width: value / 86 * 100 });
+  }
+  assert.deepEqual(meter(68, 86), { value: 86, start: 0, width: 100 });
+  assert.deepEqual(meter(68, 123), { value: 123, start: 0, width: 100 });
+  assert.equal(meter(68, 0), null);
+});
+
+test("护盾条只读取本回合有效层数，无体力上限时避免除零", () => {
+  const hp = { value: 50, max: 100 };
+  const buffs = [{ type: "burn", stacks: 5 }, { type: "shield", stacks: 20, whenAdded: "下回合" }];
+  assert.equal(shieldMeter({ hp }), null);
+  assert.equal(shieldMeter({ hp, buffs }), null);
+  buffs.push({ type: "shield", stacks: 10, intensity: 30, whenAdded: "本回合" });
+  assert.deepEqual(shieldMeter({ hp, buffs }), { value: 10, start: 50, width: 10 });
+  assert.deepEqual(shieldMeter({ hp: { value: 0, max: 0 }, buffs }), { value: 10, start: 0, width: 0 });
 });
 
 test("体力条显示角色的动态混乱阈值，已触发和未触发分别保留", () => {

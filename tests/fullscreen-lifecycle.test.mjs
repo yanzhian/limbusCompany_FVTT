@@ -110,6 +110,20 @@ test("绑定当前角色、Token 与物品，合并同帧更新，关闭时解�
   assert.equal(hooks.size, 0);
 });
 
+test("只在关联的外部背景卡修改或删除时刷新副标题", async () => {
+  const background = { type: "background", uuid: "Compendium.world.backgrounds.Item.fix" };
+  for (const name of ["updateItem", "deleteItem"]) {
+    const { sheet, frames, hooks } = fixture();
+    sheet.actor.system = { background: { uuid: background.uuid } };
+    sheet._watchFullscreen();
+    hooks.get(name)({ type: "background", uuid: "Item.other" });
+    assert.equal(frames.size, 0);
+    hooks.get(name)(background);
+    assert.equal(frames.size, 1);
+    await sheet.close();
+  }
+});
+
 test("C 仅关闭最上面的全屏卡，不截取输入框或 Ctrl+C", async () => {
   const { sheet, root } = fixture();
   const event = {

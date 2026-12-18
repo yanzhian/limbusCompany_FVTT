@@ -76,11 +76,11 @@ export class LimbusActorSheet extends ActorSheet {
     context.isEditable = this.isEditable;
     this._editUnlocked ??= false;
 
-    // ── 背景（name-row-top：未设置显示"添加背景"，否则显示背景名称） ──────
+    // 原版卡显示背景名称，全屏卡优先显示背景物品的副标题。
     const bgUuid = system.background?.uuid ?? "";
-    context.backgroundName = bgUuid
-      ? (await fromUuid(bgUuid).catch(() => null))?.name ?? "（背景已失效）"
-      : "";
+    const background = bgUuid ? await fromUuid(bgUuid).catch(() => null) : null;
+    context.backgroundName = bgUuid ? (background?.name ?? "（背景已失效）") : "";
+    context.backgroundLabel = background?.system?.subtitle?.trim() || context.backgroundName;
 
     // ── 经验/HP/理智百分比 ────────────────────────────────────────────────
     context.xpPercent     = system.xp.next  > 0 ? ((system.xp.value  / system.xp.next)  * 100) : 0;
@@ -1985,9 +1985,16 @@ export class LimbusActorSheet extends ActorSheet {
     const state = this._combatBagState;
     if (!state || !state.slots[slotIndex]) return;
 
-    // 角色卡未打开：直接推进状态，不播放动画
-    if (!this.element?.length) {
+    // 同一张角色卡可能没有战斗栏。三个分支都在实际抽牌后通知 HUD。
+    const advance = () => {
+      if (this._combatBagState !== state) return;
       this._advanceBagState(slotIndex);
+      QuickActionHUD.instance?.onBagAdvanced?.(this.actor, slotIndex);
+    };
+
+    // 角色卡未打开：直接推进状态，不播放角色卡动画
+    if (!this.element?.length) {
+      advance();
       return;
     }
 
@@ -1996,7 +2003,7 @@ export class LimbusActorSheet extends ActorSheet {
 
     const $wraps = _wraps();
     if (slotIndex >= $wraps.length) {
-      this._advanceBagState(slotIndex);
+      advance();
       return;
     }
 
@@ -2031,7 +2038,7 @@ export class LimbusActorSheet extends ActorSheet {
     // ── 第3阶段（310ms后）：更新状态，重渲染，新牌淡入 ──────────────────
     setTimeout(() => {
       // 更新 bag 状态
-      this._advanceBagState(slotIndex);
+      advance();
 
       // 重置 wrapper 和内部 slot 的所有内联动画样式（不带动画）
       const $w2 = _wraps();

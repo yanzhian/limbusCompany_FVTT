@@ -3,7 +3,7 @@ import { LimbusActorSheet } from "./actor-sheet.mjs";
 import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
-import { chaosMarks, groupSkills, resistance, gradeName, editFields } from "./fullscreen-data.mjs";
+import { chaosMarks, groupSkills, resistance, gradeName, editFields, statusBadge, shieldMeter } from "./fullscreen-data.mjs";
 import { captureSheetView, playSheetMotion } from "./fullscreen-motion.mjs";
 import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
@@ -20,10 +20,27 @@ function plainText(html) {
   return template.content.textContent.trim();
 }
 
+// Tokenizer 会在捕获阶段拦截 data-edit 点击。全屏卡需要先排除拖动，再调用模组。
+function portraitTokenizer() {
+  const mod = game.modules?.get("vtta-tokenizer");
+  if (!mod?.active) return null;
+  const api = typeof mod.api?.tokenizeActor === "function" ? mod.api : globalThis.Tokenizer;
+  if (typeof api?.tokenizeActor !== "function") return null;
+  // 与 Tokenizer 自带的角色卡入口使用相同的玩家权限判断。
+  if (game.user.can?.("FILES_UPLOAD") === false && game.settings.get("vtta-tokenizer", "disable-player")) return null;
+  return api;
+}
+
 function bindPortrait(sheet, el) {
   const actor = sheet.actor;
   const image = el["portrait-image"];
   const art = el["portrait-art"];
+  const tokenizer = portraitTokenizer();
+  if (tokenizer) {
+    const hint = "点击打开 Tokenizer · Shift 点击选图 · 拖动调整位置";
+    el["portrait-layer"].querySelector(".lc-art-tip").textContent = hint;
+    art.setAttribute("aria-label", "玩家头像，" + hint);
+  }
   const saved = actor.getFlag(SYSTEM, "fullscreenPortrait");
   let x = clamp(saved?.x ?? 0.5),
     y = clamp(saved?.y ?? 0.5);
@@ -87,8 +104,22 @@ function bindPortrait(sheet, el) {
     art.classList.remove("moving");
     position();
   };
-  art.onclick = (event) => {
-    if (art.disabled || (event.detail && ignoreClick)) return;
+  art.onclick = async (event) => {
+    if (art.disabled || !sheet.isEditable || !sheet._editUnlocked || (event.detail && ignoreClick)) return;
+    if (tokenizer && !event.shiftKey) {
+      try {
+        const token = sheet.token;
+        if (token && typeof tokenizer.tokenizeSceneToken === "function") {
+          await tokenizer.tokenizeSceneToken({ actor, token });
+        } else {
+          await tokenizer.tokenizeActor(actor);
+        }
+        return;
+      } catch (error) {
+        console.warn("limbusCompany_FVTT | Tokenizer 启动失败", error);
+        ui.notifications.warn("Tokenizer 启动失败，已切换到文件选择器。");
+      }
+    }
     const Picker = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
     new Picker({
       type: "image",
@@ -157,6 +188,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         label, number: i + 1, active: this.page === i + 1,
       })),
       chaosMarks: chaosMarks(system),
+      buffs: data.buffs.map(statusBadge),
+      shield: shieldMeter(system),
       bagItems,
       bagGrid,
       fields: editFields(this.actor, attributes),
@@ -271,7 +304,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         if (!this._closingFullscreen && this._fullscreenRoot?.isConnected) this.render(false, { focus: false });
       });
     };
-    const itemChanged = (item) => refresh(item.parent);
+    const itemChanged = (item) => {
+      // 背景通过 UUID 关联，世界物品和合集物品的父级都不是当前角色。
+      const linkedBackground = item.type === "background" && item.uuid === this.actor.system.background?.uuid;
+      refresh(linkedBackground ? this.actor : item.parent);
+    };
     this._watchIds = {
       updateActor: Hooks.on("updateActor", refresh),
       updateToken: Hooks.on("updateToken", (token, change = {}) => {
@@ -408,10 +445,18 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   _bindToolbar(root, el, syncPortrait) {
-    el.close.addEventListener("click", (event) => {
+    const closeSheet = (event) => {
       event.preventDefault();
       event.stopPropagation();
       void this.close();
+    };
+    el.close.addEventListener("click", closeSheet);
+    root.addEventListener("dblclick", (event) => {
+      // 左侧场景透过表单显示。锁定的头像也会透传点击，不能误当成场景。
+      if (!el["portrait-layer"].hidden || event.button !== 0) return;
+      if (event.target !== root && !event.target.matches(".lc-effects")) return;
+      const { right, top } = root.querySelector(".lc-bottom").getBoundingClientRect();
+      if (event.clientX < right && event.clientY < top) closeSheet(event);
     });
     el.uuid.onclick = async () => {
       try {
@@ -542,6 +587,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   }
 
   _bindDrops(root) {
+    const skillPane = root.querySelector('[data-ui="pane-3"]');
+    const sockets = skillPane.querySelectorAll(".skill-socket");
     // 槽位在父类绑定完事件后创建，双击只打开文档，不触发原版双击卸下。
     $(root).on("dragstart", "button[draggable=true]", (event) => {
       this._onItemHoverEnd(true);
@@ -549,6 +596,15 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       const item = this.actor.items.get(btn.dataset.doc);
       if (!item) return;
       const original = event.originalEvent;
+      // 列表装备和槽间换位都在起拖时标记，dragover 阶段无法再读取拖放数据。
+      if (item.type === "skill") {
+        skillPane.classList.add("dragging-skill");
+        for (const socket of sockets) {
+          const { slotType, grade } = socket.dataset;
+          const matches = slotType === item.system.type && (slotType !== "ego" || grade === item.system.egoDiceRating);
+          socket.classList.toggle("compatible", matches);
+        }
+      }
       if (btn.matches(".equip-slot,.skill-slot-wrap")) {
         return this._onDragStart({ currentTarget: btn, dataTransfer: original.dataTransfer });
       }
@@ -563,10 +619,17 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     const targets = ".equip-slot,.skill-slot-wrap";
     let highlighted;
     const highlight = (target) => {
+      if (skillPane.classList.contains("dragging-skill") && !target?.classList.contains("compatible")) target = null;
       if (highlighted === target) return;
       highlighted?.classList.remove("drop-target");
       target?.classList.add("drop-target");
       highlighted = target;
+    };
+    const clearDrag = () => {
+      highlight(null);
+      if (!skillPane.classList.contains("dragging-skill")) return;
+      skillPane.classList.remove("dragging-skill");
+      for (const socket of sockets) socket.classList.remove("compatible");
     };
     root.addEventListener("dragover", (event) => {
       event.preventDefault();
@@ -575,11 +638,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     root.addEventListener("dragleave", (event) => {
       if (!root.contains(event.relatedTarget)) highlight(null);
     });
-    root.addEventListener("dragend", () => highlight(null));
+    root.addEventListener("dragend", clearDrag);
     root.addEventListener("drop", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      highlight(null);
+      clearDrag();
       if (event.target.closest(".panic-slot")) return;
       const data = TextEditor.getDragEventData(event);
       if (data.type !== "Item") return;
