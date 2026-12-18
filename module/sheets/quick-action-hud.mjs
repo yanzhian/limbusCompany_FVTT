@@ -671,14 +671,15 @@ export class QuickActionHUD extends Application {
     const hudEl  = this._hoverAnchor?.(el) ?? this.element?.[0];
     const rect   = hudEl ? hudEl.getBoundingClientRect() : el.getBoundingClientRect();
     const cardW  = 280;
-    const cardH  = 500;
+    const bottom = window.innerHeight - (this._hoverCardInset?.(el) ?? 8);
+    const cardH  = Math.max(0, Math.min(500, bottom - 8));
     let   left   = rect.left - cardW - 8;
     if (left < 8) left = Math.min(rect.right + 8, window.innerWidth - cardW - 8);
-    const top    = Math.max(8, Math.min(rect.top, window.innerHeight - cardH - 8));
+    const top    = Math.max(8, Math.min(rect.top, bottom - cardH));
 
     // 卡内 chip 弹出的嵌套卡会自动取"本卡 z-index + 1"，从而盖在本卡上面
     // （见 item-sheet.mjs 的 _positionTitleCard）
-    this._hudTitleCard.css({ position: "fixed", left, top, zIndex: 99999 });
+    this._hudTitleCard.css({ position: "fixed", left, top, maxHeight: cardH, zIndex: 99999 });
     $("body").append(this._hudTitleCard);
     this._hudTitleCard.on("mouseenter", () => clearTimeout(this._hudTitleCardCloseTimer));
     this._hudTitleCard.on("mouseleave", () => this._onHudItemHoverEnd());

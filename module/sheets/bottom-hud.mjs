@@ -31,6 +31,12 @@ export class BottomHUD extends QuickActionHUD {
   _node = id => this._root.getElementById(id);
   _hoverAnchor(el) { return el; }
 
+  _hoverCardInset(el) {
+    if (!el.matches(".skill")) return 8;
+    // 底框 SVG 在展开过程中也保持完整高度，按实际缩放后的高度留出间距。
+    return this._node("base").querySelector(".frame").getBoundingClientRect().height + 12;
+  }
+
   render() {
     if (!this._actor) return this;
     if (!this._root) {
