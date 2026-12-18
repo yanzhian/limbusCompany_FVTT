@@ -33,10 +33,10 @@ export class BottomHUD extends QuickActionHUD {
 
   render() {
     if (!this._actor) return this;
-    if (this._bound !== this._actor) {
+    if (!this._sameActor(this._bound, this._actor)) {
       this._unmount();
       this._mount();
-    }
+    } else this._bound = this._actor;
     if (this._gesture) { this._pending = true; return this; }
     const current = ++this._revision;
     this.getData().then(data => {
@@ -47,12 +47,29 @@ export class BottomHUD extends QuickActionHUD {
 
   _revision = 0;
 
+  _syncLayout() {
+    if (!this._root) return;
+    const expanded = game.combat?.started || this._pinned || this._hovered ||
+      this._root.activeElement?.matches(":focus-visible") || this._gesture ||
+      this._panel || this._egoMode || this._casting || this._refill;
+    this._node("hud").classList.toggle("compact", !expanded);
+  }
+
+  _setPinned(value) {
+    this._pinned = value;
+    const pin = this._node("pin");
+    pin.setAttribute("aria-pressed", value);
+    pin.title = value ? "解锁 HUD，脱战后自动收起" : "锁定 HUD，保持展开";
+    this._syncLayout();
+  }
+
   _mount() {
     this._bound = this._actor;
     const host = this._host = document.createElement("div");
     host.id = "lc-bottom-hud";
     const root = this._root = host.attachShadow({mode:"open"});
     root.innerHTML = markup;
+    this._setPinned(game.settings.get("limbusCompany_FVTT","pinBottomHUD"));
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = base+"styles/bottom-hud.css";
@@ -63,6 +80,20 @@ export class BottomHUD extends QuickActionHUD {
     document.body.append(host);
     const q = this._node;
     this._element = $(q("hud"));
+    // 只在实际 HUD 命中区内展开。允许指针短暂越过头像、状态和面板之间的间隙。
+    q("hud").addEventListener("pointerenter", () => {
+      clearTimeout(this._leaveTimer);
+      this._hovered = true;
+      this._syncLayout();
+    });
+    q("hud").addEventListener("pointerleave", () => {
+      this._leaveTimer = setTimeout(() => {
+        this._hovered = false;
+        this._syncLayout();
+      }, 280);
+    });
+    root.addEventListener("focusin", () => this._syncLayout());
+    root.addEventListener("focusout", () => queueMicrotask(() => this._syncLayout()));
     for (const img of root.querySelectorAll("[data-art]")) img.src = icon(img.dataset.art);
     buildSeal(q);
     const scale = () => {
@@ -107,6 +138,9 @@ export class BottomHUD extends QuickActionHUD {
 
   _unmount() {
     ++this._revision;
+    clearTimeout(this._leaveTimer);
+    this._hovered = false;
+    this._casting = null;
     this._events?.abort();
     this._pending = false;
     this._cancel();
@@ -149,7 +183,7 @@ export class BottomHUD extends QuickActionHUD {
     q("sp").style.background = data.sanColor;
     q("resolve").lastElementChild.textContent = data.panicResolve;
     q("panic").lastElementChild.textContent = data.panicFear;
-    q("turnZone").hidden = !data.isMyTurn;
+    q("turnZone").toggleAttribute("hidden", !data.isMyTurn);
     if (!this._refill) this._paintSkills(data);
     this._buffCardCtrls.forEach(c=>c.close?.());
     const badges = data.buffSlots.filter(b=>b.buff).map(({buff,icon})=>{
@@ -204,39 +238,18 @@ export class BottomHUD extends QuickActionHUD {
   }
 
   async onBagAdvanced(actor, slot) {
-    if (this._bound !== actor || slot < 0 || slot > 1) return;
+    // 战斗袋按 actor.id 共享，Token 和角色卡可能持有不同的文档实例。
+    if (!this._bound || this._bound.id !== actor.id || slot < 0 || slot > 1) return;
     const tray = this._node("skills");
-    const used = tray.children[slot];
-    if (!used || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      this.render();
-      return;
-    }
-
-    // 只保留技能行，允许 AP、BUFF、罪孽资源在动画期间继续刷新。
-    const run = this._refill = {};
+    // 立即记录这一次推进的槽位，连续推进时依次播放。只冻结技能行，其他数据照常刷新。
+    const run = this._refill = Promise.all([this._refill, this.getData()]).then(([,data]) => {
+      if (this._bound && this._node("skills") === tray) return this._playRefill(tray,slot,data);
+    });
+    this._syncLayout();
     tray.classList.add("busy");
     this._onHudItemHoverEnd(true);
     try {
-      await used.animate([
-        {transform:"translateY(0)", filter:"brightness(1)"},
-        {transform:"translateY(-8px) scale(1.12)", filter:"brightness(1.8) drop-shadow(0 0 12px #ffbd36)", offset:.32},
-        {transform:"translateY(-84px) scale(.65)", opacity:0},
-      ], {duration:300, fill:"forwards", easing:"ease-in"}).finished;
-
-      if (this._refill !== run) return;
-      const data = await this.getData();
-      if (this._refill !== run) return;
-      this._paintSkills(data);
-      const moves = Array.from(tray.children).slice(slot).map((el, j) => {
-        const index = slot + j;
-        const opacity = index === 2 ? .37 : 1;
-        return el.animate([
-          {transform:"translateX(114px)", opacity:index === 2 ? 0 : index === 1 ? .37 : 1},
-          {transform:"translateX(-5px)", opacity, offset:.74},
-          {transform:"translateX(0)", opacity},
-        ], {duration:440, delay:45*j, easing:"ease-out", fill:"backwards"}).finished;
-      });
-      await Promise.all(moves);
+      await run;
     } catch (error) {
       if (error.name !== "AbortError") console.error("Limbus | 技能补位", error);
     } finally {
@@ -248,10 +261,34 @@ export class BottomHUD extends QuickActionHUD {
     }
   }
 
+  async _playRefill(tray, slot, data) {
+    const used = tray.children[slot];
+    if (!used) return;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await used.animate([
+      {transform:"translateY(0)", filter:"brightness(1)"},
+      {transform:reduced ? "none" : "translateY(-8px) scale(1.12)", filter:"brightness(1.6) drop-shadow(0 0 12px #ffbd36)", offset:.32},
+      {transform:reduced ? "translateY(-6px)" : "translateY(-84px) scale(.65)", opacity:0},
+    ], {duration:reduced ? 180 : 300, fill:"forwards", easing:"ease-in"}).finished;
+
+    if (!this._bound || this._node("skills") !== tray) return;
+    this._paintSkills(data);
+    await Promise.all(Array.from(tray.children).slice(slot).map((el, j) => {
+      const index = slot + j;
+      const opacity = index === 2 ? .37 : 1;
+      return el.animate([
+        {transform:reduced ? "translateX(8px)" : "translateX(114px)", opacity:reduced || index === 2 ? 0 : index === 1 ? .37 : 1},
+        {transform:reduced ? "none" : "translateX(-5px)", opacity, offset:.74},
+        {transform:"translateX(0)", opacity},
+      ], {duration:reduced ? 260 : 440, delay:45*j, easing:"ease-out", fill:"backwards"}).finished;
+    }));
+  }
+
   _view(name) {
     const q = this._node;
     this._egoMode = name === "ego";
     this._panel = this._egoMode ? "" : name;
+    this._syncLayout();
     q("hud").classList.toggle("ego-open",this._egoMode);
     q("face").setAttribute("aria-expanded",this._egoMode);
     q("ego").hidden = !this._egoMode;
@@ -303,6 +340,10 @@ export class BottomHUD extends QuickActionHUD {
     if (!b || b.disabled || this._gesture) return;
     const actor = this._actor;
     const pane = b.dataset.pane;
+    if (b.id==="pin") {
+      this._setPinned(!this._pinned);
+      return game.settings.set("limbusCompany_FVTT","pinBottomHUD",this._pinned);
+    }
     if (pane==="character" || ["hp","sp","xp"].includes(b.id)) {
       this._view("");
       return actor.sheet.render(true);
@@ -317,7 +358,7 @@ export class BottomHUD extends QuickActionHUD {
     if (pane) return this._view(pane===this._panel?"":pane);
     if (b.id==="back") return this._view("");
     if (b.id==="sound") return this._mute();
-    if (b.id==="turn" && game.combat?.combatant?.actor?.id===actor.id) return this._nextTurn();
+    if (b.id==="turn" && this._isMyTurn()) return this._nextTurn();
     if (b.id==="refresh") return this._refreshCombatBag();
     if (b.matches(".counter,.effect")) return this._openCombatTab();
     if (b.matches(".coin")) {
@@ -409,6 +450,7 @@ export class BottomHUD extends QuickActionHUD {
     this._node("hud").classList.remove("channel");
     g.el.classList.remove("aiming");
     this._node("arrow").setAttribute("hidden","");
+    this._syncLayout();
     if (this._pending) { this._pending=false; this.render(); }
   }
 
@@ -440,13 +482,17 @@ export class BottomHUD extends QuickActionHUD {
         this.render();
       } else if (sheet._combatBagState.slots[slot]!==id) return this.render();
     }
-    this._casting = true;
+    this._casting = actor;
+    this._syncLayout();
     try {
       const used = await this._castSkill(id,slot,hit?.id || "");
-      if (used && actor===this._actor) {
+      if (used && this._sameActor(actor,this._actor)) {
         if (slot<0) this._view("");
         else if (!this._refill) await new Promise(resolve=>setTimeout(resolve,320));
       }
-    } finally { this._casting = false; }
+    } finally {
+      if (this._casting === actor) this._casting = null;
+      this._syncLayout();
+    }
   }
 }

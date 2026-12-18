@@ -16,6 +16,81 @@ test("底部 HUD 接管原单例，沿用对抗和回合操作", () => {
   assert.equal(hud._nextTurn, QuickActionHUD.prototype._nextTurn);
 });
 
+test("玩家优先绑定角色，GM 随单选切换，空选和框选保留上一个有效角色", t => {
+  const previous = QuickActionHUD.instance;
+  const oldGame = globalThis.game, oldCanvas = globalThis.canvas;
+  t.after(() => {
+    QuickActionHUD.instance = previous;
+    globalThis.game = oldGame;
+    globalThis.canvas = oldCanvas;
+  });
+  const a = {id:"a", type:"character", isOwner:true};
+  const b = {id:"b", type:"character", isOwner:true};
+  const user = {isGM:false, character:a};
+  const actors = new Map([[a.id,a],[b.id,b]]);
+  globalThis.game = {user, actors};
+  globalThis.canvas = {tokens:{controlled:[]}};
+  const hud = QuickActionHUD.instance = new BottomHUD();
+  hud.render = () => {};
+  hud._hide = () => { hud._actor = null; };
+  const select = (...list) => {
+    canvas.tokens.controlled = list.map(actor=>({actor}));
+    QuickActionHUD.onControlToken();
+    return hud._actor;
+  };
+  assert.equal(select(),a);
+  assert.equal(select(b),a);
+  user.character = null;
+  assert.equal(select(b),b);
+  b.isOwner = false;
+  QuickActionHUD.onActorUpdate(b);
+  assert.equal(hud._actor,null);
+  user.isGM = true;
+  user.character = a;
+  assert.equal(select(),null);
+  assert.equal(select(b),b);
+  assert.equal(select(),b);
+  assert.equal(select(a,b),b);
+  hud._pinned = true;
+  assert.equal(select(a),a);
+  actors.delete(a.id);
+  assert.equal(select(),null);
+});
+
+test("非遭遇战精简，悬停、锁定、面板和补位时展开，仅本角色回合显示按钮", t => {
+  const oldGame = globalThis.game;
+  t.after(() => { globalThis.game = oldGame; });
+  globalThis.game = {combat:null};
+  const hud = new BottomHUD();
+  let compact;
+  const pin = {setAttribute(){}};
+  hud._actor = {id:"a"};
+  hud._root = {};
+  hud._node = id => id==="pin" ? pin : {classList:{toggle:(_,v)=>{compact=v;}}};
+  hud._setPinned(false);
+  assert.equal(compact,true);
+  for (const key of ["_hovered","_refill","_panel","_gesture","_casting","_egoMode"]) {
+    hud[key] = true;
+    hud._syncLayout();
+    assert.equal(compact,false,key);
+    hud[key] = false;
+  }
+  hud._setPinned(true);
+  assert.equal(compact,false);
+  hud._setPinned(false);
+  assert.equal(compact,true);
+  game.combat = {started:true, combatant:{actorId:"b"}};
+  hud._syncLayout();
+  assert.equal(compact,false);
+  assert.equal(hud._isMyTurn(),false);
+  game.combat.combatant = {actorId:"a"};
+  assert.equal(hud._isMyTurn(),true);
+  game.combat.started = false;
+  assert.equal(hud._isMyTurn(),false);
+  hud._syncLayout();
+  assert.equal(compact,true);
+});
+
 test("画布平移缩放后，圆心和箭尖仍在目标中心，排除自身、不可见和空地", () => {
   const token = { actor:{id:"B"}, x:40, y:60, w:100, h:120, center:{x:90,y:120} };
   const board = {
@@ -116,4 +191,31 @@ test("确认对抗后从实际抽牌事件补位，同名技能只推进一次",
     QuickActionHUD.instance = previous;
     delete globalThis.matchMedia;
   }
+});
+
+test("同角色不同实例的连续补位依次播完，减少动态效果时仍有反馈", async t => {
+  const oldMedia = globalThis.matchMedia;
+  t.after(() => { globalThis.matchMedia = oldMedia; });
+  globalThis.matchMedia = () => ({matches:true});
+  const hud = new BottomHUD();
+  const events = [];
+  const tray = {
+    children:[0,1,2].map(i=>({animate(frames) {
+      if (frames[0].transform==="translateY(0)") events.push("use"+i);
+      return {finished:Promise.resolve()};
+    }})),
+    classList:{add(){}, remove(){}},
+  };
+  let cards = "bcd";
+  Object.assign(hud,{
+    _bound:{id:"A",uuid:"Actor.A"}, _node:()=>tray, _onHudItemHoverEnd(){},
+    getData:async()=>cards, _paintSkills:ids=>events.push(ids), render:()=>events.push("done"),
+  });
+  await hud.onBagAdvanced({id:"B"},0);
+  const first = hud.onBagAdvanced({id:"A"},0);
+  cards = "bde";
+  const second = hud.onBagAdvanced({id:"A"},1);
+  await Promise.all([first,second]);
+  assert.deepEqual(events,["use0","bcd","use1","bde","done"]);
+  assert.equal(hud._refill,null);
 });

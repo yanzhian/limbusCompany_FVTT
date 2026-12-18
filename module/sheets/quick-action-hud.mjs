@@ -1,7 +1,7 @@
 /**
  * quick-action-hud.mjs — 快捷操作 HUD
  *
- * 仅当选中恰好一个 character 类型的 Token 时显示。
+ * 玩家优先使用绑定角色，GM 跟随选中的角色，取消选择时保留上一个角色。
  * 与角色卡双向同步：读取 actor.system 数据，写入通过 actor.update()。
  *
  * 提供快捷访问：
@@ -150,7 +150,7 @@ export class QuickActionHUD extends Application {
   /** 单例引用 */
   static instance = null;
 
-  /** 当前追踪的角色（选中 token 绑定的 actor） */
+  /** 当前追踪的角色 */
   _actor = null;
 
   /** 当前展开的面板集合（"consumable" | "equipment"） */
@@ -174,7 +174,6 @@ export class QuickActionHUD extends Application {
   static create(HudClass = QuickActionHUD) {
     if (QuickActionHUD.instance) return;
     QuickActionHUD.instance = new HudClass();
-    // 等待 token 选中后才渲染
   }
 
   /* ─── Token 控制变化回调 ────────────────────────────────────────────────── */
@@ -183,19 +182,23 @@ export class QuickActionHUD extends Application {
     const hud = QuickActionHUD.instance;
     if (!hud) return;
 
-    const controlled = canvas.tokens?.controlled ?? [];
-    if (controlled.length !== 1) {
+    const user = game.user;
+    const usable = actor => actor?.type === "character" && (user.isGM || actor.isOwner);
+    const bound = !user.isGM && user.character;
+    const controlled = canvas?.tokens?.controlled ?? [];
+    const selected = controlled.length === 1 ? controlled[0].actor : null;
+    let actor = usable(bound) ? bound : selected;
+    // 切换 Token 时 Foundry 先释放旧选择。空选和框选都不能拆掉正在播放的 HUD。
+    if (!usable(actor) && hud._actor) {
+      const prev = hud._actor;
+      actor = prev.isToken ? canvas?.scene?.tokens.get(prev.token?.id)?.actor : game.actors.get(prev.id);
+    }
+    if (!usable(actor)) {
       hud._hide();
       return;
     }
 
-    const actor = controlled[0].actor;
-    if (!actor || actor.type !== "character") {
-      hud._hide();
-      return;
-    }
-
-    const sameActor = hud._actor === actor;
+    const sameActor = hud._sameActor(hud._actor, actor);
     hud._actor = actor;
     if (!sameActor) {
       hud._openPanels.clear();
@@ -204,12 +207,22 @@ export class QuickActionHUD extends Application {
     hud.render(true);
   }
 
+  _sameActor(a, b) {
+    return !!a?.id && (a.uuid ?? a.id) === (b?.uuid ?? b?.id);
+  }
+
+  _isMyTurn() {
+    const combat = game.combat;
+    const current = combat?.combatant;
+    return !!combat?.started && !!this._actor && (current?.actor?.id ?? current?.actorId) === this._actor.id;
+  }
+
   /* ─── Actor 数据变化回调（用于双向同步） ─────────────────────────────────── */
 
   static onActorUpdate(actor) {
     const hud = QuickActionHUD.instance;
     if (!hud || !hud._actor) return;
-    if (hud._actor.id === actor.id) hud.render(false);
+    if (hud._actor.id === actor.id) QuickActionHUD.onControlToken();
   }
 
   /** 战斗轮次/回合变化 → 重渲染，让"下个回合"按钮及时出现或消失 */
@@ -369,7 +382,7 @@ export class QuickActionHUD extends Application {
     // GM：只要遭遇战进行中就一直显示（GM 同时控制多个角色，不受"轮到谁"限制）。
     const combat       = game.combat;
     const inCombat     = !!combat?.started;
-    const isMyTurn     = inCombat && combat.combatant?.actor?.id === actor.id;
+    const isMyTurn     = this._isMyTurn();
     const showNextTurn = inCombat && (game.user.isGM || isMyTurn);
 
     return {
@@ -927,7 +940,7 @@ export class QuickActionHUD extends Application {
     this._ensureBagState();
 
     const ok = await ClashManager.showInitiateDialog(actor, item, slotIndex, targetActorId);
-    if (!ok || this._actor !== actor) return false;   // 取消：技能保留在槽位，不播动画、不推进袋
+    if (!ok || !this._sameActor(this._actor, actor)) return false;
 
     // 注意：战斗袋的推进完全交给 clash.mjs → sheet._animateCombatSkillUse()，
     // 它内部已分别处理"角色卡开着"（播动画后推进）与"角色卡关着"
@@ -981,7 +994,7 @@ export class QuickActionHUD extends Application {
     }
 
     // 玩家：仅允许在轮到自己控制的角色时结束回合
-    if (combat.combatant?.actor?.id !== this._actor?.id) {
+    if (!this._isMyTurn()) {
       ui.notifications.warn("现在不是你的回合");
       return;
     }

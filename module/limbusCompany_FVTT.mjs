@@ -281,17 +281,23 @@ Hooks.once("ready", () => {
   // 商人卡左栏画的是玩家角色的背包，那边变了要跟着刷新
   LimbusMerchantSheet.init();
 
-  // 创建快捷操作 HUD 单例（选中 Token 时自动渲染）
+  // 绑定角色、Token 和权限变化时重新确认 HUD 的操作对象。
   QuickActionHUD.create(BottomHUD);
   Hooks.on("canvasTearDown", () => QuickActionHUD.instance._hide());
   Hooks.on("canvasReady", () => QuickActionHUD.onControlToken());
+  Hooks.on("updateUser", user => {
+    if (user.id === game.user.id) QuickActionHUD.onControlToken();
+  });
+  for (const hook of ["deleteActor", "deleteToken"]) {
+    Hooks.on(hook, () => QuickActionHUD.onControlToken());
+  }
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, item => { if (item.parent) QuickActionHUD.onActorUpdate(item.parent); });
   }
   Hooks.on("updateSetting", setting => {
     if (setting.key === "limbusCompany_FVTT.globalSins") QuickActionHUD.onCombatChange();
   });
-  if (canvas?.ready) QuickActionHUD.onControlToken();
+  if (canvas?.ready || game.user.character) QuickActionHUD.onControlToken();
 
   // 【陷入混乱】token 悬浮字样
   ChaosTokenLabel.init();
@@ -720,6 +726,9 @@ Hooks.on("updateCombat",  _refreshHudOnCombat);
 Hooks.on("deleteCombat",  _refreshHudOnCombat);
 Hooks.on("deleteCombat",  () => VfxStage.clear());   // 脱战清场
 Hooks.on("createCombat",  _refreshHudOnCombat);
+for (const hook of ["createCombatant", "updateCombatant", "deleteCombatant"]) {
+  Hooks.on(hook, _refreshHudOnCombat);
+}
 
 /* ─── 战斗钩子 ───────────────────────────────────────────────────────────── */
 
@@ -1332,6 +1341,10 @@ async function _migrateTokenLinks() {
  * 注册游戏系统设置（globalSins 已由 SinResourceHUD.init() 在 init 钩子中注册）
  */
 function _registerSettings() {
+  game.settings.register("limbusCompany_FVTT", "pinBottomHUD", {
+    scope: "client", config: false, type: Boolean, default: false,
+  });
+
   // 拼点 TOTAL 演出开关（每个玩家各自设置）
   game.settings.register("limbusCompany_FVTT", "clashTotalFx", {
     name:    "拼点 TOTAL 演出",

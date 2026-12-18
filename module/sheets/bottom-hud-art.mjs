@@ -36,6 +36,7 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
     <svg viewBox="0 0 1702 172" class="frame" aria-hidden="true">
       <path fill="#080605" d="M0 24L24 0H1678L1702 24V147L1677 172H25L0 147Z"/>
       <path d="M674 10H36L14 31V140L38 162H663M949 10H1663L1688 32V139L1664 162H960" fill="none" stroke="#a18b77" stroke-width="2.6"/>
+      <path class="short-edge" d="M674 10H717M893 10H949" stroke="#a18b77" stroke-width="2.6"/>
     </svg>
     <div id="rank">
       <span>LV</span><strong id="level">0</strong>
@@ -62,13 +63,19 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
       <button data-pane="gear"><svg><use href="#i-gear"/></svg>装备</button>
     </nav>
     <div class="system">
+      <button id="pin" aria-label="锁定 HUD 展开" aria-pressed="false">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <path class="shackle" fill="none" stroke="currentColor" stroke-width="4" d="M12 19V12a8 8 0 0 1 16 0v7"/>
+          <path fill="currentColor" fill-rule="evenodd" d="M7 16H33V35H7ZM18 27a3.5 3.5 0 1 1 4 0v4h-4Z"/>
+        </svg>
+      </button>
       <button data-pane="menu" title="菜单" aria-label="菜单"><svg><use href="#i-menu"/></svg></button>
       <button id="sound" aria-label="系统静音" aria-pressed="false"><svg><use href="#i-sound"/></svg></button>
     </div>
   </div>
   <div id="statuses" aria-label="战斗状态"></div>
   <div id="coins" aria-label="行动值"></div>
-  <div id="turnZone">
+  <div id="turnZone" hidden>
     <button id="turn"><span><b>下个回合</b></span></button>
   </div>
   <section id="ego" hidden aria-label="E.G.O 技能">

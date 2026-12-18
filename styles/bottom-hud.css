@@ -11,9 +11,10 @@ img,button svg{pointer-events:none;-webkit-user-drag:none;display:block}
 .symbols{position:absolute;width:0;height:0}
 #hud{width:1813px;height:744px;position:absolute;bottom:0;left:50%;margin-left:-906.5px;transform-origin:center bottom;transform:scale(var(--scale));pointer-events:none}
 #hud>*{pointer-events:auto;position:absolute}
-#base{bottom:0;left:67px;width:1702px;height:172px;filter:drop-shadow(0 3px 3px #100b061a)}
+#base{bottom:0;left:67px;width:1702px;height:172px;filter:drop-shadow(0 3px 3px #100b061a);transition:height .24s ease-out}
 #base>*{position:absolute}
-.frame{inset:0;width:100%;height:100%}
+.frame{inset:0;width:100%;height:172px;pointer-events:none;clip-path:inset(0);transition:clip-path .24s ease-out}
+.short-edge{opacity:0;transition:opacity .18s}
 #rank{inset:0 auto auto 0;width:234px;height:100%}
 #rank span{position:absolute;font-size:25px;color:#a16531;top:39px;left:42px}
 #level{position:absolute;left:63px;top:31px;width:134px;text-align:center;letter-spacing:-7px;color:#edcba1;font:900 115px/117px Arial,sans-serif}
@@ -39,7 +40,7 @@ img,button svg{pointer-events:none;-webkit-user-drag:none;display:block}
 .counter b,#hp,#sp{font-family:Impact,"Arial Narrow","DejaVu Sans",sans-serif;font-weight:900;line-height:1;letter-spacing:-1.5px;paint-order:stroke fill;-webkit-text-stroke:5px #050302;text-shadow:1px 1px 1px #000;color:#f3e8d5}
 .counter b{font-size:39px;position:absolute;right:-3px;bottom:-2px;transform:scaleX(.64)}
 .counter:hover,#portrait button:hover{filter:brightness(1.24)}
-#portrait{width:246px;height:240px;left:682px;top:-96px;pointer-events:none}
+#portrait{width:246px;height:240px;left:682px;bottom:28px;pointer-events:none;transform-origin:center bottom}
 #portrait button{pointer-events:auto}
 #ring,#red,#face{position:absolute;inset:0}
 #ring{clip-path:var(--hex);background:#170b07;box-shadow:inset 0 0 0 2px #572c0f}
@@ -60,7 +61,10 @@ nav button:is(:hover,[aria-expanded=true]){color:#f3b919;text-shadow:0 1px 10px 
 .system{right:35px;top:24px;display:grid;gap:16px}
 .system button{display:grid;place-items:center;width:55px;height:55px;color:#eee3d1;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);background:linear-gradient(#343134,#222023);border:1px solid #6a6057;box-shadow:inset 0 0 6px #171411}
 .system svg{width:37px;height:37px}
-.system button:hover,.system [aria-expanded=true],#sound[aria-pressed=true]{background:#4b3019;color:#ffc044;border-color:#ffc044}
+.system button:hover,.system [aria-expanded=true],.system [aria-pressed=true]{background:#4b3019;color:#ffc044;border-color:#ffc044}
+#pin{position:absolute;right:65px;top:0}
+#pin .shackle{transition:transform .16s}
+#pin[aria-pressed=false] .shackle{transform:translate(-5px,-3px) rotate(-17deg);transform-origin:12px 19px}
 
 /* 状态和行动值以头像两侧为锚点，往外侧扩展。 */
 #coins{display:flex;flex-wrap:wrap-reverse;align-items:flex-end}
@@ -81,12 +85,12 @@ nav button:is(:hover,[aria-expanded=true]){color:#f3b919;text-shadow:0 1px 10px 
 #turnZone{left:750px;bottom:280px;width:244px;height:105px}
 #turn{width:100%;height:100%;clip-path:polygon(17px 0,calc(100% - 17px) 0,100% 17px,100% calc(100% - 17px),calc(100% - 17px) 100%,17px 100%,0 calc(100% - 17px),0 17px);background:#080605}
 #turn span{display:grid;align-items:center;overflow:hidden;height:100%}
-#turn b{display:block;color:#efcfa3;font-size:43px;font-weight:900;letter-spacing:1px;padding-bottom:5px;animation:turnText 3.2s infinite}
+#turn b{display:block;color:#efcfa3;font-size:43px;font-weight:900;letter-spacing:1px;padding-bottom:5px;animation:turnText 2.8s infinite}
 #turn:hover b,#turn:focus-visible b{color:#ffde97;text-shadow:0 0 12px #ffbf4655}
 @keyframes turnText{
   0%{transform:translateX(-101%);animation-timing-function:ease-out}
-  8%,82%{transform:none;animation-timing-function:ease-in}
-  90%,100%{transform:translateX(101%)}
+  12%,86%{transform:none;animation-timing-function:ease-in}
+  100%{transform:translateX(101%)}
 }
 #skills.busy{pointer-events:none;clip-path:inset(-100px -17px -20px -20px)}
 #skills.busy .skill{transition:none;filter:none;transform:none}
@@ -214,6 +218,47 @@ nav button:is(:hover,[aria-expanded=true]){color:#f3b919;text-shadow:0 1px 10px 
 .qa-skill-slot--shifting,.qa-skill-slot--entering{animation:slide .35s ease-out}
 @keyframes cast{to{transform:translateY(-70px);opacity:0}}
 @keyframes slide{from{transform:translateX(114px);opacity:.4}}
+
+/* 脱战时以底边和头像中轴为锚点，收起战斗操作。保留同一组按钮和技能节点。 */
+#rank span,#xp,nav,#statuses,#coins{transition:transform .24s ease-out}
+#level{transition:font-size .24s ease-out,letter-spacing .24s ease-out,top .24s ease-out,left .24s ease-out}
+#skills,.counter,#refresh,nav svg{transition:opacity .16s,visibility .16s,transform .2s ease-out}
+nav svg{transition-delay:.08s,.08s,0s}
+/* 静音先下移，再让菜单归位，避免途中遮住锁。收起时按相反顺序。 */
+.system [data-pane=menu],#sound{transition:transform .15s ease-out}
+.system [data-pane=menu]{transition-delay:.09s}
+#pin{transition:opacity .09s .18s,visibility .09s .18s}
+#statuses{transform-origin:right bottom}
+#coins{transform-origin:left bottom}
+#hud.compact #base{height:88px}
+.compact .frame{clip-path:inset(0 0 84px)}
+.compact .short-edge{opacity:1}
+.compact :is(#skills,.counter,#refresh,#pin,nav svg){opacity:0;visibility:hidden;pointer-events:none}
+.compact #rank span{transform:translate(0,-4px)}
+.compact #level{left:30px;top:-14px;font-size:60px;letter-spacing:-3px}
+.compact #xp{transform:translate(-15px,-30px) rotate(90deg)}
+.compact #portrait{transform:translateY(6px) scale(.62)}
+.compact nav{transform:translate(-8px,-76px);pointer-events:none}
+.compact nav button{clip-path:inset(55px 0 0);pointer-events:auto}
+.compact nav [data-pane=character]{color:#eab520}
+.compact #pin,.compact nav svg{transition-delay:0s;transition-duration:.07s}
+.compact .system [data-pane=menu]{transform:translate(-64px,-4px) scale(.84);transition-delay:0s}
+.compact #sound{transform:translate(0,-75px) scale(.84);transition-delay:.09s}
+.compact .system{pointer-events:none}
+.compact .system button:not(#pin){pointer-events:auto}
+#hud.compact #statuses{transform:translate(46px,167px) scale(.66)}
+#hud.compact #coins{transform:translate(-51px,156px) scale(.62);max-width:176px}
+#hud.compact #coins:has(.coin:nth-child(4)){transform:translate(-51px,174px) scale(.62)}
+
 @media(prefers-reduced-motion: reduce){
-  *,*::before,*::after{animation:none!important;transition:none!important}
+  *:not(#turn b),*::before,*::after{animation:none!important}
+  *,*::before,*::after{transition-duration:0s!important}
+  #hud :is(#base,.frame,#portrait,#skills,.counter,#refresh,#pin,nav svg,nav,#xp,#rank span,#level,#statuses,#coins,.system button){
+    transition-duration:.12s!important
+  }
+  #turn b{animation:turnPulse 2.8s ease-in-out infinite}
+  @keyframes turnPulse{
+    0%,100%{opacity:.72}
+    18%,80%{opacity:1;text-shadow:0 0 10px #ffbc4288}
+  }
 }
