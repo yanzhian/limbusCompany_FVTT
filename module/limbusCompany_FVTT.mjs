@@ -39,6 +39,7 @@ import { ClashManager }     from "./helpers/clash.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, FieldResourceRegistry } from "./helpers/custom-buffs.mjs";
 import { linkifyHtml } from "./helpers/linkify.mjs";
 import { SinResourceHUD }   from "./helpers/sin-resource-hud.mjs";
+import { BottomHUD } from "./sheets/bottom-hud.mjs";
 import { QuickActionHUD }   from "./sheets/quick-action-hud.mjs";
 import { registerItemPiles } from "./helpers/item-piles.mjs";
 import { ChaosTokenLabel }   from "./helpers/chaos-token-label.mjs";
@@ -281,7 +282,16 @@ Hooks.once("ready", () => {
   LimbusMerchantSheet.init();
 
   // 创建快捷操作 HUD 单例（选中 Token 时自动渲染）
-  QuickActionHUD.create();
+  QuickActionHUD.create(BottomHUD);
+  Hooks.on("canvasTearDown", () => QuickActionHUD.instance._hide());
+  Hooks.on("canvasReady", () => QuickActionHUD.onControlToken());
+  for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(hook, item => { if (item.parent) QuickActionHUD.onActorUpdate(item.parent); });
+  }
+  Hooks.on("updateSetting", setting => {
+    if (setting.key === "limbusCompany_FVTT.globalSins") QuickActionHUD.onCombatChange();
+  });
+  if (canvas?.ready) QuickActionHUD.onControlToken();
 
   // 【陷入混乱】token 悬浮字样
   ChaosTokenLabel.init();

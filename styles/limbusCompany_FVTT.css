@@ -10711,3 +10711,6 @@ input.item-piles-quantity {
   border:     1px solid rgba(120, 190, 150, .5);
   color:      #8FD8B0;
 }
+
+/* 快捷操作由底部 HUD 接管。保留核心节点供菜单、静音及宏快捷键使用。 */
+body.game #hotbar { display: none !important; }

@@ -15,6 +15,10 @@ import {
 } from "./custom-buffs.mjs";
 
 export class ClashManager {
+  static _egoSanityAfterCost(current, cost) {
+    return Math.max(5, current - cost);
+  }
+
 
   /** 罪孽 → 技能边框图文件名前缀（见 _skillFrameIcon） */
   static SIN_FRAME_NAME = {
@@ -2930,12 +2934,9 @@ export class ClashManager {
         </span>`;
       }).join("");
       const sanCur  = actor.system?.sanity?.value ?? 50;
-      const sanOk   = effectiveSanityCost <= 0 || (sanCur - effectiveSanityCost) >= 5;
-      const sanPart = isInPanic && sanityCost > 0
-        ? `<span style="color:#9A8462;margin-left:4px;font-style:italic;"></span>`
-        : effectiveSanityCost > 0
-          ? `<span style="color:${sanOk ? "#C89E70" : "#E84444"};margin-left:4px;">
-               理智 -${effectiveSanityCost}（当前 ${sanCur}）
+      const sanPart = effectiveSanityCost > 0
+          ? `<span style="color:#C89E70;margin-left:4px;">
+               理智 ${sanCur} → ${ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost)}
              </span>`
           : "";
       const panicNote = isInPanic
@@ -2967,72 +2968,74 @@ export class ClashManager {
         </div>
       </div>`;
 // border:1px solid #C9A84C;
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
+      let submitted = false;
+      async function submit(dlg) {
+        const bonusStr = dlg.find("[name='bonus']").val()?.trim() || "";
+        const bonus    = parseInt(bonusStr) || 0;
+        const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
+
+        // ── EGO 检查罪孽资源，结算理智时保留至少 5 点──
+        if (isEgo) {
+          const sanityCost      = sys.sanityCost ?? 0;
+          const effectiveSinCost = sys.sinCost ?? [];
+          const effectiveSanityCost =
+            (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
+          if (!SinResourceHUD.canAffordSins(effectiveSinCost)) {
+            ui.notifications.warn("罪孽资源不足，无法使用此 EGO 技能！");
+            resolve(false);
+            return;
+          }
+          const sanCur = actor.system?.sanity?.value ?? 50;
+          // 扣除罪孽资源
+          await SinResourceHUD.consumeSins(effectiveSinCost);
+          // 扣除理智（恐慌时跳过）
+          if (effectiveSanityCost > 0) {
+            await actor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
+          }
+        }
+
+        // ── 【二元性】指向友方：走辅助那一面 ───────────────────────
+        // 不投骰、不发对抗卡、不让对方对抗，也不结算伤害；
+        // 只派发 [使用时] / [攻击前] / [攻击后]（见 _resolveDualitySupport）。
+        if (sys.duality && targetActorId
+            && ClashManager._isAllyOf(actor, game.actors.get(targetActorId))) {
+          await ClashManager._resolveDualitySupport(actor, item, game.actors.get(targetActorId));
+          if (isEgo) await ClashManager._applyEgoResistanceChanges(actor, item);
+          if (sys.sinType) await SinResourceHUD.addSin(sys.sinType, 1);
+          resolve(true);
+          return;
+        }
+
+        const roll = new Roll(full);
+        await roll.evaluate();
+        ClashManager.applyDiceRollMods(actor, roll, { item, isDefense: false });
+        await ClashManager._sendInitiateMsg(actor, item, roll, full, slotIndex, targetActorId);
+
+        // EGO 技能使用后，将 egoResistanceAdj 应用到角色的罪孽抗性
+        if (isEgo) {
+          await ClashManager._applyEgoResistanceChanges(actor, item);
+        }
+
+        // ── 技能使用后：获取对应罪孽资源 +1 ─────────────────────────
+        const sinType = sys.sinType;
+        if (sinType) {
+          await SinResourceHUD.addSin(sinType, 1);
+        }
+
+        resolve(true);
+      }
       new Dialog({
         title: "发起对抗",
         content,
+        close: () => { if (!submitted) resolve(false); },
         buttons: {
           clash: {
             label: "发起对抗",
-            callback: async (dlg) => {
-              const bonusStr = dlg.find("[name='bonus']").val()?.trim() || "";
-              const bonus    = parseInt(bonusStr) || 0;
-              const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
-
-              // ── EGO 前置检查：罪孽资源 + 理智（恐慌时罪孽×1.5、免理智）──
-              if (isEgo) {
-                const sanityCost      = sys.sanityCost ?? 0;
-                const effectiveSinCost = sys.sinCost ?? [];
-                const effectiveSanityCost =
-                  (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
-                if (!SinResourceHUD.canAffordSins(effectiveSinCost)) {
-                  ui.notifications.warn("罪孽资源不足，无法使用此 EGO 技能！");
-                  resolve(false);
-                  return;
-                }
-                const sanCur = actor.system?.sanity?.value ?? 50;
-                if (effectiveSanityCost > 0 && (sanCur - effectiveSanityCost) < 5) {
-                  ui.notifications.warn(`理智不足（当前 ${sanCur}，需消耗 ${effectiveSanityCost}，最低保持 5）！`);
-                  resolve(false);
-                  return;
-                }
-                // 扣除罪孽资源
-                await SinResourceHUD.consumeSins(effectiveSinCost);
-                // 扣除理智（恐慌时跳过）
-                if (effectiveSanityCost > 0) {
-                  await actor.setSanity?.((sanCur - effectiveSanityCost));
-                }
-              }
-
-              // ── 【二元性】指向友方：走辅助那一面 ───────────────────────
-              // 不投骰、不发对抗卡、不让对方对抗，也不结算伤害；
-              // 只派发 [使用时] / [攻击前] / [攻击后]（见 _resolveDualitySupport）。
-              if (sys.duality && targetActorId
-                  && ClashManager._isAllyOf(actor, game.actors.get(targetActorId))) {
-                await ClashManager._resolveDualitySupport(actor, item, game.actors.get(targetActorId));
-                if (isEgo) await ClashManager._applyEgoResistanceChanges(actor, item);
-                if (sys.sinType) await SinResourceHUD.addSin(sys.sinType, 1);
-                resolve(true);
-                return;
-              }
-
-              const roll = new Roll(full);
-              await roll.evaluate();
-              ClashManager.applyDiceRollMods(actor, roll, { item, isDefense: false });
-              await ClashManager._sendInitiateMsg(actor, item, roll, full, slotIndex, targetActorId);
-
-              // EGO 技能使用后，将 egoResistanceAdj 应用到角色的罪孽抗性
-              if (isEgo) {
-                await ClashManager._applyEgoResistanceChanges(actor, item);
-              }
-
-              // ── 技能使用后：获取对应罪孽资源 +1 ─────────────────────────
-              const sinType = sys.sinType;
-              if (sinType) {
-                await SinResourceHUD.addSin(sinType, 1);
-              }
-
-              resolve(true);
+            callback: (dlg) => {
+              if (submitted) return;
+              submitted = true;
+              return submit(dlg).catch(reject);
             },
           },
           cancel: { label: "取消", callback: () => resolve(false) },
@@ -3554,14 +3557,9 @@ export class ClashManager {
                   return;
                 }
                 const sanCur = defActor.system?.sanity?.value ?? 50;
-                if (effectiveSanityCost > 0 && (sanCur - effectiveSanityCost) < 5) {
-                  ui.notifications.warn(`理智不足（当前 ${sanCur}，需消耗 ${effectiveSanityCost}，最低保持 5）！`);
-                  resolve(false);
-                  return;
-                }
                 await SinResourceHUD.consumeSins(effectiveSinCost);
                 if (effectiveSanityCost > 0) {
-                  await defActor.setSanity?.((sanCur - effectiveSanityCost));
+                  await defActor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
                 }
               }
 

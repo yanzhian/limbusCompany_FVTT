@@ -171,9 +171,9 @@ export class QuickActionHUD extends Application {
 
   /* ─── 初始化 & 单例管理 ─────────────────────────────────────────────────── */
 
-  static create() {
+  static create(HudClass = QuickActionHUD) {
     if (QuickActionHUD.instance) return;
-    QuickActionHUD.instance = new QuickActionHUD();
+    QuickActionHUD.instance = new HudClass();
     // 等待 token 选中后才渲染
   }
 
@@ -195,7 +195,7 @@ export class QuickActionHUD extends Application {
       return;
     }
 
-    const sameActor = hud._actor?.id === actor.id;
+    const sameActor = hud._actor === actor;
     hud._actor = actor;
     if (!sameActor) {
       hud._openPanels.clear();
@@ -635,12 +635,12 @@ export class QuickActionHUD extends Application {
     this._hudTitleCard = sheet._buildTitleCard(item);
 
     // HUD 尺寸较小，优先显示在 HUD 左侧；空间不足则显示在右侧
-    const hudEl  = this.element?.[0];
+    const hudEl  = this._hoverAnchor?.(el) ?? this.element?.[0];
     const rect   = hudEl ? hudEl.getBoundingClientRect() : el.getBoundingClientRect();
     const cardW  = 280;
     const cardH  = 500;
     let   left   = rect.left - cardW - 8;
-    if (left < 8) left = rect.right + 8;
+    if (left < 8) left = Math.min(rect.right + 8, window.innerWidth - cardW - 8);
     const top    = Math.max(8, Math.min(rect.top, window.innerHeight - cardH - 8));
 
     // 卡内 chip 弹出的嵌套卡会自动取"本卡 z-index + 1"，从而盖在本卡上面
@@ -927,7 +927,7 @@ export class QuickActionHUD extends Application {
     this._ensureBagState();
 
     const ok = await ClashManager.showInitiateDialog(actor, item, slotIndex, targetActorId);
-    if (!ok) return;   // 取消：技能保留在槽位，不播动画、不推进袋
+    if (!ok || this._actor !== actor) return false;   // 取消：技能保留在槽位，不播动画、不推进袋
 
     // 注意：战斗袋的推进完全交给 clash.mjs → sheet._animateCombatSkillUse()，
     // 它内部已分别处理"角色卡开着"（播动画后推进）与"角色卡关着"
@@ -951,9 +951,11 @@ export class QuickActionHUD extends Application {
     // "从第几格起要补位"记下来，等新 DOM 建好后在 activateListeners 里补播，
     // 否则新槽位是瞬间出现的，看起来就是闪一下（角色卡那边不重渲染所以顺滑）。
     setTimeout(() => {
+      if (this._actor !== actor) return;
       if (slotIndex >= 0) this._slideFromSlot = slotIndex;
       this.render(false);
     }, 430);
+    return true;
   }
 
   /**
