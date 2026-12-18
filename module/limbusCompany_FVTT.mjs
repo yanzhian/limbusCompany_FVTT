@@ -695,7 +695,8 @@ Hooks.on("controlToken", () => {
 });
 
 /** Actor 数据变化 → 刷新 HUD（若追踪的就是该 actor） */
-Hooks.on("updateActor", (actor) => {
+Hooks.on("updateActor", (actor, changed, options) => {
+  LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
   QuickActionHUD.onActorUpdate(actor);
   SquadHUD.onActorUpdate(actor);
 });
@@ -712,9 +713,10 @@ Hooks.on("deleteItem", _refreshOpenCampSheets);
 Hooks.on("updateItem", _refreshOpenCampSheets);
 
 /** Token 数据变化（非链接 Token）→ 也刷新 HUD */
-Hooks.on("updateToken", (token) => {
+Hooks.on("updateToken", (token, changed, options) => {
   const actor = token.actor;
   if (actor) {
+    LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
     QuickActionHUD.onActorUpdate(actor);
     SquadHUD.onActorUpdate(actor);
   }

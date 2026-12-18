@@ -120,7 +120,7 @@ Activity messages are **collected, never sent individually**. `ctx._actMsgs` is 
 
 #### Temporary skill conversion (`relatedSkillConvert`)
 
-`relDuration` (`permanent` / `afterUse` / `afterClash` / `endOfTurn`) makes a conversion revert itself. Revert is accounted **by slot, never by item id**: `replaceSkillSlot()` returns the array of slots it changed, and one revert record is pushed per slot. Two different slots can hold the same enhanced form (基础槽 + 守备槽 both → 黎明将至); reverting by id would rewrite both. Same rule downstream: `_replaceCombatBagSkill(old, new, limit)` takes a limit (1 when reverting) so the 6-bag and the quick HUD don't get over-written either.
+`relDuration` supports `permanent`, `afterUse`, `afterClash`, `endOfTurn` and `untilRest`. Only `afterUse` enables the “大招就绪” sparkle. Temporary conversions revert by equipment slot. `replaceSkillSlot()` reports the affected slots and each gets its own revert record. For basic skills, `lcConvertedSlots` in the document update options tells each client which source cards to update in its local `CombatBag`. The hand and draw pile share those cards, so a conversion preserves both orders even when two slots share an enhanced form. Guard and E.G.O slots stay outside the bag.
 
 ### Buff/status extension point (`module/helpers/custom-buffs.mjs`)
 
