@@ -74,3 +74,46 @@ test("关闭对抗框不消耗资源，确认时按罪孽检查且只扣除一�
   assert.equal(await insufficient,false);
   assert.equal(casts,1);
 });
+
+test("确认对抗后从实际抽牌事件补位，同名技能只推进一次", async () => {
+  const { LimbusActorSheet } = await import("../module/sheets/actor-sheet.mjs");
+  const state = {slots:["a","a","b","c","d","e"],pool:["f","g"]};
+  const actor = {id:"bag-test"};
+  const sheet = {
+    actor, _combatBagState:state,
+    _advanceBagState:LimbusActorSheet.prototype._advanceBagState,
+    _drawNextFromPool:LimbusActorSheet.prototype._drawNextFromPool,
+  };
+  const hud = new BottomHUD();
+  const calls = [];
+  const tray = {
+    children:[0,1,2].map(i=>({animate(frames) {
+      calls.push([i,frames[0].transform]);
+      return {finished:Promise.resolve()};
+    }})),
+    classList:{add(){},remove(){}},
+  };
+  let finished;
+  const done = new Promise(resolve=>{finished=resolve});
+  Object.assign(hud,{
+    _bound:actor, _node:()=>tray, _onHudItemHoverEnd(){},
+    getData:async()=>state.slots.slice(0,3),
+    _paintSkills:ids=>calls.push(ids),
+    render:finished,
+  });
+  const previous = QuickActionHUD.instance;
+  QuickActionHUD.instance = hud;
+  globalThis.matchMedia = ()=>({matches:false});
+  try {
+    LimbusActorSheet.prototype._animateCombatSkillUse.call(sheet,1);
+    assert.ok(hud._refill);
+    await done;
+    assert.deepEqual(calls,[[1,"translateY(0)"],["a","b","c"],[1,"translateX(114px)"],[2,"translateX(114px)"]]);
+    assert.deepEqual(state.slots,["a","b","c","d","e","f"]);
+    assert.deepEqual(state.pool,["g"]);
+    assert.equal(hud._refill,null);
+  } finally {
+    QuickActionHUD.instance = previous;
+    delete globalThis.matchMedia;
+  }
+});

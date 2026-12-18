@@ -1985,9 +1985,16 @@ export class LimbusActorSheet extends ActorSheet {
     const state = this._combatBagState;
     if (!state || !state.slots[slotIndex]) return;
 
-    // 角色卡未打开：直接推进状态，不播放动画
-    if (!this.element?.length) {
+    // 同一张角色卡可能没有战斗栏。三个分支都在实际抽牌后通知 HUD。
+    const advance = () => {
+      if (this._combatBagState !== state) return;
       this._advanceBagState(slotIndex);
+      QuickActionHUD.instance?.onBagAdvanced?.(this.actor, slotIndex);
+    };
+
+    // 角色卡未打开：直接推进状态，不播放角色卡动画
+    if (!this.element?.length) {
+      advance();
       return;
     }
 
@@ -1996,7 +2003,7 @@ export class LimbusActorSheet extends ActorSheet {
 
     const $wraps = _wraps();
     if (slotIndex >= $wraps.length) {
-      this._advanceBagState(slotIndex);
+      advance();
       return;
     }
 
@@ -2031,7 +2038,7 @@ export class LimbusActorSheet extends ActorSheet {
     // ── 第3阶段（310ms后）：更新状态，重渲染，新牌淡入 ──────────────────
     setTimeout(() => {
       // 更新 bag 状态
-      this._advanceBagState(slotIndex);
+      advance();
 
       // 重置 wrapper 和内部 slot 的所有内联动画样式（不带动画）
       const $w2 = _wraps();

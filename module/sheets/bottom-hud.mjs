@@ -67,7 +67,7 @@ export class BottomHUD extends QuickActionHUD {
     buildSeal(q);
     const scale = () => {
       this._cancel();
-      host.style.setProperty("--scale", Math.min(1, innerWidth/1813, (innerHeight-6)/744));
+      host.style.setProperty("--scale", Math.min(.64, innerWidth/2570, (innerHeight-6)/744));
     };
     scale();
     this._events = new AbortController();
@@ -119,6 +119,7 @@ export class BottomHUD extends QuickActionHUD {
     this._panel = "";
     this._egoMode = false;
     this._slideFromSlot = null;
+    this._refill = null;
   }
 
   _hide() { this._unmount(); this._actor = null; }
@@ -149,12 +150,7 @@ export class BottomHUD extends QuickActionHUD {
     q("resolve").lastElementChild.textContent = data.panicResolve;
     q("panic").lastElementChild.textContent = data.panicFear;
     q("turnZone").hidden = !data.isMyTurn;
-    q("skills").innerHTML = data.basicSkills.map(({item,icon,slotIndex:i})=>
-      `<button class="skill qa-skill-slot" data-slot-index="${i}" ${i===2 || !item ? "disabled" : ""}
-        ${item ? `data-item-id="${item.id}" aria-label="${escape(item.name)}"` : ""}>
-        ${item ? `<span class="art"><img src="${escape(item.img)}" alt=""></span><img src="${escape(icon)}" alt="">` : ""}
-      </button>`).join("");
-    this._replaySlotSlide(this._element);
+    if (!this._refill) this._paintSkills(data);
     this._buffCardCtrls.forEach(c=>c.close?.());
     const badges = data.buffSlots.filter(b=>b.buff).map(({buff,icon})=>{
       const name = Array.from(buff.name ?? buff.type).slice(0,5);
@@ -192,6 +188,65 @@ export class BottomHUD extends QuickActionHUD {
     this._view(this._egoMode?"ego":this._panel);
   }
 
+
+  _paintSkills(data) {
+    this._node("skills").innerHTML = data.basicSkills.map(({item,icon,slotIndex:i})=>
+      `<button class="skill qa-skill-slot" data-slot-index="${i}" ${i===2 || !item ? "disabled" : ""}
+        ${item ? `data-item-id="${item.id}" aria-label="${escape(item.name)}"` : ""}>
+        ${item ? `<span class="art"><img src="${escape(item.img)}" alt=""></span><img src="${escape(icon)}" alt="">` : ""}
+      </button>`).join("");
+    this._replaySlotSlide(this._element);
+  }
+
+  // 基础技能由战斗袋的推进事件驱动，不再叠加原 HUD 的定时重绘。
+  _castFeedback(actor, itemId, slot) {
+    if (slot < 0) super._castFeedback(actor, itemId, slot);
+  }
+
+  async onBagAdvanced(actor, slot) {
+    if (this._bound !== actor || slot < 0 || slot > 1) return;
+    const tray = this._node("skills");
+    const used = tray.children[slot];
+    if (!used || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.render();
+      return;
+    }
+
+    // 只保留技能行，允许 AP、BUFF、罪孽资源在动画期间继续刷新。
+    const run = this._refill = {};
+    tray.classList.add("busy");
+    this._onHudItemHoverEnd(true);
+    try {
+      await used.animate([
+        {transform:"translateY(0)", filter:"brightness(1)"},
+        {transform:"translateY(-8px) scale(1.12)", filter:"brightness(1.8) drop-shadow(0 0 12px #ffbd36)", offset:.32},
+        {transform:"translateY(-84px) scale(.65)", opacity:0},
+      ], {duration:300, fill:"forwards", easing:"ease-in"}).finished;
+
+      if (this._refill !== run) return;
+      const data = await this.getData();
+      if (this._refill !== run) return;
+      this._paintSkills(data);
+      const moves = Array.from(tray.children).slice(slot).map((el, j) => {
+        const index = slot + j;
+        const opacity = index === 2 ? .37 : 1;
+        return el.animate([
+          {transform:"translateX(114px)", opacity:index === 2 ? 0 : index === 1 ? .37 : 1},
+          {transform:"translateX(-5px)", opacity, offset:.74},
+          {transform:"translateX(0)", opacity},
+        ], {duration:440, delay:45*j, easing:"ease-out", fill:"backwards"}).finished;
+      });
+      await Promise.all(moves);
+    } catch (error) {
+      if (error.name !== "AbortError") console.error("Limbus | 技能补位", error);
+    } finally {
+      if (this._refill === run) {
+        this._refill = null;
+        tray.classList.remove("busy");
+        this.render();
+      }
+    }
+  }
 
   _view(name) {
     const q = this._node;
@@ -284,7 +339,7 @@ export class BottomHUD extends QuickActionHUD {
       e.preventDefault();
       return toggleTitleCardLock(this._hudTitleCard);
     }
-    if (!el || el.disabled || this._casting || this._gesture || e.button!==0 || !e.isPrimary) return;
+    if (!el || el.disabled || this._refill || this._casting || this._gesture || e.button!==0 || !e.isPrimary) return;
     e.preventDefault();
     e.stopPropagation();
     this._onHudItemHoverEnd(true);
@@ -390,7 +445,7 @@ export class BottomHUD extends QuickActionHUD {
       const used = await this._castSkill(id,slot,hit?.id || "");
       if (used && actor===this._actor) {
         if (slot<0) this._view("");
-        else await new Promise(resolve=>setTimeout(resolve,430));
+        else if (!this._refill) await new Promise(resolve=>setTimeout(resolve,320));
       }
     } finally { this._casting = false; }
   }

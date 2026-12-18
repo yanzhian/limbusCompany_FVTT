@@ -935,6 +935,11 @@ export class QuickActionHUD extends Application {
     // _advanceBagStateManually，否则角色卡关闭时会推进两次，技能跳着走、
     // 看起来像被打乱。
 
+    this._castFeedback(actor, itemId, slotIndex);
+    return true;
+  }
+
+  _castFeedback(actor, itemId, slotIndex) {
     if (slotIndex < 0) {
       // 非战斗槽来源（EGO 等）：不属于 6-bag，没有补位概念，只播一次打出反馈
       this.element?.find(`.qa-ego-slot[data-item-id="${itemId}"]`).addClass("qa-skill-slot--casting");
@@ -955,7 +960,6 @@ export class QuickActionHUD extends Application {
       if (slotIndex >= 0) this._slideFromSlot = slotIndex;
       this.render(false);
     }, 430);
-    return true;
   }
 
   /**
