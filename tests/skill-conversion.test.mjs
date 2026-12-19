@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readySkillIds } from "../module/helpers/ready-sparkle.mjs";
+import { equipFromContainer, unequipStoredItem } from "../module/helpers/container-rules.mjs";
 
 globalThis.Actor = globalThis.ActorSheet = globalThis.Application = globalThis.ItemSheet = globalThis.Item = class {};
 globalThis.foundry = { abstract: { TypeDataModel: class {} }, utils: { deepClone: structuredClone } };
@@ -22,10 +23,12 @@ function setup(t, basic = ["a", "b", "c", "d", "e", "f"]) {
   const flags = {};
   actor.canUserModify = () => true;
   actor.getFlag = (_, key) => flags[key];
-  actor.update = async (patch, options) => {
+  actor.update = async (patch, options = {}) => {
     for (const [path, value] of Object.entries(patch)) {
-      const [root,,key] = path.split(".");
-      (root === "system" ? actor.system.skills : flags)[key] = value;
+      const [root, group, key, sub] = path.split(".");
+      if (root === "flags") flags[key] = value;
+      else if (sub) actor.system[group][key][sub] = value;
+      else actor.system[group][key] = value;
     }
     LimbusActorSheet.syncCombatBag(actor, options.lcConvertedSlots);
   };
@@ -39,12 +42,144 @@ function setup(t, basic = ["a", "b", "c", "d", "e", "f"]) {
   const convert = async (from, relDuration = "afterUse") => {
     const item = actor.items.get(from);
     item.system.activities = [{ trigger:"命中时", effects:[
-      {type:"relatedSkillConvert", relSkillName:"boost", relDuration},
+      {type:"relatedSkillConvert", relSkillName:actor.items.get("boost").name, relDuration},
     ]}];
     await ClashManager._applyActivities(item, "命中时", { owner:actor, _actMsgs:[] });
   };
   return { actor, bag, hud, convert };
 }
+
+function withBudget(t) {
+  const data = setup(t, ["a", null, "c", null, null, null]);
+  const { actor } = data;
+  const warnings = [];
+  globalThis.ui = { notifications: { warn: message => warnings.push(message) } };
+  game.i18n = { format: key => key };
+  const costs = { a: 10, c: 10, guard: 1, ego: 5, boost: 10 };
+  for (const item of actor.items) {
+    item.system.type = item.id === "guard" ? "defense" : item.id === "ego" ? "ego" : "basic";
+    item.getStellarCost = () => costs[item.id];
+  }
+  actor.items.get("guard").name = "守护者";
+  actor.items.get("boost").name = "黎明将至";
+  Object.assign(actor.system, { level: 1, equipment: {}, stellarMotes: { value: 5, max: 31 } });
+  actor.items.push({ id: "coat", uuid: "Actor.test.Item.coat", type: "equipment",
+    system: { subtype: "upper" }, getStellarCost: () => 5 });
+  return { ...data, warnings };
+}
+
+test("守护者 1 星芒转换为黎明将至 10 星芒，剩余 5 点仍可穿上装，转回后预算不变", async t => {
+  const { actor, convert, warnings } = withBudget(t);
+  assert.equal(actor._calcEquippedStellarCost(), 26);
+  await convert("guard");
+  assert.equal(actor.system.skills.defense, "boost");
+  assert.equal(actor._calcEquippedStellarCost(), 26);
+  assert.equal(actor.sheet._calcEquippedStellarCost(), 26);
+  await actor.equipToGrid("coat", 0);
+  assert.equal(actor.system.equipment.slot0, "coat");
+  assert.equal(actor.system.stellarMotes.value, 0);
+  await ClashManager._revertTempSkillConvertsOnUse(actor, "boost");
+  assert.equal(actor.system.skills.defense, "guard");
+  assert.equal(actor._calcEquippedStellarCost(), 31);
+  assert.deepEqual(warnings, []);
+});
+
+test("上装放回容器、守备永久转换、重新穿戴和长休后均按原技能计费", async t => {
+  const { actor, convert, warnings } = withBudget(t);
+  const coat = actor.items.get("coat");
+  const box = { id: "box", type: "container", parent: actor, system: { contents: [] },
+    async update(data) { this.system.contents = data["system.contents"]; } };
+  actor.items.push(box);
+  await actor.equipToGrid(coat.id, 0);
+  box.system.contents.push({ uuid: coat.uuid });
+  await unequipStoredItem(box, coat);
+  await convert("guard", "permanent");
+  await equipFromContainer(actor, coat, box.id, 3);
+  await ClashManager._revertTempSkillConverts(actor, "all");
+  assert.equal(actor.system.skills.defense, "boost");
+  assert.deepEqual(box.system.contents, []);
+  assert.equal(actor.system.equipment.slot3, coat.id);
+  assert.equal(actor.checkStellarCost(coat).current, 0);
+  await actor.unequipSkill("boost");
+  assert.equal(actor.system.stellarMotes.value, 1);
+  assert.equal(actor.system.skills.defense, null);
+  assert.deepEqual(warnings, []);
+});
+
+test("连续转换后角色卡快捷装备读取真实余额，转换回原技能后清理记录", async t => {
+  const { actor, convert } = withBudget(t);
+  await convert("guard", "permanent");
+  actor.items.push({ id: "next", type: "skill", system: { type: "defense" }, getStellarCost: () => 5 });
+  await actor.replaceSkillSlot("boost", "next");
+  assert.equal(actor.sheet._calcEquippedStellarCost(), 26);
+  actor.sheet.element = { find: () => ({ text: () => "0" }) };
+  const click = { currentTarget: { dataset: { itemId: "coat" } }, preventDefault() {} };
+  await actor.sheet._onQuickToggleEquip(click, "item");
+  assert.equal(actor.system.equipment.slot0, "coat");
+  await actor.replaceSkillSlot("next", "guard");
+  assert.deepEqual(actor.getFlag("limbusCompany_FVTT", "skillCostOrigins"), []);
+  await actor.sheet._onQuickToggleEquip(click, "item");
+  assert.equal(actor.system.stellarMotes.value, 5);
+});
+
+test("替换守备只退原来的 1 点，真正不足时有中文提示，换装后旧还原任务失效", async t => {
+  const { actor, convert, warnings } = withBudget(t);
+  await convert("guard");
+  await actor.equipToGrid("coat", 0);
+  const replacement = { type: "skill", id: "next", system: { type: "defense" }, getStellarCost: () => 5 };
+  actor.items.push(replacement);
+  await actor.equipSkill(replacement.id);
+  assert.match(warnings.pop(), /星芒不足.*5.*1\/31/);
+  assert.equal(actor.system.skills.defense, "boost");
+  assert.equal(readySkillIds(actor).size, 1);
+  await actor.unequipFromGrid(0);
+  await actor.equipSkill(replacement.id);
+  await ClashManager._revertTempSkillConvertsOnUse(actor, "boost");
+  assert.equal(actor.system.skills.defense, replacement.id);
+  assert.equal(actor._calcEquippedStellarCost(), 30);
+  assert.equal(actor.system.stellarMotes.value, 1);
+  assert.equal(readySkillIds(actor).size, 0);
+});
+
+test("基础、守备和 E.G.O 转为同一个形态后换位、卸下和还原，分别按原槽收费", async t => {
+  const { actor, convert } = withBudget(t);
+  actor.items.get("a").getStellarCost = () => 1;
+  await convert("a");
+  await convert("guard");
+  await convert("ego");
+  assert.equal(actor._calcEquippedStellarCost(), 17);
+  await actor.equipSkillToSlot("boost", 2, 0);
+  assert.equal(actor._calcEquippedStellarCost(), 17);
+  await actor.unequipSkill("boost", { kind: "ego", grade: "ZAYIN" });
+  assert.equal(actor.system.stellarMotes.value, 19);
+  assert.equal(actor.system.skills.defense, "boost");
+  assert.equal(actor.system.skills.basic[2], "boost");
+  await ClashManager._revertTempSkillConverts(actor, "all");
+  assert.equal(actor.system.skills.ego.ZAYIN, null);
+  assert.equal(actor.system.skills.defense, "guard");
+  assert.deepEqual(actor.system.skills.basic.slice(0, 3), ["c", null, "a"]);
+  assert.equal(actor._calcEquippedStellarCost(), 12);
+  assert.deepEqual(actor.getFlag("limbusCompany_FVTT", "skillCostOrigins"), []);
+});
+
+test("旧临时转换沿链找到来源，旧永久衍生卡仅在来源唯一时恢复，手动装备照原价计", t => {
+  const { actor } = withBudget(t);
+  const slot = { kind: "defense" };
+  actor.system.skills.defense = "boost";
+  actor.getFlag = (_, k) => k === "tempSkillConverts" ? [
+    { slot, from: "guard", to: "middle" }, { slot, from: "middle", to: "boost" },
+  ] : undefined;
+  assert.equal(actor._calcEquippedStellarCost(), 26);
+  actor.getFlag = () => undefined;
+  const target = actor.items.get("boost");
+  const source = actor.items.get("guard");
+  source.system.activities = [{ effects: [{ type: "relatedSkillConvert", relSkillName: target.name }] }];
+  assert.equal(actor._calcEquippedStellarCost(), 35);
+  target.system.noEquip = true;
+  assert.equal(actor._calcEquippedStellarCost(), 26);
+  actor.items.push({ ...source, id: "second", getStellarCost: () => 5 });
+  assert.equal(actor._calcEquippedStellarCost(), 35);
+});
 
 test("转换按来源槽同时更新 HUD、手牌与预备池，跨包重复抽到也一起还原", async t => {
   const {actor, bag, hud, convert} = setup(t);

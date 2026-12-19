@@ -7,6 +7,14 @@
  */
 
 import { CustomBuffRegistry, resolveBuffHandler, isTremorFamilyType, TREMOR_DEPENDENT_TYPES } from "../helpers/custom-buffs.mjs";
+import { conversionCostPatch, moveConversionPatch, skillSlotCost, skillSlotId } from "../helpers/skill-stellar.mjs";
+
+function warnStellar({ cost, current, max }) {
+  const key = "LIMBUSCOMPANY.Warning.NotEnoughStellar";
+  const msg = game.i18n.format(key, { cost, current, max });
+  ui.notifications.warn(msg && msg !== key ? msg : `星芒不足，无法装备（需要 ${cost} 星芒，当前 ${current}/${max}）`);
+}
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CharacterData — TypeDataModel（角色数据模型）
@@ -555,16 +563,12 @@ export class LimbusActor extends Actor {
       const item = itemId ? this.items.get(itemId) : null;
       total += item?.getStellarCost?.() ?? 0;
     }
-    for (const itemId of (sys.skills?.basic ?? [])) {
-      const item = itemId ? this.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
+    for (const [idx, id] of (sys.skills?.basic ?? []).entries()) {
+      total += skillSlotCost(this, { kind: "basic", idx }, id);
     }
-    const defenseId = sys.skills?.defense ?? null;
-    const defense   = defenseId ? this.items.get(defenseId) : null;
-    total += defense?.getStellarCost?.() ?? 0;
-    for (const itemId of Object.values(sys.skills?.ego ?? {})) {
-      const item = itemId ? this.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
+    if (sys.skills?.defense) total += skillSlotCost(this, { kind: "defense" });
+    for (const [grade, id] of Object.entries(sys.skills?.ego ?? {})) {
+      total += skillSlotCost(this, { kind: "ego", grade }, id);
     }
     return total;
   }
@@ -573,16 +577,16 @@ export class LimbusActor extends Actor {
    * 检查是否有足够星芒装备某个物品。
    * 以【上限 - 当前已装备总费用】动态计算剩余星芒，与 UI 显示保持一致，
    * 避免 stellarMotes.value 因数据迁移/直接编辑而与实际状态脱节。
-   * @param {LimbusItem} item
+   * @param {LimbusItem|null} item 卸下时传 null
    * @param {number}     [refund=0]  替换旧物品时可退还的星芒（旧物品仍在 equipped 列表中，需补偿）
    * @returns {{ canEquip: boolean, cost: number, current: number, max: number }}
    */
   checkStellarCost(item, refund = 0) {
-    const cost    = item.getStellarCost?.() ?? 0;
+    const cost    = item?.getStellarCost?.() ?? 0;
     const max     = 30 + (this.system.level ?? 1);
     const spent   = this._calcEquippedStellarCost();
-    const current = Math.max(0, max - spent);
-    return { canEquip: (current + refund) >= cost, cost, current, max };
+    const current = Math.max(0, max - spent + refund);
+    return { canEquip: current >= cost, cost, current, max };
   }
 
   /**
@@ -621,18 +625,12 @@ export class LimbusActor extends Actor {
 
     const prevItem = prevId ? this.items.get(prevId) : null;
     const refund   = prevItem?.getStellarCost?.() ?? 0;
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      const msg = game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max });
-      ui.notifications.warn(msg);
-      return;
-    }
-
-    // 先卸下该槽位原有装备（返还星芒）
-    if (prevId) await this.unequipFromGrid(slotIndex);
-
-    await this.spendStellarMotes(cost);
-    return this.update({ [`system.equipment.slot${slotIndex}`]: itemId });
+    const budget = this.checkStellarCost(item, refund);
+    if (!budget.canEquip) return warnStellar(budget);
+    return this.update({
+      [`system.equipment.slot${slotIndex}`]: itemId,
+      "system.stellarMotes.value": budget.current - budget.cost,
+    });
   }
 
   /**
@@ -643,8 +641,8 @@ export class LimbusActor extends Actor {
     const itemId = this.system.equipment[`slot${slotIndex}`];
     if (!itemId) return;
     const item = this.items.get(itemId);
-    if (item) await this.gainStellarMotes(item.getStellarCost?.() ?? 0);
-    return this.update({ [`system.equipment.slot${slotIndex}`]: null });
+    const { current } = this.checkStellarCost(null, item?.getStellarCost?.() ?? 0);
+    return this.update({ [`system.equipment.slot${slotIndex}`]: null, "system.stellarMotes.value": current });
   }
 
 
@@ -687,51 +685,37 @@ export class LimbusActor extends Actor {
     if (!item || item.type !== "skill") return;
     if (this._rejectNoEquip(item)) return;
 
-    const skillType = item.system.type;
-
-    // 提前计算旧技能退款（用于星芒校验）
-    let prevId = null;
-    if (skillType === "defense") {
-      prevId = this.system.skills.defense;
-    } else if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (!grade) return;
-      prevId = this.system.skills.ego[grade];
+    const kind = item.system.type;
+    if (kind === "defense") return this._changeSkillSlot({ kind }, item);
+    if (kind === "ego" && item.system.egoDiceRating) {
+      return this._changeSkillSlot({ kind, grade: item.system.egoDiceRating }, item);
     }
-    const refund = prevId ? (this.items.get(prevId)?.getStellarCost?.() ?? 0) : 0;
-
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      const msg = game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max });
-      ui.notifications.warn(msg);
-      return;
+    if (kind === "basic") {
+      const idx = this.system.skills.basic.findIndex(id => !id);
+      if (idx < 0) return ui.notifications.warn(game.i18n.localize("LIMBUSCOMPANY.Warning.SlotFull"));
+      return this.equipSkillToSlot(itemId, idx);
     }
+  }
 
-    if (skillType === "defense") {
-      if (prevId) await this.unequipSkill(prevId);
-      await this.spendStellarMotes(cost);
-      return this.update({ "system.skills.defense": itemId });
-    }
-
-    if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (prevId) await this.unequipSkill(prevId);
-      await this.spendStellarMotes(cost);
-      return this.update({ [`system.skills.ego.${grade}`]: itemId });
-    }
-
-    // 基础技能：找第一个空槽（无替换，无退款）
-    if (skillType === "basic") {
-      const slots = [...(this.system.skills.basic ?? [null, null, null, null, null, null])];
-      const emptyIdx = slots.findIndex(s => !s);
-      if (emptyIdx === -1) {
-        ui.notifications.warn(game.i18n.localize("LIMBUSCOMPANY.Warning.SlotFull"));
-        return;
-      }
-      slots[emptyIdx] = itemId;
-      await this.spendStellarMotes(cost);
-      return this.update({ "system.skills.basic": slots });
-    }
+  /** 手动换装按来源技能退款，槽位、余额和转换记录一起更新。 */
+  async _changeSkillSlot(slot, item) {
+    const prevId = skillSlotId(this, slot);
+    const id = item?.id ?? null;
+    if (prevId === id) return;
+    const budget = this.checkStellarCost(item, skillSlotCost(this, slot, prevId));
+    if (!budget.canEquip) return warnStellar(budget);
+    const patch = {
+      ...moveConversionPatch(this, slot),
+      "system.stellarMotes.value": budget.current - budget.cost,
+    };
+    if (slot.kind === "basic") {
+      const basic = [...this.system.skills.basic];
+      basic[slot.idx] = id;
+      patch["system.skills.basic"] = basic;
+    } else if (slot.kind === "ego") {
+      patch[`system.skills.ego.${slot.grade}`] = id;
+    } else patch["system.skills.defense"] = id;
+    return this.update(patch);
   }
 
   /**
@@ -742,7 +726,10 @@ export class LimbusActor extends Actor {
    */
   async equipSkillToSlot(itemId, targetSlot, fromSlot = -1) {
     const item = this.items.get(itemId);
-    if (!item || item.type !== "skill" || item.system.type !== "basic") return;
+    if (!Number.isInteger(targetSlot) || targetSlot < 0 || targetSlot > 5) return;
+    if (!Number.isInteger(fromSlot) || fromSlot < -1 || fromSlot > 5) return;
+    if (!item || item.type !== "skill") return;
+    if (fromSlot < 0 && item.system.type !== "basic") return;
     // 槽位间移动不算"装备"，衍生技能一旦上场就允许挪位
     if (fromSlot < 0 && this._rejectNoEquip(item)) return;
 
@@ -750,11 +737,14 @@ export class LimbusActor extends Actor {
 
     // ── 槽位间移动（来自另一个基础技能槽） ─────────────────────────────
     if (fromSlot >= 0 && fromSlot <= 5) {
-      if (fromSlot === targetSlot) return;
+      if (fromSlot === targetSlot || slots[fromSlot] !== itemId) return;
       const displaced = slots[targetSlot] ?? null;  // 目标槽原有技能
       slots[targetSlot] = itemId;
       slots[fromSlot]   = displaced;                // 交换（为 null 即清空）
-      return this.update({ "system.skills.basic": slots });
+      return this.update({
+        "system.skills.basic": slots,
+        ...moveConversionPatch(this, { kind: "basic", idx: fromSlot }, { kind: "basic", idx: targetSlot }),
+      });
     }
 
     // ── 来自技能列表 ────────────────────────────────────────────────────
@@ -764,57 +754,13 @@ export class LimbusActor extends Actor {
       return;
     }
 
-    // 星芒检查（含目标槽旧技能的退款）
-    const prevId   = slots[targetSlot];
-    const refund   = prevId ? (this.items.get(prevId)?.getStellarCost?.() ?? 0) : 0;
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      ui.notifications.warn(game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max }));
-      return;
-    }
-
-    // 目标槽已有技能则先卸下（退还星芒）
-    if (prevId) await this.unequipSkill(prevId);
-
-    // 重新读取（unequipSkill 会触发 update）
-    const refreshed = [...(this.system.skills.basic ?? [null, null, null, null, null, null])];
-    refreshed[targetSlot] = itemId;
-    await this.spendStellarMotes(cost);
-    return this.update({ "system.skills.basic": refreshed });
+    return this._changeSkillSlot({ kind: "basic", idx: targetSlot }, item);
   }
 
-  /**
-   * 卸下技能（通过物品 ID 查找并清除对应槽位）
-   * @param {string} itemId
-   */
-  async unequipSkill(itemId) {
-    const item = this.items.get(itemId);
-    if (!item) return;
-    const cost = item.getStellarCost?.() ?? 0;
-
-    const skillType = item.system.type;
-    if (skillType === "defense" && this.system.skills.defense === itemId) {
-      await this.gainStellarMotes(cost);
-      return this.update({ "system.skills.defense": null });
-    }
-
-    if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (grade && this.system.skills.ego[grade] === itemId) {
-        await this.gainStellarMotes(cost);
-        return this.update({ [`system.skills.ego.${grade}`]: null });
-      }
-    }
-
-    if (skillType === "basic") {
-      const slots = [...(this.system.skills.basic ?? [])];
-      const idx   = slots.indexOf(itemId);
-      if (idx !== -1) {
-        slots[idx] = null;
-        await this.gainStellarMotes(cost);
-        return this.update({ "system.skills.basic": slots });
-      }
-    }
+  /** 转换后卡面类型可能与实际装配槽不同，同一衍生形态也可能出现在多格。 */
+  async unequipSkill(itemId, slot = this.findSkillSlot(itemId)) {
+    if (!itemId || !slot || skillSlotId(this, slot) !== itemId) return;
+    return this._changeSkillSlot(slot, null);
   }
 
   // ─── 升级系统 ──────────────────────────────────────────────────────────
@@ -1590,6 +1536,7 @@ export class LimbusActor extends Actor {
       // Actor 的写权限，复用 ClashManager._safeDocUpdate 经 socket 委托 GM 执行
       const { ClashManager } = await import("../helpers/clash.mjs");
       // 只传来源槽号。各客户端的抽牌顺序独立，转换后的 ID 以实际写入结果为准。
+      Object.assign(updates, conversionCostPatch(this, slots, newItemId));
       const lcConvertedSlots = slots.filter(s => s.kind === "basic").map(s => s.idx);
       await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     }
@@ -1647,6 +1594,7 @@ export class LimbusActor extends Actor {
     }
 
     const { ClashManager } = await import("../helpers/clash.mjs");
+    Object.assign(updates, conversionCostPatch(this, [slot], itemId));
     const lcConvertedSlots = slot.kind === "basic" ? [slot.idx] : [];
     await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     return true;

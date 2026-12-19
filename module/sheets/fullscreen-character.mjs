@@ -662,7 +662,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       // 移动已有技能不消耗星芒。替换槽位时让 Actor 按旧物品的退款校验预算。
       if (target && source?.type === "skill" && target.dataset.slotType === source.system.type) {
         if (source.system.type === "basic") {
-          const from = this.actor.system.skills.basic.indexOf(source.id);
+          const from = data.fromSkillSlotType === "basic"
+            ? Number(data.fromSkillSlot) : this.actor.system.skills.basic.indexOf(source.id);
           return this.actor.equipSkillToSlot(source.id, Number(target.dataset.slotIndex), from);
         }
         if (source.system.type === "ego" && target.dataset.grade !== source.system.egoDiceRating) {
@@ -688,7 +689,11 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         ) {
           return this.actor.unequipFromGrid(data.fromEquipSlot);
         }
-        if (data.fromSkillSlotType && source.type === "skill") return this.actor.unequipSkill(source.id);
+        if (data.fromSkillSlotType && source.type === "skill") {
+          return this.actor.unequipSkill(source.id, this._skillSlot({
+            slotType: data.fromSkillSlotType, slotIndex: data.fromSkillSlot, grade: data.fromSkillGrade,
+          }));
+        }
         if (data.fromBag?.itemId === source.id) {
           const cell = event.target.closest(".cg-cell");
           if (cell) return this._onBagCellDrop($.Event(event, { currentTarget: cell }));

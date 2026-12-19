@@ -502,40 +502,13 @@ export class LimbusActorSheet extends ActorSheet {
   }
 
   _calcEquippedStellarCost() {
-    const sys = this.actor.system;
-    let total = 0;
-
-    for (const itemId of Object.values(sys.equipment ?? {})) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    for (const itemId of (sys.skills?.basic ?? [])) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    const defenseId = sys.skills?.defense ?? null;
-    const defense = defenseId ? this.actor.items.get(defenseId) : null;
-    total += defense?.getStellarCost?.() ?? 0;
-
-    for (const itemId of Object.values(sys.skills?.ego ?? {})) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    return total;
+    return this.actor._calcEquippedStellarCost();
   }
 
-  /** 读取 footer-stellar-val 判断剩余星芒是否能负担 item 的费用 */
-  _checkStellarBudget(item) {
-    const remaining = parseInt(this.element?.find(".footer-stellar-val").text()) || 0;
-    const cost = item.getStellarCost?.() ?? 0;
-    if (cost > remaining) {
-      ui.notifications.warn(`星芒不足：需要 ${cost}，当前剩余 ${remaining}`);
-      return false;
-    }
-    return true;
+  _skillSlot({ slotType, slotIndex, grade }) {
+    if (slotType === "basic") return { kind: "basic", idx: Number(slotIndex) };
+    if (slotType === "ego") return { kind: "ego", grade };
+    if (slotType === "defense") return { kind: "defense" };
   }
 
   /**
@@ -569,7 +542,6 @@ export class LimbusActorSheet extends ActorSheet {
         const grade = item.system?.egoDiceRating;
         if (!grade || sys.skills?.ego?.[grade]) return;      // 对应等级已占 → 不执行
       } else return;
-      if (!this._checkStellarBudget(item)) return;
       return this.actor.equipSkill(itemId);
     }
 
@@ -584,7 +556,6 @@ export class LimbusActorSheet extends ActorSheet {
     // 找第一个空格；没有空格就不执行
     const freeSlot = [...Array(9).keys()].find(i => !sys.equipment?.[`slot${i}`]);
     if (freeSlot === undefined) return;
-    if (!this._checkStellarBudget(item)) return;
     return this.actor.equipToGrid(itemId, freeSlot);
   }
 
@@ -685,7 +656,7 @@ export class LimbusActorSheet extends ActorSheet {
     });
     html.find(".skill-slot-wrap[data-item-id]").on("dblclick", (ev) => {
       const itemId = ev.currentTarget.dataset.itemId;
-      if (itemId) this.actor.unequipSkill(itemId);
+      if (itemId) this.actor.unequipSkill(itemId, this._skillSlot(ev.currentTarget.dataset));
     });
 
     // 图标本身也能中键锁定 Title 卡，不必先把鼠标挪到卡片上
@@ -978,6 +949,7 @@ export class LimbusActorSheet extends ActorSheet {
         type:              "Item",
         uuid:              item.uuid,
         fromSkillSlotType: slotType,
+        fromSkillGrade:    skillSlotEl.dataset.grade,
         fromSkillSlot:     slotType === "basic" ? slotIndex : -1,
       }));
       return;
@@ -1097,7 +1069,6 @@ export class LimbusActorSheet extends ActorSheet {
       }
 
       // 常规拖入：按装备逻辑处理（含星芒消耗）
-      if (!this._checkStellarBudget(owned)) return;
       await this.actor.equipToGrid(owned.id, slotIdx);
       return;
     }
@@ -1128,12 +1099,12 @@ export class LimbusActorSheet extends ActorSheet {
         const owned      = ownedItem ?? await this._importItemToActor(item);
         const targetSlot = parseInt(skillSlotWrap.data("slotIndex") ?? "0");
         const fromSlot   = parseInt(data.fromSkillSlot ?? "-1");
-        if (owned && this._checkStellarBudget(owned)) await this.actor.equipSkillToSlot(owned.id, targetSlot, isNaN(fromSlot) ? -1 : fromSlot);
+        if (owned) await this.actor.equipSkillToSlot(owned.id, targetSlot, isNaN(fromSlot) ? -1 : fromSlot);
       }
       // ── EGO / 守备：按类型自动匹配槽位 ──────────────────────────────
       else {
         const owned = ownedItem ?? await this._importItemToActor(item);
-        if (owned && this._checkStellarBudget(owned)) await this.actor.equipSkill(owned.id);
+        if (owned) await this.actor.equipSkill(owned.id);
       }
       return;
     }
@@ -1147,7 +1118,9 @@ export class LimbusActorSheet extends ActorSheet {
       }
       // 从技能槽拖回技能列表 = 快速卸下
       if (data.fromSkillSlotType) {
-        if (ownedItem) await this.actor.unequipSkill(ownedItem.id);
+        if (ownedItem) await this.actor.unequipSkill(ownedItem.id, this._skillSlot({
+          slotType: data.fromSkillSlotType, slotIndex: data.fromSkillSlot, grade: data.fromSkillGrade,
+        }));
         return;
       }
       // 已在角色中则不重复导入
@@ -1453,7 +1426,7 @@ export class LimbusActorSheet extends ActorSheet {
     if (!item) return;
 
     const menuItems = [
-      { name: "卸下",      icon: "<i class='fas fa-times'></i>",   callback: () => this.actor.unequipSkill(itemId) },
+      { name: "卸下",      icon: "<i class='fas fa-times'></i>",   callback: () => this.actor.unequipSkill(itemId, this._skillSlot(wrap.dataset)) },
       { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",    callback: () => item.sheet.render(true) },
       { name: "发起对抗",  icon: "<i class='fas fa-swords'></i>",  callback: () => {
           this._showClashDialog(item, -2);
