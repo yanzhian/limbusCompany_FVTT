@@ -25,7 +25,7 @@
       <div id="scene" title="双击拉近或还原镜头"><div class="portrait"></div></div>
       <div class="controls">
         <button id="leave" class="square" data-icon="close" title="关闭商店" aria-label="关闭商店"></button>
-        <button id="editLock" class="square" data-icon="lock" title="解锁店名" aria-label="解锁店名"></button>
+        <button id="editLock" data-gm class="square" data-icon="lock" title="解锁店名" aria-label="解锁店名"></button>
         <button id="more" class="square" title="更多操作" aria-label="更多操作" aria-expanded="false">⋮</button>
         <h1 id="shopName"></h1><input id="rename" maxlength="16" aria-label="店名" hidden>
         <button id="switch" class="square" title="切换立绘" aria-label="切换立绘">
@@ -35,13 +35,28 @@
           <button data-do="actor"><i data-icon="user"></i>切换玩家</button>
           <button data-do="history"><i data-icon="history"></i>交易记录</button>
           <button data-do="sort"><i data-icon="sort"></i>整理背包</button>
-          <button data-do="config"><i data-icon="settings"></i>商人设置</button>
-          <button data-do="manage" id="manage" hidden><i data-icon="plus"></i>上架商品</button>
+          <button data-gm data-do="restock" id="restock" aria-pressed="false"><i data-icon="stash"></i><span>补货模式</span></button>
+          <button data-gm data-do="config"><i data-icon="settings"></i>商人设置</button>
+          <button data-gm data-do="manage" id="manage" hidden><i data-icon="plus"></i>上架商品</button>
+          <a data-gm href="#pl" target="_blank" rel="noopener" title="在新标签页查看玩家视角"><i data-icon="user"></i>预览 PL 视角</a>
           <button data-do="expand"><i data-icon="expand"></i>切换全屏</button>
         </nav>
       </div>
+      <section id="directory" hidden aria-label="离线物品目录">
+        <header>
+          <h2>物品目录</h2>
+          <input type="search" id="itemSearch" placeholder="搜索物品或类别" aria-label="搜索物品或类别">
+          <button data-do="directory" data-icon="close" aria-label="收起物品目录"></button>
+        </header>
+        <div id="itemList"></div>
+        <small>拖到货架指定位置，或双击自动上架</small>
+      </section>
       <div class="identity"><h2 id="npc"></h2><span id="status"></span></div>
-      <div class="seal"><button class="action" id="deal" disabled><i data-icon="more"></i>成交<i data-icon="more"></i></button></div>
+      <div class="seal">
+        <button id="deal" class="bevel" disabled>成交</button>
+        <button id="catalog" class="bevel" data-do="directory" aria-expanded="false" hidden>物品目录</button>
+        <button id="finish" data-do="restock" hidden>退出补货</button>
+      </div>
       <section id="shelf">
         <div class="heading">
           <h2><i data-icon="transfer"></i>交易柜台</h2>

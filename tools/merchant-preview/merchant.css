@@ -1,7 +1,7 @@
 :root {
   color-scheme:dark; --text:#f1d3a8; --dim:#bea382; --bright:#ffe7bd; --gold:#ffc458;
   --line:#785632; --faint:#543b24; --paper:#1e150f; --mono:'Consolas','Liberation Mono',monospace;
-  --smith:url("smith.webp"); --eye:url("眼.webp");
+  --desk:url("desk.svg"); --smith:url("smith.webp"); --eye:url("眼.webp");
   --clip:polygon(0 8px,8px 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,0 calc(100% - 8px));
   font:500 17px/1.4 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;
 }
@@ -52,8 +52,6 @@ h2 .ico,h2 i{color:#d6a567}
 .seal{display:flex;align-items:center;justify-content:center;isolation:isolate}
 .seal:before,.seal:after{content:"";flex:1;height:11px;background:linear-gradient(90deg,#61432730,#c79552) left center/calc(100% - 7px) 1px no-repeat,linear-gradient(45deg,transparent 25%,#d5a15c 25% 75%,transparent 75%) right center/10px 10px no-repeat;clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%)}
 .seal:after{transform:scaleX(-1)}
-#deal i:last-child{transform:rotate(180deg)}
-.seal:has(:enabled){filter:drop-shadow(0 0 9px #ffb22866)}
 .step{display:flex;align-items:center;font:700 19px var(--mono);color:#f5dbac}
 .step button{width:29px;height:29px;background:#362413;border:1px solid #7c5328;font-size:15px}
 .step input{width:64px;text-align:center;user-select:all}
@@ -110,7 +108,7 @@ body,#stage{background:#0e0b0c}
   opacity:0;pointer-events:none;display:grid;place-items:center;
   transition:transform .58s cubic-bezier(.23,.65,.24,1),opacity .35s .18s;
   transform:translate(-25%,-22%) scale(2.2);
-  background:radial-gradient(#c3782838,#080606c7 68%),url("desk.svg") center/cover;
+  background:radial-gradient(#c3782838,#080606c7 68%),var(--desk) center/cover;
 }
 #world:before{content:"";position:absolute;inset:0;background:linear-gradient(#fbc27d14 1px,transparent 1px),linear-gradient(90deg,#fbc27d14 1px,transparent 1px);background-size:80px 80px;mask-image:radial-gradient(black,transparent 72%)}
 #token{border:4px solid #e9bd78;width:185px;height:185px;border-radius:50%;position:relative;background:var(--smith) center 8%/cover;box-shadow:0 0 0 6px #281804,0 0 0 8px #936f42,0 10px 50px #000}
@@ -147,16 +145,19 @@ body,#stage{background:#0e0b0c}
 #rename,#shopName{letter-spacing:2px;font-size:23px;font-weight:700;text-shadow:0 2px 4px black;line-height:38px;padding:0 10px}
 #rename{background:#100c09dd;width:412px}
 #menu{position:absolute;top:48px;left:148px;padding:10px;width:222px;background:#100c09fa;box-shadow:0 6px 23px #000;border:1px solid #96754c}
-#menu button{width:100%;padding:11px 18px;justify-content:start;gap:18px;font-size:21px}
-#menu button:hover,#selected button:hover{background:#654325}
+#menu :is(button,a){text-decoration:none;display:flex;align-items:center;color:inherit;font-weight:700;width:100%;padding:11px 18px;justify-content:start;gap:18px;font-size:21px}
+#menu :is(button,a):hover,#selected button:hover{background:#654325}
 .identity{position:absolute;top:508px;left:134px;right:148px;justify-content:space-between;text-shadow:0 2px 8px #000}
 .identity h2,#player{font-size:54px;font-weight:900;letter-spacing:1px;color:#efcda0}
 #status,#origin{background:#392212;font-size:25px;padding:3px 24px;color:#e3c297}
-.seal{position:absolute;top:610px;left:146px;width:744px;gap:22px}
-#deal{width:310px;height:74px;gap:42px;font-size:34px;letter-spacing:5px}
-#deal i{font-size:21px;letter-spacing:0}
-#deal:disabled{filter:saturate(.45);opacity:.75;background:linear-gradient(#fff1c5,#8e7047,#eed7ab)}
-#deal:disabled:before{inset:5px;background:#2d2215}
+/* 成交按钮保持参考图的比例与黑底。选中时只点亮字和边框。 */
+.seal{position:absolute;top:602px;left:146px;width:744px;gap:22px}
+.bevel{width:306px;height:92px;letter-spacing:.2em;text-indent:.2em;font-size:35px;
+  background:url("deal-frame.svg") center/100% 100% no-repeat;color:#ffe2a8;font-weight:900;
+  filter:drop-shadow(0 0 6px #df963560);text-shadow:0 0 10px #ffaa403b;transition:filter .15s,color .15s}
+.bevel:hover:enabled{filter:brightness(1.14) drop-shadow(0 0 9px #ffc87180)}
+.bevel:active:enabled{transform:translateY(2px)}
+.bevel:disabled{opacity:1;filter:brightness(.76);color:#b1a58c;text-shadow:none}
 #shelf{position:absolute;bottom:30px;left:146px;width:744px}
 .heading{padding:0 10px;height:54px;justify-content:start;gap:18px}
 .heading h2{font-size:25px;color:#ecd0a8}
@@ -228,3 +229,29 @@ footer #capacity:before{background-image:url("bag.webp");width:34px}
 #balance{border-top:1px solid var(--line);padding-top:17px}
 #tip,#toast{font-size:19px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* 离线舞台用桌面纹理表示被让出的场景区域。 */
+body:has(.restocking){background:linear-gradient(#0d09088a,#0d090873),var(--desk) center/cover fixed}
+#stage.restocking{background:transparent;pointer-events:none}
+.restocking :is(#merchant,#veil){pointer-events:auto}
+.restocking #veil{right:50%}
+.restocking #toast{left:25%}
+.restocking #merchant{background:#0e0b0c}
+.restocking.map #merchant{background:linear-gradient(transparent 30%,#0e0b0c 55%)}
+.restocking.map #world{pointer-events:none}
+.restocking #menu :is([data-do=actor],[data-do=sort]){display:none}
+.restocking #status,#menu button[aria-pressed=true]{color:var(--gold)}
+.restocking #shopGrid .cg-item-tile{cursor:grab}
+#catalog{font-size:29px}
+#finish{font-size:21px;color:#d2ab7a;border-bottom:1px solid var(--line);padding:6px}
+#directory{position:absolute;top:84px;left:146px;width:744px;height:423px;z-index:2;display:grid;
+  grid-template-rows:60px minmax(0,1fr) 42px;background:#110c09fa;border:2px solid #84623c;box-shadow:0 12px 56px #000a;padding:0 16px}
+#directory header{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line)}
+#itemSearch{margin-left:auto;font-size:19px;border:1px solid var(--line);padding:3px 12px;background:#21160e}
+#itemList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:64px;overflow:auto;column-gap:16px}
+#itemList button{justify-content:start;font-size:19px;border-bottom:1px solid var(--faint);cursor:grab;padding-right:8px}
+#itemList button:hover{background:#452c16}
+#itemList .money{margin-left:auto;font-size:17px}
+#itemList .thumb{width:56px;height:52px}
+#itemList span{pointer-events:none}
+#directory small{align-self:center;color:var(--dim);font-size:17px}

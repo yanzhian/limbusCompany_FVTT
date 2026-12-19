@@ -3,15 +3,17 @@ paths.history='M4 7a9.5 9.5 0 1 1-1 8M2 3v6h6m4-3v6l4 2';
 // 此素材的长边向右上方倾斜，竖放时要逆时针转正。
 artwork['equipment/烙印-义体.webp']=[1,2,-39,1.78];
 const $=id=>document.getElementById(id);
-const stage=$('stage'), storage='lc.merchant.card.v2';
+const stage=$('stage'), storage='lc.merchant.card.v3';
+// 仅用于离线演示。GM 的窗口模式不写入商人的数据，也不广播给 PL。
+const isGM=location.hash!=='#pl';
 const rarity=['','common','fine','epic','artistic','mythic'];
 const fmt=n=>n.toLocaleString('en-US');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const money=n=>`<span class="money" aria-label="${n} 眼">${fmt(n)}</span>`;
 const thumb=key=>`<span class="thumb"><img src="${ART[key]}" draggable="false" alt=""></span>`;
 const options=(entries,val)=>entries.map((s,i)=>`<option value="${i}" ${i===val?'selected':''}>${esc(s)}</option>`).join('');
-let lastQuote, selectedId, localPortrait, market, saved, who=0;
-let scale=1, gm=false, gesture, tipTimer, toastTimer, submitDialog;
+let lastQuote, pendingTrade, selectedId, localPortrait, market, saved, who=0;
+let scale=1, restocking=false, gesture, tipTimer, toastTimer, submitDialog;
 try {
   saved=localStorage.getItem(storage);
   if(!saved){
@@ -29,10 +31,21 @@ const locate=(side,id)=>inventory(side).find(p=>p.id===id);
 const unit=(side,p)=>unitPrice(vendor(),p,side==='shop');
 function receive(snapshot){
   if(!snapshot||snapshot===saved)return;
+  const next=JSON.parse(snapshot);
   saved=snapshot;
-  market=JSON.parse(snapshot);
-  lastQuote=null;
-  cancel();dismiss();draw();
+  // PL 的报价只在交易条件变化时失效。GM 移动货品不改变单价或数量。
+  const old=lastQuote&&locate(lastQuote.side,lastQuote.id);
+  const buy=lastQuote?.side==='shop';
+  const item=old&&(buy?next.vendor:next.players[who]).items.find(o=>o.id===old.id);
+  const unchanged=item&&!next.vendor.closed&&item.q===old.q&&item.key===old.key&&
+    unitPrice(next.vendor,item,buy)===unitPrice(vendor(),old,buy)&&
+    JSON.stringify(next.players[who])===JSON.stringify(player());
+  market=next;
+  cancel();
+  if(!unchanged)lastQuote=null;
+  if(pendingTrade&&unchanged)pendingTrade();
+  else dismiss();
+  draw();
 }
 window.addEventListener('storage',e=>{
   if(e.key===storage)receive(localStorage.getItem(storage));
@@ -106,7 +119,7 @@ function tile(side,p,rows,cols){
 }
 function paint(side){
   const node=$(side+'Grid'), shop=side==='shop', list=inventory(side);
-  if(shop&&vendor().closed&&!gm){
+  if(shop&&vendor().closed&&!restocking){
     node.className='list';node.innerHTML='<p class="empty">已打烊</p>';return;
   }
   const rows=shop?vendor().rows:rowsFor(list), cols=shop?vendor().cols:COLS;
@@ -123,11 +136,13 @@ function filterShelf(scroll=false){
     const hit=(!type||type===d.type)&&(d.name+TYPES[d.type]+TIERS[d.tier]).toLowerCase().includes(q);
     el.classList.toggle('muted',!hit);
     el.disabled=!hit;
+    if(!hit&&lastQuote?.id===el.dataset.id)lastQuote=null;
     if(hit){ n++; first??=el; }
   }
   if(scroll)$('shopView').scrollTop=first?.offsetTop??0;
   $('shopGrid').classList.toggle('no-results',!n&&!!(type||q));
   syncTrack();
+  refreshQuote();
 }
 
 function profile(){
@@ -192,9 +207,9 @@ function use(){
 }
 function refreshQuote(){
   const p=lastQuote&&locate(lastQuote.side,lastQuote.id);
-  if(!p||vendor().closed)lastQuote=null;
+  if(restocking||!p||vendor().closed)lastQuote=null;
   $('deal').disabled=!lastQuote;
-  $('deal').title=lastQuote?'查看报价 · '+info(p.key).name:'点击商品或将商品拖至右侧';
+  $('deal').title=lastQuote?(lastQuote.side==='shop'?'购买':'出售')+' · '+info(p.key).name:'请先选择要交易的物品';
   for(const el of $('shopGrid').querySelectorAll('[data-id]')){
     el.setAttribute('aria-pressed',el.dataset.id===lastQuote?.id);
   }
@@ -204,15 +219,21 @@ function draw(){
   const v=vendor();
   document.title=$('shopName').textContent=v.shop;
   $('npc').textContent=$('token').firstElementChild.textContent=v.name;
-  $('status').textContent=v.closed?'已打烊':'营业中';
-  $('manage').hidden=!gm;
+  $('status').textContent=restocking?'补货模式':v.closed?'已打烊':'营业中';
+  stage.classList.toggle('restocking',restocking);
+  $('restock').setAttribute('aria-pressed',restocking);
+  $('restock').lastElementChild.textContent=restocking?'退出补货':'补货模式';
+  $('customer').hidden=$('deal').hidden=restocking;
+  $('catalog').hidden=$('finish').hidden=$('manage').hidden=!restocking;
+  if(!restocking)directory(false);
   $('shopCash').textContent=fmt(v.funds);
-  paint('shop');paint('bag');
-  profile();equipment();filterShelf();refreshQuote();
+  paint('shop');filterShelf();
+  if(!restocking){paint('bag');profile();equipment()}
 }
 
 function hideTip(){clearTimeout(tipTimer);$('tip').hidden=true}
 function boot(){
+  if(!isGM)document.querySelectorAll('[data-gm]').forEach(el=>el.hidden=true);
   document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
   $('filter').innerHTML=options(['全部分类',...TYPES.slice(1)],0);
   fit();draw();
@@ -220,6 +241,7 @@ function boot(){
 }
 
 function modal(title,content,save){
+  pendingTrade=null;
   hideTip();
   menu(false);
   $('sheet').inert=true;
@@ -231,6 +253,7 @@ function modal(title,content,save){
   $('veil').querySelector('button').focus();
 }
 function dismiss(){
+  pendingTrade=null;
   $('sheet').inert=stage.classList.contains('away');
   $('veil').hidden=true;
   submitDialog=null;
@@ -247,6 +270,7 @@ $('form').onsubmit=e=>{
 const field=(label,name,value,min=0,max=9999999)=>`<label>${label}<input class="field" type="number" name="${name}" min="${min}" max="${max}" required value="${value}"></label>`;
 const confirmBtn=label=>`<button class="action" type="submit">${label}</button>`;
 function config(){
+  if(!isGM)return;
   const v=vendor();
   modal('商人设置',`
     <label>商人姓名<input class="field" name="npc" required maxlength="7" value="${esc(v.name)}"></label>
@@ -256,8 +280,7 @@ function config(){
     ${field('售价折扣（折）','rate',v.rate,1,10)}
     ${field('货架行数','rows',v.rows,5,120)}
     <label>打烊<input type="checkbox" name="closed" ${v.closed?'checked':''}></label>
-    <label>GM 管理货架<input type="checkbox" name="gm" ${gm?'checked':''}></label>
-    <small>立绘仅在本页预览。货架每行 12 格，超过 5 行可滚动。开启 GM 管理后，可拖动、右键改价或下架。</small>
+    <small>立绘仅在本页预览。货架每行 12 格，超过 5 行可滚动。更多菜单里可开启补货模式。</small>
     <div class="actions"><button type="button" data-do="reset" class="danger">${icon('reset')}恢复示例</button>${confirmBtn('应用设置')}</div>`, data=>{
       const cols=v.cols,rows=+data.get('rows');
       const items=v.items.some(p=>p.y+p.h>rows)?arrange(v.items,cols,rows):v.items;
@@ -274,11 +297,89 @@ function config(){
         else stage.style.removeProperty('--smith');
       }
       Object.assign(v,{name,funds:+data.get('cash'),rate:+data.get('rate'),closed:data.has('closed'),cols,rows,items});
-      gm=data.has('gm');
       persist();draw();
     });
 }
+// 补货只切换本窗口的视图。目录放在左侧，右侧完整留给场景和 FVTT 侧栏。
+function toggleRestock(){
+  if(!isGM)return;
+  cancel();
+  lastQuote=null;
+  restocking=!restocking;
+  draw();
+}
+function directory(show){
+  const open=show&&restocking;
+  $('directory').hidden=!open;
+  $('catalog').setAttribute('aria-expanded',open);
+  if(open){
+    renderDirectory();
+    $('itemSearch').focus();
+  }
+}
+function renderDirectory(){
+  const query=$('itemSearch').value.trim().toLowerCase();
+  $('itemList').innerHTML=Object.keys(CATALOG).map(key=>{
+    const d=info(key);
+    if(!(d.name+TYPES[d.type]).toLowerCase().includes(query))return '';
+    return `<button draggable="true" data-key="${key}" title="${d.name} · ${d.w} × ${d.h}">
+      ${thumb(key)}<span>${d.name}</span>${money(d.cost)}</button>`;
+  }).join('')||'<p class="empty">没有匹配的物品</p>';
+}
+function stockChanged(item){
+  if(!persist())return;
+  $('search').value='';
+  $('filter').value='0';
+  draw();
+  $('shopGrid').querySelector(`[data-id="${item.id}"]`)?.scrollIntoView({block:'nearest'});
+}
+function stock(key,at){
+  if(!restocking)return;
+  try {
+    const item=listItem(vendor(),key,at);
+    stockChanged(item);
+  } catch(err){notice(err.message)}
+}
+$('itemSearch').oninput=renderDirectory;
+$('itemList').ondblclick=e=>{
+  const item=e.target.closest('[data-key]');
+  if(item)stock(item.dataset.key);
+};
+// 模拟 Foundry 的 Item 拖放。离线目录的 UUID 仅在此页面中解析。
+const demoPrefix='Item.preview.';
+$('itemList').ondragstart=e=>{
+  const item=e.target.closest('[data-key]');
+  if(!item||!restocking)return;
+  e.dataTransfer.effectAllowed='copy';
+  e.dataTransfer.setData('text/plain',JSON.stringify({type:'Item',uuid:demoPrefix+item.dataset.key}));
+};
+$('shopView').ondragover=e=>{
+  if(!restocking||!e.dataTransfer.types.includes('text/plain'))return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect='copy';
+  $('shopView').classList.add('target');
+};
+$('itemList').ondragend=()=>$('shopView').classList.remove('target');
+$('shopView').ondragleave=e=>{
+  if(!$('shopView').contains(e.relatedTarget))$('shopView').classList.remove('target');
+};
+$('shopView').ondrop=e=>{
+  if(!restocking)return;
+  e.preventDefault();
+  $('shopView').classList.remove('target');
+  let data;
+  try{data=JSON.parse(e.dataTransfer.getData('text/plain'))}catch{return}
+  if(data?.type!=='Item'||typeof data.uuid!=='string')return;
+  if(!data.uuid.startsWith(demoPrefix))return notice('离线版只能读取本地物品目录');
+  const rect=$('shopGrid').getBoundingClientRect();
+  stock(data.uuid.slice(demoPrefix.length),{
+    x:Math.floor((e.clientX-rect.left)*vendor().cols/rect.width),
+    y:Math.floor((e.clientY-rect.top)*vendor().rows/rect.height)
+  });
+};
+
 function offerEdit(p){
+  if(!restocking)return;
   const v=vendor();
   modal(p?'编辑商品':'上架商品',`
     ${p?`<div class="detail">${thumb(p.key)}<h3>${info(p.key).name}</h3></div>`:
@@ -287,16 +388,9 @@ function offerEdit(p){
     ${field('库存','qty',p?.q??1,1,999)}
     <div class="actions">${p?'<button type="button" class="danger" data-do="unlist">下架商品</button>':''}${confirmBtn(p?'保存':'确认上架')}</div>`, data=>{
       const key=p?.key??data.get('key'), d=info(key);
-      const target=p??pieces([[key,0,0]])[0];
-      if(!p){
-        const spot=autoPlace(v.items,d.w,d.h,v.cols,v.rows);
-        if(!spot) throw Error('货架空间不足，可在设置中增加行数');
-        Object.assign(target,spot);
-        v.items.push(target);
-      }
+      const target=p??listItem(v,key);
       Object.assign(target,{q:d.stack?+data.get('qty'):1,price:+data.get('price')});
-      persist();draw();
-      $('shopView').scrollTop=$('shopGrid').querySelector(`[data-id="${target.id}"]`)?.offsetTop??0;
+      stockChanged(target);
     });
   const form=$('form').elements;
   form.qty.disabled=!info(p?.key??form.key.value).stack;
@@ -319,11 +413,12 @@ function details(side,p){
 }
 
 function inspect(side,p){
-  if(side==='shop'&&gm)return offerEdit(p);
+  if(side==='shop'&&restocking)return offerEdit(p);
   modal('物品详情',`<div class="detail">${thumb(p.key)}<div>${details(side,p)}</div></div>
     ${vendor().closed?'':confirmBtn(side==='shop'?'购买':'出售')}`,()=>openTrade(side,p));
 }
 function openTrade(side,p,spot,initial=1){
+  if(restocking||!p)return;
   if(vendor().closed)return notice('商店已打烊');
   const buy=side==='shop', action=buy?'购买':'出售', d=info(p.key);
   const line={side,id:p.id,spot,qty:Math.min(initial,p.q)};
@@ -366,6 +461,7 @@ function openTrade(side,p,spot,initial=1){
     }
     $('form').querySelector('[type=submit]').disabled=!$('reason').hidden;
   }
+  pendingTrade=quote;
   qty.oninput=quote;
   $('minus').onclick=()=>{qty.stepDown();quote()};
   $('plus').onclick=()=>{qty.stepUp();quote()};
@@ -403,12 +499,13 @@ function reset(){
     localPortrait=null;
     stage.style.removeProperty('--smith');
     $('scene').firstElementChild.classList.remove('local');
-    market=sampleMarket();gm=false;
+    market=sampleMarket();restocking=false;
     lastQuote=selectedId=null;
     persist();draw();filters(false);
   });
 }
 function leave(){
+  if(restocking)toggleRestock();
   hideTip();menu(false);
   stage.classList.remove('zoom');
   stage.classList.add('away');
@@ -439,6 +536,7 @@ $('deal').onclick=()=>{
   }
 };
 const actions={
+  restock:toggleRestock,directory:()=>directory($('directory').hidden),
   actor,config,reset,dismiss,use,history:historyPanel,manage:()=>offerEdit(),
   wear:()=>wear(selectedItem(),selectedItem().worn?null:undefined),
   sell:()=>openTrade('bag',selectedItem()),
@@ -458,13 +556,17 @@ stage.addEventListener('click',e=>{
   if(!$('veil').hidden)return;
   const ref=refAt(e.target);
   if(!ref)return;
-  if(ref.side==='shop')openTrade('shop',ref.p);
-  else showSelection(ref.p);
+  if(restocking)return;
+  if(ref.side==='bag')showSelection(ref.p);
+  lastQuote={side:ref.side,id:ref.p.id,qty:1};
+  refreshQuote();
 });
 stage.addEventListener('dblclick',e=>{
   if(suppressClick||!$('veil').hidden)return;
   const ref=refAt(e.target);
-  if(ref)openTrade(ref.side,ref.p);
+  if(!ref)return;
+  if(restocking)offerEdit(ref.p);
+  else openTrade(ref.side,ref.p);
 });
 
 function refAt(el){
@@ -494,7 +596,9 @@ stage.addEventListener('pointerover',e=>{
     const tip=$('tip'),r=ref.tile.getBoundingClientRect();
     tip.innerHTML=details(ref.side,ref.p);tip.hidden=false;
     const {x,y}=point({clientX:r.left,clientY:r.top});
-    tip.style.left=(x<stage.offsetWidth/2?x+r.width/scale+12:x-12-tip.offsetWidth)+'px';
+    const right=x+r.width/scale+12;
+    const limit=restocking?stage.offsetWidth/2:stage.offsetWidth;
+    tip.style.left=(x<stage.offsetWidth/2&&right+tip.offsetWidth<limit?right:x-12-tip.offsetWidth)+'px';
     tip.style.top=Math.max(5,Math.min(y,stage.offsetHeight-tip.offsetHeight-10))+'px';
   },400);
 });
@@ -542,7 +646,7 @@ function drag(e){
   const node=el?.closest('[data-side]');
   const to=node?.dataset.side, same=to===g.side;
   const grid=node?.classList.contains('grid');
-  const shift=same&&grid&&(to==='bag'||gm);
+  const shift=same&&grid&&(to==='bag'||restocking);
   const {p}=g,w=g.turn?p.h:p.w,h=g.turn?p.w:p.h;
   const cols=to==='shop'?vendor().cols:COLS;
   const cell=to==='shop'?62:60;
@@ -552,7 +656,7 @@ function drag(e){
   g.tile.classList.toggle('origin',shift);
   g.drop.remove();g.destination=null;
   g.target?.classList.remove('target');
-  const cross=el?.closest(g.side==='shop'?'#customer,.seal':'#merchant');
+  const cross=!restocking&&el?.closest(g.side==='shop'?'#customer,.seal':'#merchant');
   const slot=el?.closest('[data-slot]');
   if(cross){
     g.target=el.closest('.seal')??$(g.side==='shop'?'bagView':'shopView');
@@ -611,6 +715,8 @@ window.addEventListener('keydown',e=>{
     else if(!$('veil').hidden)dismiss();
     else if(!$('menu').hidden)menu(false);
     else if(!$('filters').hidden)filters(false);
+    else if(!$('directory').hidden)directory(false);
+    else if(restocking)toggleRestock();
     else if(!stage.classList.contains('away'))leave();
     return;
   }

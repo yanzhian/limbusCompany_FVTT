@@ -58,6 +58,20 @@ function arrange(items,cols=COLS,rows=200) {
   return placed;
 }
 
+// 与原版商人的 _listItem 一致，每次上架创建独立物品，落点不可用时自动排位。
+function listItem(vendor,key,at){
+  if(!Object.hasOwn(CATALOG,key))throw Error('物品不在离线目录中');
+  const {items,cols,rows}=vendor;
+  const [item]=pieces([[key,0,0]]);
+  const {w,h}=item;
+  const exact=at&&Number.isInteger(at.x)&&Number.isInteger(at.y)&&canPlace(items,at.x,at.y,w,h,cols,rows);
+  const spot=exact?{x:at.x,y:at.y}:autoPlace(items,w,h,cols,rows);
+  if(!spot)throw Error('货架空间不足，可在商人设置中增加行数');
+  Object.assign(item,spot);
+  items.push(item);
+  return item;
+}
+
 // 装备栏引用同一件背包物品。换位、卸下与售出都不产生副本。
 function equip(items,p,slot) {
   if (![1,2,3].includes(info(p.key).type)) throw Error('该物品无法装备');

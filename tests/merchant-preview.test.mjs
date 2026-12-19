@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { canPlace, autoPlace } from '../module/helpers/grid-layout.mjs';
 
 const load = name => readFileSync(new URL('../tools/' + name, import.meta.url), 'utf8');
-const { sampleMarket, prepareTrade, settle, equip, unequip, arrange } = runInNewContext(
+const { sampleMarket, listItem, prepareTrade, settle, equip, unequip, arrange } = runInNewContext(
   [load('camp-preview/catalog.js'), load('merchant-preview/market.js'),
-    '({sampleMarket, prepareTrade, settle, equip, unequip, arrange})'].join('\n'),
+    '({sampleMarket, listItem, prepareTrade, settle, equip, unequip, arrange})'].join('\n'),
   { crypto: { randomUUID }, structuredClone, canPlace, autoPlace }
 );
 function valid(items, cols, rows) {
@@ -89,4 +89,28 @@ test('打烊、格位不足、资金不足与错误数量都不能改变交易�
   const full={...v,items:[{x:0,y:0,w:12,h:5}]};
   assert.throws(()=>settle({...m,vendor:full},p,sell),/空格/);
   assert.equal(JSON.stringify(m),before);
+});
+
+test('GM 补货按落点独立上架，重叠和越界自动排位，玩家的背包、余额和成交记录不变', () => {
+  const m=sampleMarket(), v=m.vendor;
+  const before=JSON.stringify(m.players);
+  const spot={x:11,y:4};
+  const one=listItem(v,'band',spot), two=listItem(v,'band',spot);
+  assert.deepEqual([one.x,one.y,one.q,one.price],[11,4,1,35]);
+  assert.notEqual(one.id,two.id);
+  assert.notDeepEqual([two.x,two.y],[one.x,one.y]);
+  listItem(v,'wood',{x:12,y:5});
+  valid(v.items,12,5);
+  assert.equal(JSON.stringify(m.players),before);
+  assert.equal(v.funds,16405);
+  assert.equal(m.ledger.length,0);
+});
+
+test('未知商品或货架已满时补货不会改变库存', () => {
+  const {vendor:v}=sampleMarket();
+  v.items=[{x:0,y:0,w:12,h:5}];
+  const before=JSON.stringify(v);
+  assert.throws(()=>listItem(v,'unknown'),/目录/);
+  assert.throws(()=>listItem(v,'band',{x:11,y:4}),/空间不足/);
+  assert.equal(JSON.stringify(v),before);
 });
