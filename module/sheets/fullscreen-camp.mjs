@@ -36,7 +36,7 @@ function finishMove(id, rollback = false) {
   if (rollback && move.sheet.rendered && !move.sheet._closingCamp) move.sheet.render(false);
 }
 
-function previewMove(grid, msg, before) {
+export function previewMove(grid, msg, before) {
   const idx = grid.list.findIndex(p => p.uuid === msg.uuid);
   const entry = grid.list[idx];
   if (!entry) return;
@@ -61,7 +61,7 @@ function previewMove(grid, msg, before) {
   return { x: entry.x, y: entry.y, rotated: !!entry.rotated };
 }
 
-function gridView(grid, ui, stripeId) {
+export function gridView(grid, ui, stripeId) {
   const { key, cols, rows, lockedSet, list, box } = grid;
   const cell = box ? Math.min(90, 388 / cols, 424 / rows) : key === "wh" ? 672 / Math.max(cols, rows) : 609 / 8;
   const equipped = new Set(Object.values(grid.actor.system.equipment ?? {}));

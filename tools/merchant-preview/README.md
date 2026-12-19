@@ -19,7 +19,7 @@
 
 ## 修改原型
 
-- `template.html` 和 `merchant.css` 控制分屏、立绘、玩家面板与交易弹窗。源码包的模板名是 `index.html`。`deal-frame.svg` 是根据参考图绘制的成交按钮底框。
+- `template.html` 和 `merchant.css` 控制分屏、立绘、玩家面板与交易弹窗。源码包的模板名是 `index.html`。源码包中的 `deal-frame.svg` 与系统的 `assets/merchant-deal.svg` 共用同一张按钮底框。
 - `market.js` 定义示例商人、玩家状态、价格、补货、交易和装备规则。`merchant.js` 负责交互与显示。
 - 在仓库根目录执行 `node tools/merchant-preview/build.mjs` 重新生成单页和源码目录。使用 `node --test tests/merchant-preview.test.mjs` 运行交易与补货测试。
 

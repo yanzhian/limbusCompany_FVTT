@@ -18,7 +18,8 @@
   "styles": [
     "styles/limbusCompany_FVTT.css",
     "styles/fullscreen-character.css",
-    "styles/fullscreen-camp.css"
+    "styles/fullscreen-camp.css",
+    "styles/fullscreen-merchant.css"
   ],
   "languages": [
     {

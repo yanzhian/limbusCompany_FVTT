@@ -330,6 +330,8 @@ function _onPointerUp(ev) {
   // 的投放点。表格模式用的是原生 HTML5 拖放，那些地方早有 drop 处理器；
   // 网格模式走的是本模块的指针拖放，不合成事件的话就石沉大海——
   // "网格模式没法把装备拖进装备栏"就是这么来的。
+  // 商店跨栏拖放先询价，落点已被占用时可以自动排位。普通网格仍走原有流程。
+  if (drag.adapter.onRelease?.(drag.payload, hover, drag.rotated, ev)) return;
   if (!hover) { _dropOutside(drag, ev); return; }
   if (!hover.ok) return;                            // 缝隙 / 越界 / 重叠：原样退回
 

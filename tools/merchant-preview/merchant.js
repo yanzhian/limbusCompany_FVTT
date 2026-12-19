@@ -1,7 +1,5 @@
 'use strict';
 paths.history='M4 7a9.5 9.5 0 1 1-1 8M2 3v6h6m4-3v6l4 2';
-// 此素材的长边向右上方倾斜，竖放时要逆时针转正。
-artwork['equipment/烙印-义体.webp']=[1,2,-39,1.78];
 const $=id=>document.getElementById(id);
 const stage=$('stage'), storage='lc.merchant.card.v3';
 // 仅用于离线演示。GM 的窗口模式不写入商人的数据，也不广播给 PL。

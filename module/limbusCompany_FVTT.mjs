@@ -30,6 +30,7 @@ import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
+import { LimbusFullscreenMerchantSheet } from "./sheets/fullscreen-merchant.mjs";
 import { LimbusFullscreenCampSheet } from "./sheets/fullscreen-camp.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
@@ -177,6 +178,12 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.Merchant",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenMerchantSheet, {
+    types:       ["merchant"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.MerchantFullscreen",
+  });
+
   Actors.registerSheet("limbusCompany_FVTT", LimbusCampSheet, {
     types:       ["camp"],
     makeDefault: true,
@@ -189,8 +196,13 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.CampFullscreen",
   });
 
-  // 只给新建且选用全屏模板的营地初始化尺寸，已有营地和原版模板都沿用旧值。
+  // 只给新建且选用全屏模板的商人和营地初始化尺寸。
   Hooks.on("preCreateActor", (actor, data) => {
+    if (actor.type === "merchant" && !data.system?.shelfSize && !data.system?.shelfContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.merchant;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenMerchantSheet")
+        actor.updateSource({ "system.shelfSize": { width: 12, height: 5 } });
+    }
     if (actor.type !== "camp" || data.system?.warehouseSize) return;
     const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.camp;
     if (sheetId === "limbusCompany_FVTT.LimbusFullscreenCampSheet")
@@ -1501,6 +1513,7 @@ async function _preloadTemplates() {
   const templatePaths = [
     // Actor sheets
     "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-merchant.hbs",
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",

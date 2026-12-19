@@ -65,7 +65,7 @@ const artwork = {
   "equipment/W公司-次元刀.webp": [4, 1, 44, 3.33],
   "equipment/烙印工坊-晨炎.webp": [4, 1, -45, 3.46],
   "equipment/四协会-匕首.webp": [2, 1, 43, 1.72],
-  "equipment/烙印-义体.webp": [1, 2, 37, 1.78],
+  "equipment/烙印-义体.webp": [1, 2, -39, 1.78],
   "equipment/木棍.webp": [2, 1, 55, 1.93],
   "material/建材箱.webp": [3, 2, 0, 1.22],
   "material/工具箱.webp": [2, 1, 0, 1.43],

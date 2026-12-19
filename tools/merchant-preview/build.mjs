@@ -23,7 +23,7 @@ for (const [file, code] of Object.entries(files)) {
   const tag = css ? 'style' : 'script';
   html = html.replace(marker, () => `<${tag}>\n${code}\n</${tag}>`);
 }
-for (const [name, file] of [['desk.svg','../../assets/camp-desk.svg'],['deal-frame.svg','deal-frame.svg']]) {
+for (const [name, file] of [['desk.svg','../../assets/camp-desk.svg'],['deal-frame.svg','../../assets/merchant-deal.svg']]) {
   const bytes=readFileSync(join(here,file));
   save(name,bytes);
   html=html.replaceAll(`url("${name}")`, () => `url("data:image/svg+xml;base64,${bytes.toString('base64')}")`);

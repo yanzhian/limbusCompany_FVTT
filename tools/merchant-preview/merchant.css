@@ -50,8 +50,6 @@ h2 .ico,h2 i{color:#d6a567}
 .thumb{width:74px;height:72px;display:grid;place-items:center;position:relative;overflow:hidden;flex:none}
 .thumb img{width:100%;height:100%;max-width:100%;max-height:100%;position:absolute;filter:drop-shadow(1px 2px 2px #000)}
 .seal{display:flex;align-items:center;justify-content:center;isolation:isolate}
-.seal:before,.seal:after{content:"";flex:1;height:11px;background:linear-gradient(90deg,#61432730,#c79552) left center/calc(100% - 7px) 1px no-repeat,linear-gradient(45deg,transparent 25%,#d5a15c 25% 75%,transparent 75%) right center/10px 10px no-repeat;clip-path:polygon(0 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,0 100%)}
-.seal:after{transform:scaleX(-1)}
 .step{display:flex;align-items:center;font:700 19px var(--mono);color:#f5dbac}
 .step button{width:29px;height:29px;background:#362413;border:1px solid #7c5328;font-size:15px}
 .step input{width:64px;text-align:center;user-select:all}
@@ -150,14 +148,14 @@ body,#stage{background:#0e0b0c}
 .identity{position:absolute;top:508px;left:134px;right:148px;justify-content:space-between;text-shadow:0 2px 8px #000}
 .identity h2,#player{font-size:54px;font-weight:900;letter-spacing:1px;color:#efcda0}
 #status,#origin{background:#392212;font-size:25px;padding:3px 24px;color:#e3c297}
-/* 成交按钮保持参考图的比例与黑底。选中时只点亮字和边框。 */
+/* 文字与边框分离，按原图比例缩放。 */
 .seal{position:absolute;top:602px;left:146px;width:744px;gap:22px}
-.bevel{width:306px;height:92px;letter-spacing:.2em;text-indent:.2em;font-size:35px;
-  background:url("deal-frame.svg") center/100% 100% no-repeat;color:#ffe2a8;font-weight:900;
-  filter:drop-shadow(0 0 6px #df963560);text-shadow:0 0 10px #ffaa403b;transition:filter .15s,color .15s}
-.bevel:hover:enabled{filter:brightness(1.14) drop-shadow(0 0 9px #ffc87180)}
+.bevel{width:306px;height:92px;letter-spacing:.1em;text-indent:.1em;font-size:38px;
+  background:url("deal-frame.svg") center/100% 100% no-repeat;color:#e3c69f;font-weight:700;
+  text-shadow:0 2px 0 #624d36;transition:filter .15s,color .15s}
+.bevel:hover:enabled{filter:brightness(1.14)}
 .bevel:active:enabled{transform:translateY(2px)}
-.bevel:disabled{opacity:1;filter:brightness(.76);color:#b1a58c;text-shadow:none}
+.bevel:disabled{opacity:1;filter:brightness(.68);color:#b1a58c;text-shadow:none}
 #shelf{position:absolute;bottom:30px;left:146px;width:744px}
 .heading{padding:0 10px;height:54px;justify-content:start;gap:18px}
 .heading h2{font-size:25px;color:#ecd0a8}

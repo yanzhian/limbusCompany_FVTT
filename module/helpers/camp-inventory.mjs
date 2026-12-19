@@ -86,7 +86,7 @@ export function sameStack(a, b) {
 }
 
 // 复制整个容器树，子物品先落地以重写 UUID。目标放置成功后才移除源物品。
-async function copyTree(item, target, quantity, copies, originals, seen = new Set()) {
+export async function copyTree(item, target, quantity, copies, originals, seen = new Set()) {
   if (!item || seen.has(item.uuid)) throw Error("容器内有失效或重复的物品，已取消转移。");
   seen.add(item.uuid);
   const data = item.toObject();
