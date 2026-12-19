@@ -29,10 +29,26 @@
   <div data-ui="stage">
     <main>
       <section data-ui="merchant" aria-label="商人">
-        <div data-ui="scene" title="双击拉近或还原镜头"><img class="portrait" src="{{merchant.img}}" alt=""></div>
+        <div data-ui="scene" title="双击商人拉近或还原镜头，双击空白处关闭">
+          <img class="portrait" src="{{merchant.img}}" alt="">
+          {{#if isGM}}<button type="button" data-ui="editPortrait" hidden><span></span></button>{{/if}}
+        </div>
         <div class="controls">
           <button type="button" data-ui="leave" class="square" data-icon="close" title="关闭商店"></button>
-          {{#if isGM}}<button type="button" data-ui="editLock" class="square" data-icon="lock" title="编辑店名"></button>{{/if}}
+          {{#if isGM}}
+          <button type="button" data-ui="editLock" class="square" aria-label="锁定编辑" aria-pressed="true" title="解锁编辑">
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+              <g class="shut">
+                <path d="M6 11V8a6 6 0 1 1 12 0v3" fill="none" stroke="currentColor" stroke-width="2.3"/>
+                <rect x="2" y="10" width="20" height="12" rx="1.6" fill="currentColor"/>
+              </g>
+              <g class="open">
+                <path d="M12 11V7a4.8 4.8 0 1 1 9.6 0v2" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                <rect x="1" y="10" width="15" height="12" rx="1.6" fill="currentColor"/>
+              </g>
+            </svg>
+          </button>
+          {{/if}}
           <button type="button" data-ui="more" class="square" title="更多操作">⋮</button>
           <h1 data-ui="shopName">{{shopName}}</h1>
           {{#if isGM}}<input data-ui="rename" maxlength="16" aria-label="店名" value="{{shopName}}" hidden>{{/if}}
@@ -47,13 +63,18 @@
             <button type="button" data-act="history"><i data-icon="book"></i>交易记录</button>
             {{#if isGM}}
               <button type="button" data-act="stock"><i data-icon="stash"></i>{{#if restocking}}退出补货{{else}}补货模式{{/if}}</button>
+              <button type="button" data-act="sale"><i aria-hidden="true">%</i>打折<small>{{#if sale.enabled}}{{sale.rate}} 折{{else}}关闭{{/if}}</small></button>
               <button type="button" data-act="config"><i data-icon="settings"></i>商人设置</button>
               <button type="button" data-act="picture"><i data-icon="focus"></i>更换立绘</button>
             {{/if}}
             <div data-ui="native"></div>
           </nav>
         </div>
-        <div class="identity"><h2>{{merchant.name}}</h2><span data-ui="status">{{#if restocking}}补货模式{{else}}{{#if closed}}已打烊{{else}}营业中{{/if}}{{/if}}</span></div>
+        <div class="identity">
+          <h2 data-ui="merchantName">{{merchant.name}}</h2>
+          {{#if isGM}}<input data-ui="renameMerchant" aria-label="商人姓名" value="{{merchant.name}}" hidden>{{/if}}
+          <span data-ui="status">{{#if restocking}}补货模式{{else}}{{#if closed}}已打烊{{else}}营业中{{#if sale.enabled}} · {{sale.rate}} 折{{/if}}{{/if}}{{/if}}</span>
+        </div>
         <div class="seal">
           {{#if restocking}}
             <button type="button" class="bevel" data-act="stock">退出补货</button>
@@ -123,7 +144,7 @@
       <div class="dialogHead"><h2>{{quote.action}}确认</h2><button type="button" data-act="dismiss" data-icon="close" title="关闭弹窗"></button></div>
       <div data-ui="form">
         <div class="detail"><span class="thumb"><img src="{{quote.img}}" alt=""></span>
-          <div><h3>{{quote.name}}</h3><p>{{quote.kind}}　{{quote.available}} {{quote.max}}</p><p>单价　<span class="money">{{quote.unit}}</span></p></div>
+          <div><h3>{{quote.name}}</h3><p>{{quote.kind}}　{{quote.available}} {{quote.max}}</p><p>单价{{#if quote.buy}}{{#if sale.enabled}}（{{sale.rate}} 折）{{/if}}{{/if}}　<span class="money">{{quote.unit}}</span></p></div>
         </div>
         {{#if quote.worn}}<small class="warn">成交后将自动卸下这件装备。</small>{{/if}}
         <div class="summary">交易数量<div class="step">

@@ -5,6 +5,7 @@ import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-gri
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { chaosMarks, groupSkills, resistance, gradeName, editFields, statusBadge, shieldMeter } from "./fullscreen-data.mjs";
 import { captureSheetView, playSheetMotion } from "./fullscreen-motion.mjs";
+import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
 import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
 
@@ -18,17 +19,6 @@ function plainText(html) {
   const template = document.createElement("template");
   template.innerHTML = html.replace(/<br\s*\/?\s*>|<\/p>/gi, "\n");
   return template.content.textContent.trim();
-}
-
-// Tokenizer 会在捕获阶段拦截 data-edit 点击。全屏卡需要先排除拖动，再调用模组。
-function portraitTokenizer() {
-  const mod = game.modules?.get("vtta-tokenizer");
-  if (!mod?.active) return null;
-  const api = typeof mod.api?.tokenizeActor === "function" ? mod.api : globalThis.Tokenizer;
-  if (typeof api?.tokenizeActor !== "function") return null;
-  // 与 Tokenizer 自带的角色卡入口使用相同的玩家权限判断。
-  if (game.user.can?.("FILES_UPLOAD") === false && game.settings.get("vtta-tokenizer", "disable-player")) return null;
-  return api;
 }
 
 function bindPortrait(sheet, el) {
@@ -106,30 +96,11 @@ function bindPortrait(sheet, el) {
   };
   art.onclick = async (event) => {
     if (art.disabled || !sheet.isEditable || !sheet._editUnlocked || (event.detail && ignoreClick)) return;
-    if (tokenizer && !event.shiftKey) {
-      try {
-        const token = sheet.token;
-        if (token && typeof tokenizer.tokenizeSceneToken === "function") {
-          await tokenizer.tokenizeSceneToken({ actor, token });
-        } else {
-          await tokenizer.tokenizeActor(actor);
-        }
-        return;
-      } catch (error) {
-        console.warn("limbusCompany_FVTT | Tokenizer 启动失败", error);
-        ui.notifications.warn("Tokenizer 启动失败，已切换到文件选择器。");
+    return editPortrait(sheet, event, (path) => {
+      if (sheet.isEditable && sheet._editUnlocked && !art.disabled) {
+        return actor.update({ img: path, [portraitFlag]: { x: 0.5, y: 0.5 } });
       }
-    }
-    const Picker = foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
-    new Picker({
-      type: "image",
-      current: actor.img,
-      callback: (path) => {
-        if (sheet.isEditable && sheet._editUnlocked && !art.disabled && path) {
-          actor.update({ img: path, [portraitFlag]: { x: 0.5, y: 0.5 } });
-        }
-      },
-    }).render(true);
+    });
   };
   image.onload = position;
   sheet._portraitObserver = new ResizeObserver(position);

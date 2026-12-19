@@ -1,4 +1,5 @@
 import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
+import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
 import { gridView, previewMove } from "./fullscreen-camp.mjs";
 import { icon } from "./camp-art.mjs";
 import { ensureMerchantStyles, ensureCampStyles } from "./fullscreen-styles.mjs";
@@ -89,7 +90,10 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       merchant = this.actor,
       isGM = game.user.isGM,
       player = this._myChar();
-    if (!isGM) v.restocking = false;
+    if (!isGM) {
+      v.restocking = false;
+      this._editDraft = null;
+    }
     if (v.charId !== player?.id) {
       v.charId = player?.id;
       v.selection = this._quote = null;
@@ -118,6 +122,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       player,
       cash: fmt(cash),
       funds: fmt(merchant.system.merchantCurrency),
+      sale: merchant.system.sale,
       quote: this._quote,
       boxIcon: icon("box"),
       shopName: merchant.getFlag(SYSTEM, "shopName") || "商店",
@@ -229,6 +234,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
     }
     this._camera = this._shopToken = this._quote = this._view.selection = null;
     this._view.restocking = false;
+    this._editDraft = null;
     try {
       await super.close({ ...options, animate: false, submit: false, force: true });
     } finally {
@@ -265,27 +271,12 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       v.portrait = !root.classList.toggle("map");
       root.classList.remove("zoom");
       el.switch.setAttribute("aria-pressed", v.portrait);
+      this._syncEdit();
       panSheetView(this._camera, false, OPEN_MS);
     };
-    el.scene.ondblclick = () => {
-      const zoom = root.classList.toggle("zoom");
-      if (!this._camera || !root.classList.contains("map")) return;
-      const { focus } = this._camera;
-      const target = this._shopToken ?? this.actor.getActiveTokens?.(false)?.find((t) => t.visible);
-      const scale = Math.min(CONFIG.Canvas?.maxZoom ?? 3, focus.scale * 1.35);
-      const factor = 1 - focus.scale / scale;
-      const close =
-        zoom && target?.center
-          ? {
-              scale,
-              x: focus.x + (target.center.x - focus.x) * factor,
-              y: focus.y + (target.center.y - focus.y) * factor,
-            }
-          : focus;
-      panSheetView({ ...this._camera, focus: close }, false, 360);
-    };
+    root.addEventListener("dblclick", (e) => this._onDoubleClick(e), { signal });
     el.more.onclick = () => this._menu();
-    if (el.editLock) this._rename();
+    if (el.editLock) this._bindEdit();
     el.find.onclick = () => {
       v.filters = !v.filters;
       el.filters.hidden = !v.filters;
@@ -356,10 +347,9 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         if (e.key === "Escape") {
           if (this._quote) this._dismiss();
           else if (!el.menu.hidden) el.menu.hidden = true;
-          else if (el.rename && !el.rename.hidden) {
-            el.rename.hidden = true;
-            el.shopName.hidden = false;
-            el.editLock.innerHTML = icon("lock");
+          else if (this._editDraft) {
+            this._editDraft = null;
+            this._syncEdit();
           } else if (v.filters) el.find.click();
           else if (v.restocking) this._action("stock");
           else this.close();
@@ -700,31 +690,126 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       el.native.append(btn);
     }
   }
-  _rename() {
-    const { rename, shopName, editLock } = this._el;
-    editLock.onclick = async () => {
-      if (!game.user.isGM) return;
-      const edit = rename.hidden;
-      if (!edit) {
-        const name = rename.value.trim();
-        if (!name) return ui.notifications.warn("店名不能为空。");
-        await this.actor.setFlag(SYSTEM, "shopName", name);
-        shopName.textContent = name;
+  _onDoubleClick(event) {
+    if (event.button !== 0 || this._quote || GridDnD.dragging) return;
+    const { target, clientX: x, clientY: y } = event;
+    const root = this._root;
+    if (target === this._el.scene) {
+      if (!root.classList.contains("map")) {
+        if (!this._editDraft) root.classList.toggle("zoom");
+        return;
       }
-      rename.hidden = !edit;
-      shopName.hidden = edit;
-      editLock.innerHTML = icon(edit ? "unlock" : "lock");
-      if (edit) {
-        rename.value = shopName.textContent;
-        rename.focus();
-        rename.select();
+      // 透明场景覆盖画布。只在商人 Token 范围内拉近，旁边的空地与卡片留白都可关闭。
+      const token = this._shopToken ?? this.actor.getActiveTokens?.(false)?.find((t) => t.visible);
+      const board = globalThis.canvas;
+      const point =
+        board?.canvasCoordinatesFromClient?.({ x, y }) ??
+        board?.clientCoordinatesToCanvas?.({ x, y }) ??
+        board?.stage?.worldTransform?.applyInverse({ x, y });
+      if (
+        this._camera &&
+        token?.visible &&
+        point &&
+        Math.abs(point.x - token.center.x) <= token.w / 2 &&
+        Math.abs(point.y - token.center.y) <= token.h / 2
+      ) {
+        const zoom = root.classList.toggle("zoom");
+        const { focus } = this._camera;
+        const scale = Math.min(CONFIG.Canvas?.maxZoom ?? 3, focus.scale * 1.35);
+        const factor = 1 - focus.scale / scale;
+        const close = zoom
+          ? {
+              scale,
+              x: focus.x + (token.center.x - focus.x) * factor,
+              y: focus.y + (token.center.y - focus.y) * factor,
+            }
+          : focus;
+        panSheetView({ ...this._camera, focus: close }, false, 360);
+        return;
       }
+    } else if (
+      target !== root &&
+      !target.matches(
+        'main, [data-ui="stage"], [data-ui="merchant"], [data-ui="customer"], .controls, .identity, .seal, .heading, .profile, footer, [data-ui="pockets"], [data-ui="gear"]',
+      )
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    void this.close();
+  }
+
+  _syncEdit() {
+    const el = this._el;
+    if (!el?.editLock) return;
+    const draft = this._editDraft;
+    el.editLock.setAttribute("aria-pressed", String(!draft));
+    el.editLock.title = draft ? "保存并锁定编辑" : "解锁编辑店名、商人姓名和立绘";
+    el.rename.hidden = el.renameMerchant.hidden = !draft;
+    el.shopName.hidden = el.merchantName.hidden = !!draft;
+    el.editPortrait.hidden = !draft || this._root.classList.contains("map");
+    if (!draft) return;
+    el.rename.value = draft.shop;
+    el.renameMerchant.value = draft.name;
+    el.editPortrait.querySelector("span").textContent = portraitTokenizer()
+      ? "点击立绘打开 Tokenizer · Shift 点击选图"
+      : "点击更换立绘";
+  }
+
+  _bindEdit() {
+    const { editLock, rename, renameMerchant, editPortrait: art, shopName, merchantName } = this._el;
+    this._syncEdit();
+    // Tokenizer 更新头像或其他玩家交易时会重绘卡片，保留本机尚未提交的名称。
+    rename.oninput = () => {
+      this._editDraft.shop = rename.value;
     };
-    rename.onkeydown = (e) => {
+    renameMerchant.oninput = () => {
+      this._editDraft.name = renameMerchant.value;
+    };
+    rename.onkeydown = renameMerchant.onkeydown = (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
         editLock.click();
       }
+    };
+    editLock.onclick = async () => {
+      if (!game.user.isGM || !this.isEditable) return;
+      const draft = this._editDraft;
+      if (!draft) {
+        this._editDraft = { shop: shopName.textContent, name: merchantName.textContent };
+        this._syncEdit();
+        rename.focus();
+        rename.select();
+        return;
+      }
+      const name = draft.name.trim(),
+        shop = draft.shop.trim();
+      if (!name || !shop) return ui.notifications.warn("商人姓名和店名不能为空。");
+      const patch = {};
+      if (shop !== shopName.textContent) patch[`flags.${SYSTEM}.shopName`] = shop;
+      if (name !== merchantName.textContent) patch.name = name;
+      this._editDraft = null;
+      this._syncEdit();
+      if (!Object.keys(patch).length) return;
+      editLock.disabled = true;
+      try {
+        await this.actor.update(patch);
+      } catch (error) {
+        if (this._root && !this._closingShop && !this._editDraft) {
+          this._editDraft = draft;
+          this._syncEdit();
+        }
+        warn(error);
+      } finally {
+        editLock.disabled = false;
+      }
+    };
+    art.onclick = (event) => {
+      const draft = this._editDraft;
+      if (!draft || art.hidden || !game.user.isGM || !this.isEditable || event.detail > 1) return;
+      return editPortrait(this, event, (path) => {
+        if (game.user.isGM && this.isEditable && this._editDraft === draft) return this.actor.update({ img: path });
+      }).catch(warn);
     };
   }
   async _action(action) {
@@ -761,6 +846,21 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         callback: (path) => this.actor.update({ img: path }),
       }).render(true);
     }
+    if (action === "sale") {
+      const sale = this.actor.system.sale;
+      return this._dialog(
+        "打折",
+        `<div class="form-group"><label>启用打折</label><input name="sale" type="checkbox" ${sale.enabled ? "checked" : ""}></div>
+         <div class="form-group"><label>售价（折）</label><input name="rate" type="number" min="1" max="10" step="0.1" value="${sale.rate}" required></div>
+         <p>仅影响玩家购买，回收价不变。10 折为原价。</p>`,
+        (data) =>
+          this._manage(() => {
+            const rate = Number(data.get("rate"));
+            if (!Number.isFinite(rate) || rate < 1 || rate > 10) throw Error("请输入 1 到 10 之间的折扣。");
+            return this.actor.update({ "system.sale.enabled": data.has("sale"), "system.sale.rate": rate });
+          }, false),
+      );
+    }
     if (action === "config") {
       const sys = this.actor.system,
         initialFunds = sys.merchantCurrency;
@@ -770,8 +870,6 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         <div class="form-group"><label>商人姓名</label><input name="name" value="${esc(this.actor.name)}" required></div>
         <div class="form-group"><label>持有的眼</label><input name="funds" type="number" min="0" value="${sys.merchantCurrency}" required></div>
         <div class="form-group"><label>货架行数</label><input type="number" name="rows" min="5" max="20" value="${this._grids.shop.rows}" required></div>
-        <div class="form-group"><label>启用折扣</label><input name="sale" type="checkbox" ${sys.sale.enabled ? "checked" : ""}></div>
-        <div class="form-group"><label>售价（折）</label><input name="rate" type="number" min="1" max="10" step=".1" value="${sys.sale.rate}" required></div>
         <div class="form-group"><label>打烊</label><input name="closed" type="checkbox" ${sys.closed ? "checked" : ""}></div>`,
         (data) =>
           this._manage(() => {
@@ -781,8 +879,6 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
               name,
               ...shelfUpdate(merchantGrid(this.actor, Number(data.get("rows")))),
               "system.closed": data.has("closed"),
-              "system.sale.enabled": data.has("sale"),
-              "system.sale.rate": Number(data.get("rate")),
             };
             const funds = Number(data.get("funds"));
             if (funds !== initialFunds) {

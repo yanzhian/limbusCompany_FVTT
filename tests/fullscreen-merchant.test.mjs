@@ -302,3 +302,151 @@ test("鼠标移开后忽略迟到的商人物品预览", async () => {
   await loading;
   assert.equal(sheet._titleCard, null);
 });
+
+test("双击场景空地和布局留白关闭，商人 Token 与立绘可缩放，物品与确认窗不会误关", () => {
+  const sheet = new Shop();
+  let closed = 0;
+  const pans = [];
+  const modes = new Set(["map"]);
+  const scene = {};
+  const blank = { matches: (selector) => selector.includes('[data-ui="customer"]') };
+  const tile = { matches: () => false };
+  sheet.close = () => closed++;
+  sheet._el = { scene };
+  sheet._root = {
+    classList: {
+      contains: (key) => modes.has(key),
+      toggle: (key) => (modes.has(key) ? !modes.delete(key) : !!modes.add(key)),
+    },
+  };
+  sheet._shopToken = { visible: true, center: { x: 50, y: 50 }, w: 80, h: 80 };
+  sheet._camera = { sceneId: "scene", focus: { x: 150, y: 150, scale: 2 } };
+  globalThis.CONFIG = { Canvas: { maxZoom: 3 } };
+  globalThis.canvas = {
+    ready: true,
+    scene: { id: "scene" },
+    animatePan: (pos) => pans.push(pos),
+    canvasCoordinatesFromClient: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
+  };
+  const dbl = (target, x = 100) =>
+    sheet._onDoubleClick({
+      button: 0,
+      target,
+      clientX: x,
+      clientY: 100,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+  dbl(scene);
+  assert.ok(pans[0].scale > 2);
+  dbl(scene);
+  assert.equal(pans[1].scale, 2);
+  dbl(tile);
+  sheet._quote = {};
+  dbl(blank);
+  sheet._quote = null;
+  assert.equal(closed, 0);
+  dbl(scene, 500);
+  dbl(blank);
+  assert.equal(closed, 2);
+  modes.delete("map");
+  dbl(scene);
+  assert.ok(modes.has("zoom"));
+  assert.equal(closed, 2);
+});
+
+test("商人更多菜单的打折开关仅 GM 可用，只修改购买价", async () => {
+  const { shop, goods } = market();
+  const sheet = new Shop();
+  sheet.actor = shop;
+  let dialog;
+  sheet._dialog = (title, content, save) => {
+    dialog = { title, content, save };
+  };
+  globalThis.game = { user: { isGM: false } };
+  await sheet._action("sale");
+  assert.equal(dialog, undefined);
+  game.user.isGM = true;
+  await sheet._action("sale");
+  assert.equal(dialog.title, "打折");
+  const data = new Map([
+    ["sale", "on"],
+    ["rate", "7.5"],
+  ]);
+  await dialog.save(data);
+  assert.equal(prices.buyPriceOf(shop, { price: 100 }), 75);
+  assert.equal(prices.sellPriceOf(goods), 50);
+  data.delete("sale");
+  await dialog.save(data);
+  assert.equal(prices.buyPriceOf(shop, { price: 100 }), 100);
+  assert.equal(shop.system.sale.rate, 7.5);
+});
+
+test("GM 解锁后可以改店名与商人姓名，立绘左键打开 Tokenizer，Shift 或模组关闭时改用选图", async () => {
+  const sheet = new Shop();
+  const { shop } = market();
+  sheet.actor = shop;
+  shop.name = "商人";
+  sheet.isEditable = true;
+  const button = {
+    setAttribute(key, value) {
+      this[key] = value;
+    },
+  };
+  const input = () => ({ focus() {}, select() {} });
+  const fields = (sheet._el = {
+    editLock: button,
+    rename: input(),
+    renameMerchant: input(),
+    merchantName: { textContent: shop.name },
+    shopName: { textContent: "商店" },
+    editPortrait: { querySelector: () => ({}) },
+  });
+  let map = false;
+  sheet._root = { classList: { contains: () => map } };
+  let selected;
+  const calls = [];
+  const api = { tokenizeActor: (actor) => calls.push(actor) };
+  globalThis.game = { user: { isGM: true }, modules: new Map([["vtta-tokenizer", { active: true, api }]]) };
+  globalThis.FilePicker = class {
+    constructor(options) {
+      selected = options.callback;
+    }
+    render() {}
+  };
+  sheet._bindEdit();
+  assert.equal(button["aria-pressed"], "true");
+  await fields.editPortrait.onclick({});
+  assert.equal(calls.length, 0);
+  await button.onclick();
+  assert.equal(button["aria-pressed"], "false");
+  fields.rename.value = "烙印工坊";
+  fields.rename.oninput();
+  fields.renameMerchant.value = "薇拉";
+  fields.renameMerchant.oninput();
+  await fields.editPortrait.onclick({});
+  assert.deepEqual(calls, [shop]);
+  map = true;
+  sheet._syncEdit();
+  assert.ok(fields.editPortrait.hidden);
+  await fields.editPortrait.onclick({});
+  assert.equal(calls.length, 1);
+  map = false;
+  sheet._bindEdit();
+  assert.equal(fields.rename.value, "烙印工坊");
+  assert.equal(fields.renameMerchant.value, "薇拉");
+  await fields.editPortrait.onclick({ shiftKey: true });
+  await selected("portrait.webp");
+  assert.equal(shop.img, "portrait.webp");
+  selected = null;
+  game.modules.clear();
+  await fields.editPortrait.onclick({});
+  assert.equal(typeof selected, "function");
+  shop.flags = { limbusCompany_FVTT: {} };
+  await button.onclick();
+  assert.equal(shop.flags.limbusCompany_FVTT.shopName, "烙印工坊");
+  assert.equal(shop.name, "薇拉");
+  assert.equal(button["aria-pressed"], "true");
+  await selected("late.webp");
+  assert.equal(shop.img, "portrait.webp");
+});
