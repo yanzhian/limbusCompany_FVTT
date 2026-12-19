@@ -104,6 +104,13 @@ function _gridAt(clientX, clientY) {
  */
 function _cellAt(root, clientX, clientY) {
   const rect = root.getBoundingClientRect();
+  // 全屏营地随视口等比缩放，布局像素与指针的屏幕像素不同。
+  const adapter = _grids.get(root);
+  if (adapter?.scaledGrid) {
+    if (!rect.width || !rect.height) return null;
+    return { x: Math.floor((clientX - rect.left) * adapter.cols / rect.width),
+             y: Math.floor((clientY - rect.top) * adapter.rows / rect.height) };
+  }
   const cs   = getComputedStyle(root);
   // 全屏背包用 min(vh, cqw) 定义格宽，读取布局后的像素值。零间距也是合法值。
   const cell = parseFloat(cs.gridTemplateColumns) || parseFloat(cs.getPropertyValue("--cg-cell")) || 44;
@@ -230,8 +237,9 @@ function _updateHover(clientX, clientY) {
   // 容器图块：整块视为一个"存进去"的投放点（自动寻位由接收端负责），
   // 不参与格子碰撞——否则永远压在容器自己身上，判成红色放不进去。
   const overTile = document.elementFromPoint(clientX, clientY)
-    ?.closest?.(".cg-item-tile.cg-tile-container");
-  if (overTile && overTile !== _drag.tile && _drag.payload.uuid) {
+    ?.closest?.(adapter.stackAccepts ? ".cg-item-tile" : ".cg-item-tile.cg-tile-container");
+  if (overTile && overTile !== _drag.tile && _drag.payload.uuid &&
+      (overTile.classList.contains("cg-tile-container") || adapter.stackAccepts?.(overTile, _drag.payload))) {
     // 目标容器收不收这件物品（类型/分类限制）由各 Sheet 回答；
     // 不实现这个钩子就当作收——判定仍会在落库那一步兜底。
     const ok = adapter.tileAccepts ? !!adapter.tileAccepts(overTile, _drag.payload) : true;

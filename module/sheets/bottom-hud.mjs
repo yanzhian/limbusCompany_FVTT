@@ -1,6 +1,7 @@
 import { QuickActionHUD } from "./quick-action-hud.mjs";
 import { markup, buildSeal, progress, renderSegments, updateMarkup } from "./bottom-hud-art.mjs";
 import { SinResourceHUD } from "../helpers/sin-resource-hud.mjs";
+import { attachReadySparkle, clearReadySparkles, readySkillIds } from "../helpers/ready-sparkle.mjs";
 import { attachHoverableTitleCard, buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
 
 const base = "systems/limbusCompany_FVTT/";
@@ -130,7 +131,10 @@ export class BottomHUD extends QuickActionHUD {
     link.rel = "stylesheet";
     // HUD 的样式表在 Shadow DOM 中单独加载，更新后需避开客户端缓存的旧版规则。
     link.href = base+"styles/bottom-hud.css?v=compact-2";
-    link.onload = () => { host.style.display = ""; };
+    link.onload = () => {
+      host.style.display = "";
+      if (this._host === host) this._syncReadyIcons();
+    };
     link.onerror = () => ui.notifications.error("快捷 HUD 样式加载失败，请检查系统安装。");
     root.prepend(link);
     document.body.append(host);
@@ -206,7 +210,10 @@ export class BottomHUD extends QuickActionHUD {
     this._onHudItemHoverEnd(true);
     this._buffCardCtrls?.forEach(c=>c.close?.());
     this._buffCardCtrls = [];
-    if (this._root) updateMarkup(this._node("statuses"),"");
+    if (this._root) {
+      clearReadySparkles(this._root);
+      updateMarkup(this._node("statuses"),"");
+    }
     this._bound = null;
     this._data = null;
     this._panel = "";
@@ -292,6 +299,20 @@ export class BottomHUD extends QuickActionHUD {
     this._view(this._egoMode?"ego":this._panel);
   }
 
+  // 星芒挂在图标的父节点内。不能直接挂到技能行，否则补位会把画布当成下一张牌。
+  _syncReadyIcons() {
+    if (!this._host || this._host.style.display === "none") return;
+    const ready = readySkillIds(this._actor);
+    for (const button of this._root.querySelectorAll(".skill, .ego-slot")) {
+      const ego = button.classList.contains("ego-slot");
+      if (ready.has(button.dataset.itemId) && (!ego || this._egoMode)) {
+        // 复用同一图标上的画布，普通数据更新不打断星芒。
+        attachReadySparkle(button.querySelector(ego ? ".medal img" : ":scope > img"));
+      } else if (button.querySelector("[data-sparkle-on]")) {
+        clearReadySparkles(button);
+      }
+    }
+  }
 
   _paintSkills(data) {
     const tray = this._node("skills");
@@ -359,6 +380,7 @@ export class BottomHUD extends QuickActionHUD {
     // 只抽走打出的节点。右侧原牌（包括同名牌）各移动一格，仅在末尾创建新牌。
     used.remove();
     this._paintSkills(data);
+    this._syncReadyIcons();
     await Promise.all(Array.from(tray.children).slice(slot).map((el, j) => {
       const index = slot + j;
       const opacity = index === 2 ? .37 : 1;
@@ -378,6 +400,7 @@ export class BottomHUD extends QuickActionHUD {
     q("hud").classList.toggle("ego-open",this._egoMode);
     q("face").setAttribute("aria-expanded",this._egoMode);
     q("ego").hidden = !this._egoMode;
+    this._syncReadyIcons();
     if (this._egoMode) progress(q,1);
     const pane = q("pane");
     const scroll = pane.dataset.view===name ? pane.scrollTop : 0;
@@ -552,7 +575,7 @@ export class BottomHUD extends QuickActionHUD {
     const hit = g.moved && pickToken(canvas,e.clientX,e.clientY,this._actor);
     if (g.moved && !hit) return;
     const id = g.el.dataset.itemId;
-    const slot = g.el.matches(".ego-slot") ? -2 : Number(g.el.dataset.slotIndex);
+    let slot = g.el.matches(".ego-slot") ? -2 : Number(g.el.dataset.slotIndex);
     if (!id || this._casting) return;
     const actor = this._actor;
     if (slot>=0) {
@@ -561,10 +584,8 @@ export class BottomHUD extends QuickActionHUD {
       const sheet = actor.sheet;
       if (!sheet._combatBagState) {
         this._ensureBagState();
-        const slots = sheet._combatBagState?.slots;
-        const index = slots?.indexOf(id) ?? -1;
-        if (index < 0) return this.render();
-        [slots[index], slots[slot]] = [slots[slot], slots[index]];
+        slot = sheet._combatBagState?.align(slot, id) ?? -1;
+        if (slot < 0) return this.render();
         this.render();
       } else if (sheet._combatBagState.slots[slot]!==id) return this.render();
     }

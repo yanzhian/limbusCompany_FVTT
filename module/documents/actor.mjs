@@ -1550,7 +1550,7 @@ export class LimbusActor extends Actor {
    * 命中的每一处都会替换（理论上同一 id 只会出现在一处）。
    * @param {string} oldItemId
    * @param {string} newItemId
-   * @returns {Promise<boolean>} 是否找到并替换了槽位
+   * @returns {Promise<object[]|false>} 被替换的槽位，未命中则为 false
    */
   async replaceSkillSlot(oldItemId, newItemId) {
     if (!oldItemId || !newItemId || oldItemId === newItemId) return false;
@@ -1589,7 +1589,9 @@ export class LimbusActor extends Actor {
       // 跨客户端执行时（如对方触发本方技能的转换效果），当前用户可能没有本
       // Actor 的写权限，复用 ClashManager._safeDocUpdate 经 socket 委托 GM 执行
       const { ClashManager } = await import("../helpers/clash.mjs");
-      await ClashManager._safeDocUpdate(this, updates);
+      // 只传来源槽号。各客户端的抽牌顺序独立，转换后的 ID 以实际写入结果为准。
+      const lcConvertedSlots = slots.filter(s => s.kind === "basic").map(s => s.idx);
+      await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     }
     // 兼容旧用法：没换到返回 false，换到了返回槽位数组（真值）
     return changed ? slots : false;
@@ -1645,7 +1647,8 @@ export class LimbusActor extends Actor {
     }
 
     const { ClashManager } = await import("../helpers/clash.mjs");
-    await ClashManager._safeDocUpdate(this, updates);
+    const lcConvertedSlots = slot.kind === "basic" ? [slot.idx] : [];
+    await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     return true;
   }
 

@@ -12,6 +12,7 @@
  */
 
 import { ClashManager } from "../helpers/clash.mjs";
+import { CombatBag } from "../helpers/combat-bag.mjs";
 import { CustomBuffRegistry } from "../helpers/custom-buffs.mjs";
 import { refreshReadySlots } from "../helpers/ready-sparkle.mjs";
 import { closeTitleCardUnlessLocked, toggleTitleCardLock,
@@ -356,10 +357,9 @@ export class QuickActionHUD extends Application {
 
     // 基础技能：取战斗袋前3槽（若无则取已装备前3）
     const bagState    = actor.sheet?._combatBagState;
-    const basicSlotIds = bagState
-      ? [bagState.slots[0], bagState.slots[1], bagState.slots[2]]
-      : (sys.skills?.basic ?? []).slice(0, 3);
-    const basicSkills = basicSlotIds.map((id, i) => {
+    const basicSlotIds = bagState?.slots ?? sys.skills?.basic ?? [];
+    const basicSkills = Array.from({length: 3}, (_, i) => {
+      const id = basicSlotIds[i];
       const item = id ? actor.items.get(id) : null;
       return {
         slotIndex: i,
@@ -728,16 +728,8 @@ export class QuickActionHUD extends Application {
     if (!actor?.sheet) return;
     if (actor.sheet._combatBagState) return;  // 已存在，不重新初始化
 
-    const basicIds = (actor.system.skills?.basic ?? []).filter(Boolean);
-    if (!basicIds.length) return;
-
-    const bag1 = [...basicIds].sort(() => Math.random() - 0.5);
-    const bag2 = [...basicIds].sort(() => Math.random() - 0.5);
-    actor.sheet._combatBagState = {
-      equipped:    basicIds,
-      slots:       bag1.slice(0, 6),
-      pool:        bag2,
-    };
+    const basic = actor.system.skills?.basic ?? [];
+    if (basic.some(Boolean)) actor.sheet._combatBagState = new CombatBag(basic);
   }
 
   // 注：原 _advanceBagStateManually() 已移除。

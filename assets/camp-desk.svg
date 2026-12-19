@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1261 373" width="1261" height="373">
+  <title>营地 · 档案与打字机</title>
+  <defs>
+    <linearGradient id="shade" x2="0" y2="1">
+      <stop stop-color="#000" stop-opacity=".91"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="sides">
+      <stop stop-color="#000"/>
+      <stop offset=".04" stop-color="#000" stop-opacity="0"/>
+      <stop offset=".94" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+    <filter id="ink" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+      <feTurbulence baseFrequency=".35 .7" type="fractalNoise" numOctaves="3" seed="8" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="print" color-interpolation-filters="sRGB">
+      <feTurbulence baseFrequency=".038" type="fractalNoise" numOctaves="6" seed="12"/>
+      <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  12 6 0 0 -8"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
+    <pattern id="paper" width="114" height="54" patternUnits="userSpaceOnUse">
+      <path stroke="#473c2f" stroke-width="2" d="M0 4h18m8 0h65m5 0h15M0 12h101m4 0h7M0 20h8m4 0h65m5 0h21M0 28h41m6 0h30m2 0h33M0 36h97"/>
+    </pattern>
+    <pattern id="ruler" width="20" height="9" patternUnits="userSpaceOnUse">
+      <path stroke="#705a46" d="M2 0v9m10-5v5"/>
+    </pattern>
+    <g id="key">
+      <circle cy="5" r="26" fill="black"/>
+      <circle r="21" stroke="#5b4a3b" stroke-width="5" fill="black"/>
+      <path d="M-15 10a18 18 0 0 1 23-26" stroke="#806754" stroke-width="1.5" fill="none"/>
+    </g>
+    <g id="ten">
+      <use xlink:href="#key"/><use xlink:href="#key" x="65"/><use xlink:href="#key" x="130"/>
+      <use xlink:href="#key" x="195"/><use xlink:href="#key" x="260"/><use xlink:href="#key" x="325"/>
+      <use xlink:href="#key" x="390"/><use xlink:href="#key" x="455"/><use xlink:href="#key" x="520"/>
+      <use xlink:href="#key" x="585"/>
+    </g>
+  </defs>
+  <rect width="1261" height="373" fill="#020100"/>
+  <g fill="#030200" stroke="#685643" stroke-width="2">
+    <path d="M106 55 373-108 616 245 295 461zM97 67 369-90 583 249"/>
+    <path d="M-23 340 357 345 397-54-23-54zM377 46 198 191 462 408M184 301 323 389M364 28 412 78"/>
+    <path fill="#554536" d="M-27 242 185 262 182 394H-27z"/>
+    <path d="m512 214 12-5 14 22-11 7z" fill="#5c4c3a"/>
+  </g>
+  <g transform="rotate(24 324 175)">
+    <path fill="#60503f" d="M87 42h367v277H87z"/>
+    <path fill="#090704" d="M103 53h320v241H103z"/>
+    <path fill="#635544" d="M230 54h195v218l-66-38-8-66-23-10-6-31z"/>
+    <path filter="url(#print)" d="M120 50h310v248H120z"/>
+    <path filter="url(#ink)" fill="none" stroke="#31261a" stroke-width="2" d="M130 277h290V62M207 100h102l87 36M195 188h182l29 34"/>
+  </g>
+  <path fill="#020100" stroke="#64533d" stroke-width="2" d="M-20-35 299-12 289 295-20 283zM25 231 281 239M38 18 292 25"/>
+  <g transform="rotate(23 115 134)" filter="url(#ink)">
+    <path fill="#4f4131" d="M-71-12h248v284H-71z"/>
+    <path d="M-61 0h234v255H-61z"/>
+    <path fill="url(#paper)" d="M-44 11h156v203H-44z"/>
+    <path d="M-27 44h86M-34 78h72m14 0h83M-22 121h73m-98 34H71M-41 181H97" stroke-width="5" stroke="#66513a"/>
+    <path fill="#4c3e2e" d="M157 14h13v126h-13zM153 166h20v11h-20z"/>
+  </g>
+  <path filter="url(#print)" d="M0 263h249v39H0zM261 31h123v56H261z"/>
+  <g filter="url(#ink)">
+    <path d="M622-4c4 76-10 104 3 123l-2 166q-1 66 72 79l590 7V-4" fill="#040201" stroke="#725e47" stroke-width="3"/>
+    <path d="M645 47h636M674 22h612M670 69l39 211M720 41l57 218M814 51l33 210M882 52l36 200M948 37l22 230M1031 44v220M1103 40v221M1160 40v220" fill="none" stroke="#2e2119" stroke-width="7"/>
+    <path fill="url(#ruler)" d="M697 22h575v9H697z"/>
+    <g stroke="#574734" fill="none" stroke-width="3">
+      <path d="M699 35h568M741 274h549v31H741zM661 313l625 6M658 325h625M673 335h614"/>
+    </g>
+    <path fill="#473b30" d="M658 313l621 6v8l-621-5zM677 335h605v29l-568-4z"/>
+    <g text-anchor="middle" fill="#6a5540" font-family="monospace" font-size="32" font-weight="bold">
+      <g transform="translate(689 58) rotate(1)">
+        <use xlink:href="#ten"/>
+        <text x="0 65 130 195 260 325 390 455 520 585" y="9">1234567890</text>
+      </g>
+      <g transform="translate(724 124) rotate(1)">
+        <use xlink:href="#ten"/>
+        <text x="0 65 130 195 260 325 390 455 520 585" y="10">QWERTZUIOP</text>
+      </g>
+      <g transform="translate(744 184) rotate(1)">
+        <use xlink:href="#ten"/>
+        <text x="0 65 130 195 260 325 390 455 520" y="10">ASDFGHJKL</text>
+      </g>
+      <g transform="translate(782 240) rotate(1)">
+        <use xlink:href="#ten"/>
+        <text x="0 65 130 195 260 325 390 455" y="10">YXCVBNM,</text>
+      </g>
+      <use xlink:href="#key" x="685" y="153"/>
+      <circle cx="685" cy="153" r="15" fill="#685643"/>
+      <use xlink:href="#key" transform="translate(701 236) scale(1.24)"/>
+      <text x="701" y="230" font-size="11">UM-</text>
+      <text x="701" y="243" font-size="10">SCHALTER</text>
+    </g>
+  </g>
+  <rect width="1261" height="373" fill="url(#shade)"/>
+  <rect width="1261" height="373" fill="url(#sides)"/>
+</svg>

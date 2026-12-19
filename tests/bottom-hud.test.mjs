@@ -277,12 +277,14 @@ function fakeTray(record) {
 
 test("确认对抗后从实际抽牌事件补位，同名技能只推进一次", async () => {
   const { LimbusActorSheet } = await import("../module/sheets/actor-sheet.mjs");
-  const state = {slots:["a","a","b","c","d","e"],pool:["f","g"]};
+  const { CombatBag } = await import("../module/helpers/combat-bag.mjs");
+  const state = new CombatBag(["a","a","b","c","d","e"]);
+  state.hand = [...state.cards];
+  state.drawPile = state.cards.slice(-2);
   const actor = {id:"bag-test"};
   const sheet = {
     actor, _combatBagState:state,
     _advanceBagState:LimbusActorSheet.prototype._advanceBagState,
-    _drawNextFromPool:LimbusActorSheet.prototype._drawNextFromPool,
   };
   const hud = new BottomHUD();
   const calls = [];
@@ -306,8 +308,8 @@ test("确认对抗后从实际抽牌事件补位，同名技能只推进一次",
     assert.equal(tray.children[0],first);
     assert.equal(tray.children[1],reserve);
     assert.deepEqual(calls,[[1,"translateY(0)"],["a","b","c"],[1,"translateX(114px)"],[2,"translateX(114px)"]]);
-    assert.deepEqual(state.slots,["a","b","c","d","e","f"]);
-    assert.deepEqual(state.pool,["g"]);
+    assert.deepEqual(state.slots,["a","b","c","d","e","d"]);
+    assert.deepEqual(state.pool,["e"]);
     assert.equal(hud._refill,null);
   } finally {
     QuickActionHUD.instance = previous;

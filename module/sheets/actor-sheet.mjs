@@ -11,6 +11,7 @@
  */
 
 import { ClashManager } from "../helpers/clash.mjs";
+import { CombatBag } from "../helpers/combat-bag.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, normalizeBuffType } from "../helpers/custom-buffs.mjs";
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
@@ -1585,56 +1586,21 @@ export class LimbusActorSheet extends ActorSheet {
     this._renderCombatSlots(this.element);
   }
 
-  /**
-   * 相关技能转换后，把 6-bag 状态里所有引用旧技能 ID 的位置原地换成新技能 ID
-   * （equipped/slots/pool 三个数组逐一替换，位置/顺序保持不变，不重新洗牌）。
-   * 6-bag 状态是本客户端本地的临时抽卡进度（不持久化到角色数据），只有当前
-   * 正在查看该角色卡的客户端才需要同步；未打开该角色卡或尚未开始抽卡时静默跳过。
-   * @param {string} oldId
-   * @param {string} newId
-   */
-  _replaceCombatBagSkill(oldId, newId, limit = Infinity) {
-    const state = this._combatBagState;
-    if (!state || !oldId || !newId || oldId === newId) return;
-
-    // limit：最多替换几处。临时技能转换的**还原**是一条记录对应一个槽位，
-    // 必须传 1——基础槽与守备槽同时换成同一个强化形态时，无限制地全量替换
-    // 会把 6 袋与 HUD 里另一格也一起写成对方的原技能。
-    let left = Math.max(0, limit);
-    let changed = false;
-    for (const key of ["equipped", "slots", "pool"]) {
-      const arr = state[key];
-      if (!Array.isArray(arr)) continue;
-      for (let i = 0; i < arr.length && left > 0; i++) {
-        if (arr[i] === oldId) { arr[i] = newId; changed = true; left--; }
-      }
-      if (left <= 0) break;
-    }
-    if (changed) {
-      this._renderCombatSlots(this.element);
-      // 快捷操作 HUD 读的是同一份 _combatBagState，得跟着重画
-      import("./quick-action-hud.mjs")
-        .then(({ QuickActionHUD }) => QuickActionHUD.onActorUpdate?.(this.actor))
-        .catch(() => {});
-    }
+  // 在文档更新钩子里同步每个客户端自己的抽牌进度（包括由 GM 代写的转换）。
+  // 守备和 E.G.O 不进基础技能袋，即使强化形态的 ID 相同也不会串位。
+  static syncCombatBag(actor, indices) {
+    if (!indices?.length) return;
+    const bag = _globalBagState.get(actor.id);
+    if (!bag?.syncSlots(actor.system.skills.basic, indices)) return;
+    const sheet = actor.sheet;
+    if (sheet?.rendered && sheet.element?.length) sheet._renderCombatSlots?.(sheet.element);
   }
 
   _syncCombatSlots(html) {
     if (!this._combatBagState) {
-      // 初始化 6-bag：从已装备的基础技能随机打乱，分配到0-5槽
-      const basicIds = (this.actor.system.skills?.basic ?? []).filter(Boolean);
-      if (!basicIds.length) return;
-
-      // 第一包：显示用（6个槽位）
-      const bag1 = [...basicIds].sort(() => Math.random() - 0.5);
-      // 第二包：预备池（用于补充）
-      const bag2 = [...basicIds].sort(() => Math.random() - 0.5);
-
-      this._combatBagState = {
-        equipped:    basicIds,          // 装备的6个技能 ID
-        slots:       bag1.slice(0, 6), // 当前6个显示槽 [0..5]
-        pool:        bag2,             // 预备池（下一轮抽取来源）
-      };
+      const basic = this.actor.system.skills?.basic ?? [];
+      if (!basic.some(Boolean)) return;
+      this._combatBagState = new CombatBag(basic);
     }
     this._renderCombatSlots(html);
   }
@@ -1661,13 +1627,14 @@ export class LimbusActorSheet extends ActorSheet {
     }
 
     const ap = this.actor.system.ap?.value ?? 0;
+    const slotIds = state.slots;
 
     basicSlots.each((i, wrap) => {
       const $wrap   = $(wrap);
       const $slot   = $wrap.find(".combat-skill-slot");
       const $dot    = $wrap.find(".slot-state-dot");
       const $name   = $wrap.find(".combat-slot-name");
-      const id      = state.slots[i] ?? null;
+      const id      = slotIds[i] ?? null;
 
       // 主技能
       const mainItem = id ? this.actor.items.get(id) : null;
@@ -1869,17 +1836,6 @@ export class LimbusActorSheet extends ActorSheet {
     });
   }
 
-  // 从 pool 中取下一张牌补充到 slots[5]
-  _drawNextFromPool() {
-    const state = this._combatBagState;
-    if (!state) return null;
-    if (state.pool.length === 0) {
-      // pool 耗尽，重新洗牌 equipped
-      state.pool = [...state.equipped].sort(() => Math.random() - 0.5);
-    }
-    return state.pool.shift() ?? null;
-  }
-
   /**
    * 丢弃战斗槽中的技能
    *
@@ -1899,14 +1855,15 @@ export class LimbusActorSheet extends ActorSheet {
     if (!state) return { discardedIds: [], slotIndices: [] };
 
     // 与消耗预检查共用同一套定位规则，避免"检查通过但实际丢不掉"
+    const slotIds = state.slots;
     const slots = ClashManager._findDiscardSlots(
-      this.actor, state.slots,
+      this.actor, slotIds,
       { discardMode: mode, discardLevel: level },
       currentItemId ?? "", declaredIdx
     );
     if (!slots.length) return { discardedIds: [], slotIndices: [] };
 
-    const discardedIds = slots.map(i => state.slots[i]).filter(Boolean);
+    const discardedIds = slots.map(i => slotIds[i]).filter(Boolean);
     // 从后往前丢，免得前一张的左移把后面的下标搞错
     for (const idx of [...slots].reverse()) {
       if (state.slots[idx]) await this._animateDiscardSkill(idx);
@@ -1946,8 +1903,8 @@ export class LimbusActorSheet extends ActorSheet {
 
     await new Promise(r => setTimeout(r, 260));
 
-    state.slots.splice(slotIndex, 1);
-    state.slots.push(this._drawNextFromPool());
+    if (this._combatBagState !== state) return;
+    this._advanceBagState(slotIndex);
 
     // 重渲染前把上一轮残留的内联样式清掉
     _wraps()?.each((_, el) => {
@@ -1973,11 +1930,7 @@ export class LimbusActorSheet extends ActorSheet {
 
   // 推进 bag 状态（无论角色卡是否打开都必须执行）
   _advanceBagState(slotIndex) {
-    const state = this._combatBagState;
-    if (!state || !state.slots[slotIndex]) return;
-    state.slots.splice(slotIndex, 1);
-    const nextId = this._drawNextFromPool();
-    state.slots.push(nextId);
+    this._combatBagState?.advance(slotIndex);
   }
 
   // 带动画地使用指定激活槽技能（仅 slotIndex = 0 或 1）
