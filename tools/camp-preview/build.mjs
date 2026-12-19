@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const here = dirname(fileURLToPath(import.meta.url));
 const base = resolve(here,'../..');
 const dest = resolve(process.argv[2] || 'camp-offline');
-const src = join(dest,'Camp-v4-source');
+const src = join(dest,'Camp-v5-source');
 mkdirSync(src,{recursive:true});
 const load = name => read(join(here,name),'utf8');
 const catalog = load('catalog.js');
@@ -55,5 +55,5 @@ for (const [name,code] of Object.entries(files)) {
     ? html.replace(`<link rel="stylesheet" href="${name}">`,()=>`<style>\n${code}\n</style>`)
     : html.replace(`<script src="${name}"></script>`,()=>`<script>\n${code}\n</script>`);
 }
-write(join(dest,'Camp-v4.html'),html);
+write(join(dest,'Camp-v5.html'),html);
 console.log('营地离线版',dest,Object.keys(pictures).length,'张物品图');

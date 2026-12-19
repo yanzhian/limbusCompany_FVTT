@@ -178,19 +178,15 @@ function applyFilter(){
 function resetFilters(){
   type=0;tiers.clear();$('search').value='';
 }
-// 按物品占格计算外框，横放、竖放都保持斜纹宽度和切角比例。
+// 每格用 100 个绘图单位，横放和竖放的物品共用相同的边距和线宽。
 function tileFrame(w,h){
   const W=100*w,H=100*h;
-  const rim=(inset,cut)=>{
-    const a=inset,b=inset+cut;
-    return `M${b} ${a}H${W-b}L${W-a} ${b}V${H-b}L${W-b} ${H-a}H${b}L${a} ${H-b}V${b}Z`;
-  };
-  const face=`M28 11H${W-28}L${W-11} 33L${W-16} ${H-25}L${W/2} ${H-10}L16 ${H-25}L11 33Z`;
+  const rect=inset=>`x="${inset}" y="${inset}" width="${W-2*inset}" height="${H-2*inset}"`;
   return `<svg class="tile-frame" aria-hidden="true" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <path d="${rim(3,13)}" fill="#0c0906" stroke="#090604" stroke-width="4"/>
-    <path d="${rim(4,12)}" fill="none" stroke="var(--rim-color,#b38c55)" stroke-width="var(--rim-width,1.6)"/>
-    <path d="${rim(7,11)} ${rim(12,9)}" fill-rule="evenodd" fill="url(#camp-stripe)" opacity=".7"/>
-    <path d="${face}" fill="#1e1610" stroke="#5e4933" stroke-width="1.2"/>
+    <rect ${rect(1)} fill="#0c0906"/>
+    <rect ${rect(3)} fill="none" stroke="var(--rim-color,#99784d)" stroke-width="var(--rim-width,1.3)"/>
+    <rect ${rect(5)} fill="none" stroke="url(#camp-stripe)" stroke-width=".12" opacity=".12"/>
+    <rect ${rect(6)} fill="#1e1610" stroke="#5e4933" stroke-width=".9"/>
   </svg>`;
 }
 function artIcon(key){
@@ -613,7 +609,7 @@ const actions={
   compare:()=>{
     const simple=stage.classList.toggle('simple');
     stage.classList.toggle('framed',!simple);
-    $('compare').querySelector('span').textContent=simple?'切换切角框':'切换简框';
+    $('compare').querySelector('span').textContent=simple?'切换直角框':'切换简框';
   },
   close:()=>{$('closed').hidden=false;hideTip()},
   open:()=>{$('closed').hidden=true},settings,undo,split,
