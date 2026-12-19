@@ -56,6 +56,13 @@ function fit(grid, list, w, h, rotated, target) {
   return spot;
 }
 
+// 预览和 GM 落库使用相同的占格、旋转及锁格规则。只返回新位置，不修改文档。
+export function campMoveSpot(grid, entry, rotated, target) {
+  const turned = rotated !== !!entry.rotated;
+  const w = turned ? entry.h : entry.w, h = turned ? entry.w : entry.h;
+  return fit(grid, grid.list.filter(p => p !== entry), w, h, rotated, target);
+}
+
 // 先预留固定图块与不可用格。全部成功后才一次性写回，保持原数组顺序和 UUID。
 export function sortedLayout(grid) {
   const placed = new Map(), rest = [];
@@ -143,16 +150,14 @@ export async function inventoryAction(camp, char, msg) {
   }
   if (action !== "move") return;
   const dst = campGrid(camp, char, to);
-  const rest = src.list.filter(p => p.uuid !== uuid);
   if (msg.rotated != null && typeof msg.rotated !== "boolean") throw Error("旋转方向无效。");
   const rot = msg.rotated ?? !!entry.rotated;
-  const turned = rot !== !!entry.rotated;
-  const w = turned ? entry.h : entry.w, h = turned ? entry.w : entry.h;
   if (from === to && !msg.stack) {
-    const spot = fit(src, rest, w, h, rot, target);
+    const spot = campMoveSpot(src, entry, rot, target);
     if (!spot) throw Error("此处放不下该物品。");
     return arrange(src, src.list.map(p => p === entry ? { ...p, ...spot } : p), historyKey);
   }
+  const rest = src.list.filter(p => p.uuid !== uuid);
   if (dst.box) {
     const verdict = canContainerAccept(dst.box, item);
     if (!verdict.ok) throw Error(verdict.reason);
@@ -167,7 +172,7 @@ export async function inventoryAction(camp, char, msg) {
     .filter(p => !msg.stack || p.uuid === msg.stack)
     .map(p => byUuid(dst.actor, p.uuid)).find(other => sameStack(other, item));
   if (msg.stack && !merge) throw Error("目标堆叠已改变，请重试。");
-  const spot = !merge && fit(dst, dst.list, w, h, rot, target);
+  const spot = !merge && campMoveSpot(dst, entry, rot, target);
   if (!merge && !spot) throw Error("目标空间不足。");
 
   const copies = [], originals = [];

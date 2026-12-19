@@ -15,34 +15,99 @@ globalThis.ActorSheet = class {
 };
 const { LimbusFullscreenCampSheet } = await import("../module/sheets/fullscreen-camp.mjs");
 
-function mount(sheet) {
+function mount(sheet, placement) {
   const actions = [];
   const uuid = "Actor.camp.Item.a";
   const item = { sheet: { render: () => actions.push("open") } };
-  const actor = sheet.actor = { uuid: "Actor.camp", items: new Map([["a", item]]) };
+  const actor = sheet.actor = { id: "camp", uuid: "Actor.camp", items: new Map([["a", item]]) };
   const tile = new EventTarget();
   tile.dataset = { placementIdx: "0", itemUuid: uuid };
   tile.setAttribute = key => { if (key === "aria-pressed") actions.push("select"); };
   const node = new EventTarget();
   node.dataset = { grid: "wh" };
   node.querySelectorAll = () => [tile];
+  node.querySelector = () => tile;
   const host = { classList: { remove() {} }, style: {}, remove() { root.isConnected = false; } };
   const root = sheet._root = {
     isConnected: true, closest: () => host, querySelectorAll: () => [node], querySelector: () => null,
   };
   sheet._el = { popup: { hidden: true } };
   sheet._events = new AbortController();
-  sheet._grids = new Map([["wh", { key: "wh", actor, cols: 1, rows: 1, list: [{ uuid }] }]]);
-  sheet._send = msg => actions.push(msg.action);
+  sheet._grids = new Map([["wh", { key: "wh", actor, cols: 12, rows: 12, list: [placement ?? { uuid }] }]]);
+  if (placement) {
+    tile.style = { gridRow: `${placement.y + 1} / span ${placement.h}` };
+  } else sheet._send = msg => actions.push(msg.action);
   sheet._bindGrid(node);
+  function drop(x, y) {
+    node.closest = selector => selector === ".cg-cell" ? { dataset: { x, y } } : null;
+    const dataTransfer = { getData: () => JSON.stringify({ type: "Item", uuid }) };
+    node.dispatchEvent(Object.assign(new Event("drop"), { dataTransfer }));
+  }
   function interact() {
     for (const keys of [{}, { altKey: true }, { ctrlKey: true }]) {
       tile.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, ...keys }));
     }
     tile.dispatchEvent(new Event("dblclick"));
   }
-  return { root, interact, actions };
+  return { root, interact, actions, drop, tile };
 }
+
+function playerCamp(t) {
+  const sheet = new LimbusFullscreenCampSheet();
+  const requests = [];
+  globalThis.game = { user: { id: "pl" }, users: { activeGM: { id: "gm" } },
+    socket: { emit: (_, msg) => requests.push(msg) } };
+  globalThis.ui = { notifications: { warn() {} } };
+  globalThis.Handlebars = { escapeExpression: s => s };
+  foundry.utils = { randomID: () => String(requests.length + 1) };
+  const placement = { uuid: "Actor.camp.Item.a", x: 0, y: 4, w: 3, h: 2, rotated: false };
+  sheet.rendered = true;
+  let view = mount(sheet, placement);
+  sheet.render = () => {
+    sheet._releaseCamp();
+    view = mount(sheet, placement);
+  };
+  t.after(() => sheet.close());
+  return { sheet, placement, requests, drop: y => view.drop(0, y), row: () => view.tile.style.gridRow };
+}
+
+test("松手当帧显示新格，不改文档，重绘和上一笔确认不会打断连续挪位", t => {
+  const { sheet, placement, requests, drop, row } = playerCamp(t);
+  drop(1);
+  assert.equal(row(), "2 / span 2");
+  assert.equal(placement.y, 4);
+  sheet.render();
+  assert.equal(row(), "2 / span 2");
+  drop(6);
+  assert.equal(row(), "7 / span 2");
+  assert.equal(requests.length, 2);
+  placement.y = 1;
+  sheet.render();
+  assert.equal(row(), "7 / span 2");
+  placement.y = 6;
+  sheet.render();
+  assert.equal(row(), "7 / span 2");
+  placement.y = 4;
+  sheet.render();
+  assert.equal(row(), "5 / span 2");
+});
+
+test("其他玩家挪动同一物品、GM 拒绝或关闭营地时撤销本地预览", async t => {
+  const { sheet, placement, requests, drop, row } = playerCamp(t);
+  drop(1);
+  placement.y = 8;
+  sheet.render();
+  assert.equal(row(), "9 / span 2");
+  drop(2);
+  assert.equal(row(), "3 / span 2");
+  await LimbusFullscreenCampSheet.handleGridMessage({ ...requests.at(-1), action: "notice", message: "落点已占用" });
+  assert.equal(row(), "9 / span 2");
+  drop(0);
+  assert.equal(row(), "1 / span 2");
+  await sheet.close();
+  sheet.render();
+  assert.equal(row(), "9 / span 2");
+});
 
 test("关闭营地立即停用旧格子，重复关闭只执行一次，重开后仅新格子响应", async () => {
   const sheet = new LimbusFullscreenCampSheet();

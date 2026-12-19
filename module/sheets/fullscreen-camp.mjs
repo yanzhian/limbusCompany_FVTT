@@ -1,7 +1,7 @@
 import { LimbusCampSheet } from "./camp-sheet.mjs";
 import { ensureCampStyles } from "./fullscreen-styles.mjs";
 import { crest, funnel, icon, marks, numerals, tileFrame, tileArt } from "./camp-art.mjs";
-import { campGrid, inventoryAction, pinned, sameStack } from "../helpers/camp-inventory.mjs";
+import { campGrid, campMoveSpot, inventoryAction, pinned, sameStack } from "../helpers/camp-inventory.mjs";
 import { buildCells, autoPlace } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { canContainerAccept } from "../helpers/container-rules.mjs";
@@ -24,6 +24,42 @@ const categories = [["all","全部分类"],["consumable","消耗品"],["equipmen
 const kind = item => item.type === "equipment"
   ? (["upper","lower"].includes(item.system.subtype) ? "armor" : item.system.subtype) : item.type;
 const docAt = (grid, p) => grid.actor.items.get(p.uuid.split(".").pop());
+
+// 仅记录本机尚未收到文档回写的同网格挪位。按请求顺序重放，支持连续拖同一件物品。
+const pendingMoves = new Map();
+
+function finishMove(id, rollback = false) {
+  const move = pendingMoves.get(id);
+  if (!move) return;
+  clearTimeout(move.timer);
+  pendingMoves.delete(id);
+  if (rollback && move.sheet.rendered && !move.sheet._closingCamp) move.sheet.render(false);
+}
+
+function previewMove(grid, msg, before) {
+  const idx = grid.list.findIndex(p => p.uuid === msg.uuid);
+  const entry = grid.list[idx];
+  if (!entry) return;
+  // 已收到确认，或别人已经挪动这件物品，以最新文档为准。
+  if (before && (entry.x !== before.x || entry.y !== before.y || !!entry.rotated !== before.rotated)) return;
+  const spot = campMoveSpot(grid, entry, msg.rotated, msg.target);
+  if (!spot || (spot.x === entry.x && spot.y === entry.y && spot.rotated === !!entry.rotated)) return;
+  const tile = grid.node.querySelector(`.tile[data-placement-idx="${idx}"]`);
+  if (!tile || tile.dataset.itemUuid !== msg.uuid) return;
+
+  // 同一帧把真实图块移到落点。换用独立数组供后续抓取和碰撞检测，绝不提前改 Actor。
+  grid.list = grid.list.with(idx, { ...entry, ...spot });
+  tile.style.gridColumn = `${spot.x + 1} / span ${spot.w}`;
+  tile.style.gridRow = `${spot.y + 1} / span ${spot.h}`;
+  if (spot.rotated !== !!entry.rotated) {
+    const { iw, ih, angle } = tileArt(docAt(grid, entry)?.img, spot.w, spot.h, spot.rotated);
+    tile.style.setProperty("--iw", iw + "%");
+    tile.style.setProperty("--ih", ih + "%");
+    tile.style.setProperty("--angle", angle + "deg");
+  }
+  // 文档可能就地更新，不能保留原格子对象的引用。
+  return { x: entry.x, y: entry.y, rotated: !!entry.rotated };
+}
 
 function gridView(grid, ui, stripeId) {
   const { key, cols, rows, lockedSet, list, box } = grid;
@@ -169,6 +205,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   }
 
   async _closeCamp(options) {
+    for (const [id, move] of pendingMoves) if (move.sheet === this) finishMove(id);
     // V1 可能还在替换表单。立即停用旧表单，再等最后一次渲染落地。
     if (this._root) this._root.inert = true;
     this._releaseCamp();
@@ -440,12 +477,16 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     const root = this._root;
     const { signal } = this._events;
     const listen = (el, type, handler) => el.addEventListener(type, handler, { signal });
-    const grid = this._grids.get(node.dataset.grid);
-    const { key, cols, rows, list, box, actor } = grid;
-    const slot = tile => list[Number(tile.dataset.placementIdx)];
+    const grid = { ...this._grids.get(node.dataset.grid), node };
+    const { key, cols, rows, box, actor } = grid;
+    for (const [id, move] of pendingMoves) {
+      if (move.sheet !== this || move.msg.from !== key || move.actorId !== actor.id) continue;
+      if (!previewMove(grid, move.msg, move.before)) finishMove(id);
+    }
+    const slot = tile => grid.list[Number(tile.dataset.placementIdx)];
     GridDnD.register(node, {
       key: key === "wh" ? "campWarehouse:" + this.actor.uuid : box ? "container:" + key : "bag:" + actor.uuid,
-      cols, rows, scaledGrid: true, placements: () => list, lockedSet: () => grid.lockedSet,
+      cols, rows, scaledGrid: true, placements: () => grid.list, lockedSet: () => grid.lockedSet,
       editable: () => !this._crafting,
       stackAccepts: (tile, payload) => sameStack(fromUuidSync(tile.dataset.itemUuid), fromUuidSync(payload.uuid)),
       tileAccepts: (tile, payload) => !tile.classList.contains("cg-tile-container") ||
@@ -485,11 +526,11 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       const to = tile?.dataset.itemUuid ?? key;
       if (to === raw.uuid) return;
       this._send({ action: "move", from, to, uuid: raw.uuid, rotated: !!raw.rotated !== !!raw.rotatePending,
-        stack, target: tile || stack ? null : { x: Number(cell.dataset.x), y: Number(cell.dataset.y) } });
+        stack, target: tile || stack ? null : { x: Number(cell.dataset.x), y: Number(cell.dataset.y) } }, grid);
     });
     for (const tile of node.querySelectorAll(".tile")) {
-      const entry = slot(tile), item = docAt(grid, entry);
-      const base = { from: key, uuid: entry.uuid };
+      const item = docAt(grid, slot(tile));
+      const base = { from: key, uuid: tile.dataset.itemUuid };
       const quick = key === "wh" || (box && actor === this.actor) ? "bag" : "wh";
       const open = () => {
         if (item.type === "container") return this._switch({ craft: false, box: item.uuid });
@@ -517,6 +558,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       listen(tile, "contextmenu", e => {
         e.preventDefault();
         this._onCgTileHoverEnd(null, true);
+        const entry = slot(tile);
         const menu = this._el.popup;
         const title = document.createElement("strong");
         title.textContent = item.name;
@@ -534,7 +576,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         if (item.sendToChat) add("发送聊天框", () => item.sendToChat());
         add(pinned(item) ? "解锁位置" : "锁定位置", () => this._send({ ...base, action: "pin" }));
         if (entry.w !== entry.h) add("旋转物品", () => this._send({ ...base, action: "move", to: key,
-          rotated: !entry.rotated, target: { x: entry.x, y: entry.y } }));
+          rotated: !entry.rotated, target: { x: entry.x, y: entry.y } }, grid));
         const qty = document.createElement("input");
         if (item.system.stackable && item.system.quantity > 1) {
           qty.type = "number"; qty.min = 1; qty.max = qty.value = item.system.quantity;
@@ -562,17 +604,29 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     this._campTitleCard.addClass("lc-camp-tip").css({ left, top: Math.max(8, Math.min(r.top, innerHeight - 508)) });
   }
 
-  _send(data) {
+  _send(data, grid) {
+    if (!game.user.isGM && !activeGM()) return ui.notifications.warn("请等待 GM 上线后再操作营地。");
     if (data.action === "sort" || (data.action === "move" && data.from === data.to && !data.stack)) this._view.lastGrid = data.from;
     const msg = { ...data, type: "campGrid", campActorId: this.actor.id, userId: game.user.id, charId: this._view.charId };
+    if (grid && data.action === "move" && data.from === data.to && data.target && !data.stack) {
+      const before = previewMove(grid, msg);
+      if (before) {
+        const id = msg.moveId = foundry.utils.randomID();
+        // GM 离线或断线时也不能让未确认的位置永久留在本地。
+        const timer = setTimeout(() => finishMove(id, true), 5000);
+        pendingMoves.set(id, { sheet: this, msg, before, actorId: grid.actor.id, timer });
+      }
+    }
     if (game.user.isGM) return LimbusFullscreenCampSheet.handleGridMessage(msg, true);
-    if (!activeGM()) return ui.notifications.warn("请等待 GM 上线后再操作营地。");
     game.socket.emit(SOCKET, msg);
   }
 
   static async handleGridMessage(msg, local = false) {
     if (msg.action === "notice") {
-      if (game.user.id === msg.userId) ui.notifications.warn(Handlebars.escapeExpression(msg.message));
+      if (game.user.id === msg.userId) {
+        finishMove(msg.moveId, true);
+        ui.notifications.warn(Handlebars.escapeExpression(msg.message));
+      }
       return;
     }
     if (!game.user.isGM || (!local && activeGM()?.id !== game.user.id)) return;
@@ -602,8 +656,11 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         await LimbusCampSheet._gmExecuteCraft(msg);
       }
     }).catch(error => {
-      if (local) ui.notifications.warn(error.message);
-      else game.socket.emit(SOCKET, { type: "campGrid", action: "notice", userId: msg.userId, message: error.message });
+      if (local) {
+        finishMove(msg.moveId, true);
+        ui.notifications.warn(error.message);
+      } else game.socket.emit(SOCKET, { type: "campGrid", action: "notice", userId: msg.userId,
+        moveId: msg.moveId, message: error.message });
     }).finally(() => { if (queue.get(id) === next) queue.delete(id); });
     queue.set(id, next);
     return next;
