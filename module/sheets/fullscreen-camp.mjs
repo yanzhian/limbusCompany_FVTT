@@ -55,11 +55,10 @@ function gridView(grid, ui, stripeId) {
     note: box && [box.system.allowTypes, box.system.allowCategories].filter(Boolean).join(" · ") };
 }
 
-export function recipeView(recipe, stock) {
-  const infinite = new Set(stock.filter(i => i.system.infinite).map(i => i.name));
-  const ingDetails = recipe.ingDetails.map(i => ({ ...i, stock: infinite.has(i.name) ? "∞" : i.available }));
+export function recipeView(recipe) {
+  const ingDetails = recipe.ingDetails.map(i => ({ ...i, stock: i.infinite ? "∞" : i.available }));
   const limit = recipe.canCraft ? Math.min(99, ...ingDetails.map(i =>
-    i.stock === "∞" ? 99 : Math.floor(i.available / i.quantity))) : 0;
+    i.infinite ? 99 : Math.floor(i.available / i.quantity))) : 0;
   return { ...recipe, ingDetails, limit, type: recipe.outputItemData?.type,
     reason: !ingDetails.length || !recipe.outputItemData ? "未配置" : "缺材料",
     query: [recipe.name, recipe.outputName, ...ingDetails.map(i => i.name)].join(" ").toLowerCase() };
@@ -96,8 +95,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       try { grids.set(v.box, campGrid(this.actor, char, v.box)); }
       catch { v.box = ""; }
     }
-    const stock = LimbusCampSheet._collectWarehouseStock(this.actor).items;
-    const recipes = ctx.recipes.map(r => recipeView(r, stock)).sort((a, b) => Number(b.canCraft) - Number(a.canCraft));
+    const recipes = ctx.recipes.map(recipeView).sort((a, b) => Number(b.canCraft) - Number(a.canCraft));
     const types = TYPES.map(([key, label, glyph]) => ({ key, label, icon: glyph,
       count: wh.list.filter(p => {
         const item = docAt(wh, p);
@@ -594,7 +592,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         if (!r?.outputItemData || (!user.isGM && r.hidden) || !r.ingredients.length) return;
         if (msg.dest === "bag" && !char) throw Error("请先选择接收产出的角色。");
         const stock = LimbusCampSheet._collectWarehouseStock(camp).items;
-        const ingredients = LimbusCampSheet.prototype._getIngredientDetails(r, stock);
+        const ingredients = LimbusCampSheet._getIngredientDetails(r, stock);
         if (ingredients.some(ing => !ing.sufficient)) throw Error("仓库材料不足。");
         if (msg.dest !== "bag" && !char) {
           const cap = r.outputItemData.system?.capacity ?? {};

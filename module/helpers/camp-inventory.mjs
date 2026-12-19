@@ -4,6 +4,14 @@ import { canContainerAccept, wouldNest, unequipStoredItem } from "./container-ru
 
 const SYSTEM = "limbusCompany_FVTT";
 export const pinned = item => !!item?.getFlag(SYSTEM, "campPinned");
+
+// 旧数据中单件材料的数量可能是 0。物品仍在格子里就有一份，叠放时也要算上它。
+// 消耗品和可复用工具的 0 有实际含义，不在这里补数量。
+export function campQuantity(item) {
+  const qty = item.system?.quantity ?? 1;
+  return item.type === "material" && !item.system?.reusable ? Math.max(1, qty) : qty;
+}
+
 const byUuid = (actor, uuid) => {
   const item = actor?.items.get(uuid?.split(".").pop());
   return item?.uuid === uuid ? item : null;
@@ -150,9 +158,10 @@ export async function inventoryAction(camp, char, msg) {
     if (!verdict.ok) throw Error(verdict.reason);
     if (await wouldNest(dst.box, item)) throw Error("不能将容器放进自身或其内部。");
   }
+  const available = campQuantity(item);
   if (quantity != null && (!Number.isInteger(quantity) || !item.system.stackable ||
-      item.type === "container" || quantity < 1 || quantity > item.system.quantity)) throw Error("转移数量无效。");
-  const partial = quantity != null && quantity < item.system.quantity;
+      item.type === "container" || quantity < 1 || quantity > available)) throw Error("转移数量无效。");
+  const partial = quantity != null && quantity < available;
   const split = partial ? quantity : null;
   const merge = target ? null : dst.list
     .filter(p => !msg.stack || p.uuid === msg.stack)
@@ -167,7 +176,7 @@ export async function inventoryAction(camp, char, msg) {
   const oldQty = merge?.system.quantity;
   try {
     if (merge) {
-      await merge.update({ "system.quantity": oldQty + (split ?? item.system.quantity) });
+      await merge.update({ "system.quantity": campQuantity(merge) + (split ?? available) });
       merged = true;
     } else {
       const stored = cross || partial ? await copyTree(item, dst.actor, split, copies, originals) : item;
@@ -175,7 +184,7 @@ export async function inventoryAction(camp, char, msg) {
       placed = true;
     }
     if (partial) {
-      await item.update({ "system.quantity": item.system.quantity - split });
+      await item.update({ "system.quantity": available - split });
       return;
     }
     if (from === "bag" && item.type === "equipment") {

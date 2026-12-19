@@ -53,6 +53,7 @@ function fixture() {
   let seq = 0;
   class Items extends Map {
     get contents() { return [...this.values()]; }
+    find(fn) { return this.contents.find(fn); }
     [Symbol.iterator]() { return this.values(); }
   }
   const actor = type => ({
@@ -60,6 +61,9 @@ function fixture() {
     system: { warehouseSize: { width: 5, height: 4 }, warehouseContents: [], bagLayout: [] },
     async update(data) { for (const [k, v] of Object.entries(data)) this.system[k.split(".")[1]] = v; },
     async createEmbeddedDocuments(_, docs) { return docs.map(d => add(this, d.name, d.type, d.system)); },
+    async updateEmbeddedDocuments(_, docs) {
+      for (const { _id, ...data } of docs) await this.items.get(_id).update(data);
+    },
     async deleteEmbeddedDocuments(_, ids) { for (const id of ids) this.items.delete(id); },
   });
   const add = (parent, name, type = "material", system = {}) => {
@@ -146,19 +150,37 @@ test("按数量拆分和合并不丢失数量，写入失败时保留来源", as
   assert.equal(a.system.quantity, 6);
 });
 
-test("全屏营地只委托在线主 GM，验证目标角色权限，按营地串行处理重复请求", async () => {
+async function connectedCamp() {
   globalThis.ActorSheet = globalThis.Application = globalThis.ItemSheet = globalThis.Item = class {};
-  globalThis.foundry = { abstract: { TypeDataModel: class {} } };
-  const { LimbusFullscreenCampSheet: Sheet } = await import("../module/sheets/fullscreen-camp.mjs");
-  const { camp, char, add, at } = fixture();
+  globalThis.foundry = { abstract: { TypeDataModel: class {} }, utils: { deepClone: structuredClone } };
+  globalThis.ChatMessage = { create: async () => {} };
+  const { LimbusFullscreenCampSheet: Sheet, recipeView } = await import("../module/sheets/fullscreen-camp.mjs");
+  const stock = fixture();
+  const { camp, char } = stock;
   const gm = { id: "gm", active: true, isGM: true };
   const pl = { id: "pl", active: true, isGM: false };
+  const users = new Map([[gm.id, gm], [pl.id, pl], ["pl2", { ...pl, id: "pl2" }]]);
+  users.activeGM = gm;
   const notices = [];
   globalThis.game = {
-    user: gm, users: { activeGM: gm, get: id => id === pl.id ? pl : gm },
+    user: gm, users,
     actors: new Map([[camp.id, camp], [char.id, char]]),
     socket: { emit: (channel, payload) => notices.push(payload.message) },
   };
+  const recipe = { id: "rope", ingredients: [{ name: "布料", quantity: 3 }], outputQuantity: 1,
+    outputItemData: { type: "material", name: "绳索", system: { quantity: 1, stackable: true } } };
+  camp.system.recipes = [recipe];
+  const craft = (amount = 1, userId = pl.id) => Sheet.handleGridMessage({ type: "campGrid", action: "craft",
+    campActorId: camp.id, recipeId: recipe.id, amount, userId, dest: "camp" });
+  const view = () => {
+    const ingDetails = Sheet._getIngredientDetails(recipe, Sheet._collectWarehouseStock(camp).items);
+    return recipeView({ ...recipe, ingDetails, canCraft: ingDetails.every(i => i.sufficient) });
+  };
+  return { ...stock, Sheet, gm, pl, notices, recipe, craft, view };
+}
+
+test("全屏营地只委托在线主 GM，验证目标角色权限，按营地串行处理重复请求", async () => {
+  const { Sheet, camp, char, add, at, gm, pl, notices } = await connectedCamp();
   const mat = add(camp, "木材");
   camp.system.warehouseContents = [at(mat, 2, 0)];
   const msg = { type: "campGrid", action: "move", from: "wh", to: "bag", uuid: mat.uuid,
@@ -177,6 +199,61 @@ test("全屏营地只委托在线主 GM，验证目标角色权限，按营地�
   assert.equal(camp.items.size, 0);
   assert.match(notices.pop(), /已移动/);
   assert.equal(Sheet._opQueues.size, 0);
+});
+
+test("建材箱有五件数量为零的单件布料时显示 5/3，两名玩家同时制作仅消耗三件", async () => {
+  const { camp, char, add, at, notices, recipe, craft, view } = await connectedCamp();
+  const box = add(camp, "建材箱", "container");
+  const bench = add(camp, "工作台Lv.1", "material", { infinite: true, quantity: 0 });
+  const knife = add(camp, "小刀", "equipment", { infinite: true });
+  camp.system.warehouseContents = [at(box, 0, 0), at(bench, 1, 0), at(knife, 2, 0)];
+  recipe.ingredients.push({ name: bench.name, quantity: 1 }, { name: knife.name, quantity: 1 });
+  const cloth = Array.from({ length: 5 }, () => add(camp, "布料", "material", { stackable: false, quantity: 0 }));
+  box.system.contents = cloth.map((item, i) => at(item, i % 3, Math.floor(i / 3)));
+  add(camp, "布料"); // 没有放置记录的孤立物品
+  add(char, "布料"); // 玩家背包
+  assert.deepEqual(view().ingDetails.map(i => i.stock), [5, "∞", "∞"]);
+  assert.equal(view().limit, 1);
+  await Promise.all([craft(), craft(1, "pl2")]);
+  assert.deepEqual(notices, ["仓库材料不足。"]);
+  assert.deepEqual(box.system.contents, [at(cloth[3], 0, 1), at(cloth[4], 1, 1)]);
+  assert.deepEqual(cloth.map(i => camp.items.has(i.id)), [false, false, false, true, true]);
+  assert.equal(camp.items.find(i => i.name === "绳索").system.quantity, 1);
+  assert.deepEqual(view().ingDetails.map(i => i.stock), [2, "∞", "∞"]);
+  assert.equal(view().canCraft, false);
+  assert.equal(view().limit, 0);
+});
+
+test("仓库和嵌套箱内的单件与堆叠混用，分行的相同原料按总量校验和批量扣除", async () => {
+  const { camp, add, at, notices, recipe, craft, view } = await connectedCamp();
+  const outer = add(camp, "箱", "container"), inner = add(camp, "袋", "container");
+  const zero = add(camp, "布料", "material", { quantity: 0 });
+  const stack = add(camp, "布料", "material", { quantity: 6 });
+  camp.system.warehouseContents = [at(zero, 0, 0), at(outer, 1, 0)];
+  outer.system.contents = [at(inner, 0, 0)];
+  inner.system.contents = [at(stack, 1, 1)];
+  recipe.ingredients = [{ name: "布料", quantity: 1 }, { name: "布料", quantity: 2 }];
+  assert.equal(view().limit, 2);
+  await craft(2);
+  assert.deepEqual(notices, []);
+  assert.equal(camp.items.has(zero.id), false);
+  assert.equal(stack.system.quantity, 1);
+  assert.deepEqual(inner.system.contents, [at(stack, 1, 1)]);
+  assert.equal(camp.items.find(i => i.name === "绳索").system.quantity, 2);
+  assert.equal(view().canCraft, false);
+});
+
+test("两件旧材料堆叠后保留两份，空消耗品仍为零，可复用工具保留在场规则", async () => {
+  const { camp, add, at, act, recipe, view } = await connectedCamp();
+  const a = add(camp, "布料", "material", { quantity: 0 }), b = add(camp, "布料", "material", { quantity: 0 });
+  const empty = add(camp, "药剂", "consumable", { quantity: 0 });
+  const tool = add(camp, "工具", "material", { quantity: 0, reusable: true });
+  camp.system.warehouseContents = [a, b, empty, tool].map((item, i) => at(item, i, 0));
+  recipe.ingredients.push({ name: empty.name, quantity: 1 }, { name: tool.name, quantity: 1 });
+  assert.deepEqual(view().ingDetails.map(i => i.available), [2, 0, 1]);
+  await act({ uuid: a.uuid, to: "wh", stack: b.uuid });
+  assert.equal(b.system.quantity, 2);
+  assert.deepEqual(view().ingDetails.map(i => i.available), [2, 0, 1]);
 });
 
 test("不同物品不会因拖放堆叠而覆盖，合并同类堆保留目标的锁定标记", async () => {

@@ -12,6 +12,7 @@
  *         （玩家操作通过 socket 委托 GM 执行）
  */
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
+import { campQuantity } from "../helpers/camp-inventory.mjs";
 import { openRecipeEditor } from "../helpers/recipe-editor.mjs";
 import { buildPlacementGrid, canPlace, autoPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
@@ -21,6 +22,12 @@ import { guardInteractRange } from "../helpers/proximity.mjs";
 
 /** 制作进行中的营地 id：期间禁止孤儿清理写回 warehouseContents（见下方说明） */
 const _CRAFTING = new Set();
+
+// 制作时可复用工具即使耗尽仍算在场。显示、校验和扣料都按同一份数计算。
+function ingredientQuantity(item) {
+  const qty = campQuantity(item);
+  return item.system?.reusable ? Math.max(1, qty) : qty;
+}
 
 export class LimbusCampSheet extends ActorSheet {
 
@@ -188,7 +195,7 @@ export class LimbusCampSheet extends ActorSheet {
     ctx.recipes = (sys.recipes ?? [])
       .filter(r => isGM || !r.hidden)
       .map(recipe => {
-        const ingDetails = this._getIngredientDetails(recipe, _warehouseItems);
+        const ingDetails = LimbusCampSheet._getIngredientDetails(recipe, _warehouseItems);
         const canCraft   = ingDetails.every(d => d.sufficient) &&
                            ingDetails.length > 0 &&
                            !!recipe.outputItemData &&
@@ -312,19 +319,19 @@ export class LimbusCampSheet extends ActorSheet {
     return { items, hostOf };
   }
 
-  _getIngredientDetails(recipe, warehouseItems) {
-    return (recipe.ingredients ?? []).map(ing => {
+  static _getIngredientDetails(recipe, warehouseItems) {
+    // 同名原料分多行填写时合并需求，避免同一件材料被重复使用。
+    const needs = new Map();
+    for (const ing of recipe.ingredients ?? []) {
+      const entry = needs.get(ing.name);
+      if (entry) entry.quantity += ing.quantity;
+      else needs.set(ing.name, { ...ing });
+    }
+    return [...needs.values()].map(ing => {
       const matches = warehouseItems.filter(i => i.name === ing.name);
-      // 无限耐久物品：只要仓库中存在即视为数量充足
-      const hasInfinite = matches.some(i => i.system?.infinite);
-      const available = hasInfinite
-        ? ing.quantity
-        : matches.reduce((s, i) => {
-            // 可复用物品数量归零时仍视为"在场"（贡献 1），不拦截制作
-            const qty = i.system?.quantity ?? 1;
-            return s + (i.system?.reusable ? Math.max(qty, 1) : qty);
-          }, 0);
-      return { ...ing, available, sufficient: available >= ing.quantity };
+      const infinite = matches.some(i => i.system?.infinite);
+      const available = infinite ? ing.quantity : matches.reduce((s, i) => s + ingredientQuantity(i), 0);
+      return { ...ing, infinite, available, sufficient: available >= ing.quantity };
     });
   }
 
@@ -580,7 +587,7 @@ export class LimbusCampSheet extends ActorSheet {
     if (!item) return;
 
     // 全部数量取出（如需部分取出可用右键菜单）
-    const qty = item.system?.quantity ?? 1;
+    const qty = campQuantity(item);
     await this._executeItemTake(this.actor.id, raw.uuid, idx, qty);
   }
 
@@ -633,7 +640,7 @@ export class LimbusCampSheet extends ActorSheet {
     const idx  = raw.fromCampWarehouse.placementIdx;
     const item = await fromUuid(raw.uuid ?? "").catch(() => null);
     if (!item) return;
-    const qty = item.system?.quantity ?? 1;
+    const qty = campQuantity(item);
 
     // 落点与旋转一路带到取出流程：取出后物品是**新 id**，不写一条 bagLayout
     // 的话渲染时只能自动补位，于是"放哪儿它都自己找地方"。抓取偏移与 R 的
@@ -1081,7 +1088,7 @@ export class LimbusCampSheet extends ActorSheet {
       if (action === "takeout") {
         const item = await fromUuid(uuid).catch(() => null);
         if (!item) { ui.notifications.warn(`找不到物品「${iname}」，可能已被删除。`); return; }
-        const maxQty = item.system?.quantity ?? 1;
+        const maxQty = campQuantity(item);
         new Dialog({
           title: `取出 — ${item.name}`,
           content: `<div class="limbuscompany" style="padding:6px 0">
@@ -1370,17 +1377,7 @@ export class LimbusCampSheet extends ActorSheet {
 
     // ── 1. 检查原料（网格上的 + 仓库里各容器内部的，与 getData 同一套） ──
     const { items: currentItems, hostOf } = LimbusCampSheet._collectWarehouseStock(campActor);
-    const ingDetails   = (recipe.ingredients ?? []).map(ing => {
-      const matches = currentItems.filter(i => i.name === ing.name);
-      const hasInfinite = matches.some(i => i.system?.infinite);
-      const available = hasInfinite
-        ? ing.quantity
-        : matches.reduce((s, i) => {
-            const qty = i.system?.quantity ?? 1;
-            return s + (i.system?.reusable ? Math.max(qty, 1) : qty);
-          }, 0);
-      return { ...ing, available, sufficient: available >= ing.quantity };
-    });
+    const ingDetails = LimbusCampSheet._getIngredientDetails(recipe, currentItems);
 
     if (!ingDetails.every(d => d.sufficient) || ingDetails.length === 0 || !recipe.outputItemData) {
       ui.notifications.warn("原料不足或配方未配置产出，无法制作。");
@@ -1391,15 +1388,16 @@ export class LimbusCampSheet extends ActorSheet {
     const idsToDelete = [];
     const bulkUpdates = [];
 
-    for (const ing of (recipe.ingredients ?? [])) {
-      const ingItems = currentItems.filter(i => i.name === ing.name);
+    for (const ing of ingDetails) {
       // 无限耐久：仓库中存在即满足，完全不消耗数量
-      if (ingItems.some(i => i.system?.infinite)) continue;
+      if (ing.infinite) continue;
 
       let remaining = ing.quantity;
-      for (const item of ingItems) {
+      for (const item of currentItems) {
         if (remaining <= 0) break;
-        const qty      = item.system?.quantity ?? 1;
+        if (item.name !== ing.name) continue;
+        const qty = ingredientQuantity(item);
+        if (qty <= 0) continue;
         const reusable = item.system?.reusable  ?? false;
         if (qty <= remaining) {
           remaining -= qty;
@@ -1580,7 +1578,7 @@ export class LimbusCampSheet extends ActorSheet {
         (i.system?.stackable ?? true) &&
         (!onlyIds || onlyIds.has(i.id)));
       if (same) {
-        const cur = same.system?.quantity ?? 1;
+        const cur = campQuantity(same);
         await same.update({ "system.quantity": cur + qty });
         return { item: same, merged: true };
       }
@@ -1603,7 +1601,7 @@ export class LimbusCampSheet extends ActorSheet {
         a.ownership?.[userId] >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER);
     if (!playerChar) { ui.notifications.warn("[营地] 找不到目标角色，取出失败。"); return; }
 
-    const maxQty = item.system?.quantity ?? 1;
+    const maxQty = campQuantity(item);
     const qty    = Math.min(maxQty, Math.max(1, quantity));
     const newQty = maxQty - qty;
 
