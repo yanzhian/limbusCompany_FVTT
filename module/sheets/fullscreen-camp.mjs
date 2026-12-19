@@ -133,11 +133,13 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       if (force || !this.rendered) {
         try { await ensureCampStyles(); }
         catch (error) {
+          if (this._closingCamp) return;
           console.error(error);
           ui.notifications.error("全屏营地样式加载失败，已切回原版。请检查系统文件并重启 Foundry。");
           if (force) new LimbusCampSheet(this.actor, { editable: this.isEditable }).render(true, options);
           return;
         }
+        if (this._closingCamp) return;
       }
       const focused = this._root?.contains(document.activeElement) && document.activeElement;
       const saved = focused?.dataset?.ui && [focused.dataset.ui, focused.selectionStart, focused.selectionEnd];
@@ -160,24 +162,44 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     this._onCgTileHoverEnd(null, true);
   }
 
-  async close(options = {}) {
-    if (this._closingCamp) return;
-    this._closingCamp = true;
-    this._nextCamp = null;
+  close(options = {}) {
+    if (!this._closingCamp) {
+      this._nextCamp = null;
+      this._closingCamp = this._closeCamp(options).finally(() => { this._closingCamp = null; });
+    }
+    return this._closingCamp;
+  }
+
+  async _closeCamp(options) {
+    // V1 可能还在替换表单。立即停用旧表单，再等最后一次渲染落地。
+    if (this._root) this._root.inert = true;
     this._releaseCamp();
+    await this._drawingCamp?.catch(() => {});
+    const root = this._root;
+    const host = root?.closest(".lc-camp-window");
+    this._releaseCamp();
+    this._editUnlocked = false;
+    // 解除全屏固定尺寸，防止 V1 关闭后仍有窗口覆盖画布。
+    host?.classList.remove("lc-camp-window");
+    if (host) host.style.visibility = "hidden";
     try {
-      await this._drawingCamp;
-      this._releaseCamp();
-      this._root = null;
-      this._editUnlocked = false;
       await super.close({ ...options, animate: false, submit: false, force: true });
-    } finally { this._closingCamp = false; }
+    } finally {
+      if (root?.isConnected) (host ?? root).remove();
+      if (host?.isConnected) host.style.removeProperty("visibility");
+      this._root = null;
+      this._el = null;
+    }
   }
 
   activateListeners(html) {
     this._releaseCamp();
-    super.activateListeners(html);
     const root = this._root = html[0].matches(".lc-camp") ? html[0] : html[0].querySelector(".lc-camp");
+    if (this._closingCamp) {
+      root.inert = true;
+      return;
+    }
+    super.activateListeners(html);
     const el = this._el = Object.fromEntries([...root.querySelectorAll("[data-ui]")].map(n => [n.dataset.ui, n]));
     // Foundry 可能禁用权限为 NONE 的整个表单。仅恢复本模板的控件，实际写操作仍由 GM 校验。
     root.querySelectorAll("input,button,select").forEach(n => { n.disabled = false; n.readOnly = false; });
@@ -201,15 +223,15 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     };
     fit();
     window.addEventListener("resize", fit, { signal });
-    root.addEventListener("submit", e => e.preventDefault());
+    root.addEventListener("submit", e => e.preventDefault(), { signal });
     root.addEventListener("pointerdown", e => {
       if (!e.target.closest('[data-ui="popup"]')) el.popup.hidden = true;
       if (!e.target.closest('.rSearch,[data-act="filter"]') && el.recipeFilter) el.recipeFilter.hidden = true;
-    }, true);
+    }, { capture: true, signal });
     root.addEventListener("click", e => {
       const btn = e.target.closest("button");
       if (btn) void this._click(btn).catch(err => ui.notifications.warn(err.message));
-    });
+    }, { signal });
     window.addEventListener("keydown", e => {
       if (ui.activeWindow !== this || GridDnD.dragging || e.repeat || e.altKey) return;
       if (e.key === "Escape") {
@@ -226,13 +248,13 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       e.preventDefault();
       e.stopImmediatePropagation();
     }, { signal, capture: true });
-    el.search.oninput = () => { v.search = el.search.value; this._filter(); };
-    if (el.player) el.player.onchange = () => this._switch({ charId: el.player.value });
+    el.search.addEventListener("input", () => { v.search = el.search.value; this._filter(); }, { signal });
+    el.player?.addEventListener("change", () => this._switch({ charId: el.player.value }), { signal });
     if (el.deposit) el.deposit.disabled = !this._grids.get("bag").list.some(p => docAt(this._grids.get("bag"), p)?.type === "material");
     for (const node of root.querySelectorAll("[data-grid]")) this._bindGrid(node);
     if (v.craft) {
-      el.recipeQ.oninput = () => { v.recipeQ = el.recipeQ.value; this._filterRecipes(); };
-      el.onlyReady.onchange = () => { v.onlyReady = el.onlyReady.checked; this._filterRecipes(); };
+      el.recipeQ.addEventListener("input", () => { v.recipeQ = el.recipeQ.value; this._filterRecipes(); }, { signal });
+      el.onlyReady.addEventListener("change", () => { v.onlyReady = el.onlyReady.checked; this._filterRecipes(); }, { signal });
       this._filterRecipes();
     } else this._filter();
   }
@@ -381,7 +403,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       button.type = "button";
       button.className = "small";
       button.textContent = action.textContent.trim() || action.title || action.dataset.tooltip || "配置角色卡";
-      button.onclick = () => action.click();
+      button.addEventListener("click", () => action.click(), { signal: this._events.signal });
       el.native.append(button);
     }
     el.veil.hidden = false;
@@ -417,6 +439,9 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   }
 
   _bindGrid(node) {
+    const root = this._root;
+    const { signal } = this._events;
+    const listen = (el, type, handler) => el.addEventListener(type, handler, { signal });
     const grid = this._grids.get(node.dataset.grid);
     const { key, cols, rows, list, box, actor } = grid;
     const slot = tile => list[Number(tile.dataset.placementIdx)];
@@ -439,8 +464,8 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
             system: { category: doc.system.category, subtype: doc.system.subtype } } };
       },
     });
-    node.addEventListener("dragover", e => e.preventDefault());
-    node.addEventListener("drop", e => {
+    listen(node, "dragover", e => e.preventDefault());
+    listen(node, "drop", e => {
       e.stopPropagation();
       e.preventDefault();
       this._onCgTileHoverEnd(null, true);
@@ -473,25 +498,25 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         if (item.type === "recipebook" && !box) return this._useRecipeBook(item);
         item.sheet?.render(true, { focus: true });
       };
-      tile.addEventListener("pointerdown", e => {
-        if (e.button !== 0 || this._crafting) return;
+      listen(tile, "pointerdown", e => {
+        if (e.button !== 0 || this._crafting || this._closingCamp || this._root !== root || !root.isConnected) return;
         this._onCgTileHoverEnd(null, true);
         if (e.altKey || e.ctrlKey || e.metaKey) {
           e.stopPropagation();
           e.preventDefault();
           return this._send({ ...base, action: e.altKey ? "pin" : "move", to: quick });
         }
-        this._root.querySelector('.tile[aria-pressed="true"]')?.setAttribute("aria-pressed", false);
+        root.querySelector('.tile[aria-pressed="true"]')?.setAttribute("aria-pressed", false);
         tile.setAttribute("aria-pressed", true);
       });
-      tile.addEventListener("dblclick", e => { if (!e.altKey && !e.ctrlKey && !e.metaKey) open(); });
-      tile.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
-      tile.addEventListener("mouseenter", e => this._onCgTileHoverStart(e));
-      tile.addEventListener("mouseleave", e => this._onCgTileHoverEnd(e));
-      tile.addEventListener("mousedown", e => {
+      listen(tile, "dblclick", e => { if (!e.altKey && !e.ctrlKey && !e.metaKey) open(); });
+      listen(tile, "keydown", e => { if (e.key === "Enter") open(); });
+      listen(tile, "mouseenter", e => this._onCgTileHoverStart(e));
+      listen(tile, "mouseleave", e => this._onCgTileHoverEnd(e));
+      listen(tile, "mousedown", e => {
         if (e.button === 1) { e.preventDefault(); toggleTitleCardLock(this._campTitleCard); }
       });
-      tile.addEventListener("contextmenu", e => {
+      listen(tile, "contextmenu", e => {
         e.preventDefault();
         this._onCgTileHoverEnd(null, true);
         const menu = this._el.popup;
@@ -502,7 +527,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
           const b = document.createElement("button");
           b.type = "button";
           b.textContent = label;
-          b.onclick = () => { menu.hidden = true; fn(); };
+          listen(b, "click", () => { menu.hidden = true; fn(); });
           menu.append(b);
         };
         if (item.type === "container") add("打开容器", open);
