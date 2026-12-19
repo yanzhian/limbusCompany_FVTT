@@ -6,7 +6,7 @@ import { inventoryFiles } from '../camp-preview/inventory-assets.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dest = resolve(process.argv[2] || 'merchant-offline');
-const src = join(dest, 'Merchant-v1-source');
+const src = join(dest, 'Merchant-v2-source');
 mkdirSync(src, { recursive: true });
 const load = file => readFileSync(join(here, file), 'utf8');
 const save = (name, contents) => writeFileSync(join(src, name), contents);
@@ -23,10 +23,13 @@ for (const [file, code] of Object.entries(files)) {
   const tag = css ? 'style' : 'script';
   html = html.replace(marker, () => `<${tag}>\n${code}\n</${tag}>`);
 }
-for (const file of ['smith.webp','dealers.webp','eye.webp']) {
-  const bytes = readFileSync(join(here, file === 'eye.webp' ? '../../assets/icons/Base_icon/眼.webp' : file));
+const desk=readFileSync(join(here, '../../assets/camp-desk.svg'));
+save('desk.svg', desk);
+html=html.replace('url("desk.svg")', () => 'url("data:image/svg+xml;base64,'+desk.toString('base64')+'")');
+for (const file of ['smith.webp','眼.webp','Health.webp','Sanity.webp','Starlight.webp','bag.webp']) {
+  const bytes = readFileSync(join(here, file === 'smith.webp' ? file : '../../assets/icons/Base_icon/'+file));
   save(file, bytes);
   html = html.replaceAll(`url("${file}")`, () => `url("data:image/webp;base64,${bytes.toString('base64')}")`);
 }
-writeFileSync(join(dest,'Merchant-v1.html'), html);
+writeFileSync(join(dest,'Merchant-v2.html'), html);
 console.log('已生成商人离线版', dest);

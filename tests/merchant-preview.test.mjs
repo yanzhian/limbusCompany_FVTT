@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { canPlace, autoPlace } from '../module/helpers/grid-layout.mjs';
 
 const load = name => readFileSync(new URL('../tools/' + name, import.meta.url), 'utf8');
-const { sampleMarket, prepareTrade, arrange } = runInNewContext(
+const { sampleMarket, prepareTrade, settle, equip, unequip, arrange } = runInNewContext(
   [load('camp-preview/catalog.js'), load('merchant-preview/market.js'),
-    '({sampleMarket, prepareTrade, arrange})'].join('\n'),
+    '({sampleMarket, prepareTrade, settle, equip, unequip, arrange})'].join('\n'),
   { crypto: { randomUUID }, structuredClone, canPlace, autoPlace }
 );
 function valid(items, cols, rows) {
@@ -18,44 +18,75 @@ function valid(items, cols, rows) {
 }
 const line = (actor,side,key,qty=1) => ({id:actor.items.find(i=>i.key===key).id,side,qty});
 
-test('离线商人的多行货架按实际尺寸占格，背包与不同商人的库存独立', () => {
-  const { vendors,players } = sampleMarket();
-  for (const vendor of vendors) {
-    valid(vendor.items,vendor.cols,vendor.rows);
-    valid(arrange(vendor.items,7,14),7,14);
-  }
-  for (const player of players) valid(player.items,5,8);
-  assert.ok(vendors[0].items.some(p=>p.y>=8));
-  assert.equal(new Set(vendors.map(v=>v.items)).size,vendors.length);
+test('单个商人横向 12×5，货架扩容和整理不影响玩家背包', () => {
+  const {vendor:v, players}=sampleMarket();
+  assert.deepEqual([v.cols,v.rows],[12,5]);
+  valid(v.items,12,5);
+  valid(arrange(v.items,12,9),12,9);
+  for (const p of players) valid(p.items,5,8);
+  assert.equal(new Set(players.map(p=>p.items)).size,players.length);
 });
 
-test('买卖混合清单只折扣买入价，分堆后保留来源，报价时不写入库存', () => {
-  const { vendors:[v], players:[p] }=sampleMarket();
-  const before=JSON.stringify([v,p]);
-  const plan=prepareTrade(v,p,[line(v,'shop','fire'),line(p,'bag','wire')]);
-  assert.equal(plan.cost,1344);
-  assert.equal(plan.income,30);
-  assert.equal(plan.bag.find(i=>i.key==='wire').q,1);
-  assert.equal(plan.shop.filter(i=>i.key==='wire').length,2);
-  assert.ok(plan.bag.some(i=>i.key==='fire'));
-  assert.ok(!plan.shop.some(i=>i.key==='fire'));
-  assert.equal(JSON.stringify([v,p]),before);
-  valid(plan.shop,5,v.rows);
-  valid(plan.bag,5,200);
+test('打开购买报价不修改状态，确认后才扣款、入包、记账，同一件商品不能重复购买', () => {
+  const m=sampleMarket(), {vendor:v,players:[p,other]}=m;
+  const before=JSON.stringify(m), otherBefore=JSON.stringify(other);
+  const buy=line(v,'shop','fire');
+  assert.equal(prepareTrade(v,p,buy).amount,1344);
+  assert.equal(JSON.stringify(m),before);
+  const item=settle(m,p,buy);
+  assert.ok(p.items.includes(item));
+  assert.equal(item.key,'fire');
+  assert.equal(p.funds,26405-1344);
+  assert.equal(v.funds,16405+1344);
+  assert.equal(JSON.stringify(other),otherBefore);
+  assert.throws(()=>settle(m,p,buy),/库存不足/);
+  assert.equal(m.ledger.length,1);
+  valid(v.items,12,5);
+  valid(p.items,5,200);
 });
 
-test('允许把物品卖到第十二行，商人空间、资金、库存不足或打烊时不扣款', () => {
-  const { vendors:[v], players:[p] }=sampleMarket();
-  const sell={...line(p,'bag','water'),spot:{x:0,y:11,w:1,h:1,rotated:false}};
-  const result=prepareTrade(v,p,[sell]);
-  assert.equal(result.shop.find(i=>i.key==='water').y,11);
-  assert.throws(()=>prepareTrade({...v,funds:0},p,[sell]),/商人资金不足/);
-  assert.throws(()=>prepareTrade({...v,closed:true},p,[sell]),/已打烊/);
-  assert.throws(()=>prepareTrade(v,p,[{...sell,qty:4}]),/库存不足/);
-  assert.throws(()=>prepareTrade(v,{...p,funds:0},[line(v,'shop','fire')]),/持有的眼不足/);
-  const full={...v,items:[{x:0,y:0,w:5,h:12}]};
-  assert.throws(()=>prepareTrade(full,p,[sell]),/空格/);
-  assert.equal(p.funds,12480);
-  assert.equal(v.funds,36800);
-  assert.equal(p.items.find(i=>i.key==='water').q,3);
+test('拖入背包的物品停在指定空格，分堆卖回第十二列按基础价回收', () => {
+  const m=sampleMarket(), {vendor:v,players:[p]}=m;
+  const spot={x:4,y:7,w:1,h:1,rotated:false};
+  const item=settle(m,p,{...line(v,'shop','round',3),spot});
+  assert.deepEqual([item.x,item.y,item.q],[4,7,3]);
+  assert.equal(v.items.find(i=>i.key==='round').q,13);
+  const sold=settle(m,p,{...line(p,'bag','round'),spot:{...spot,x:11,y:4}});
+  assert.deepEqual([sold.x,sold.y,sold.q],[11,4,1]);
+  assert.equal(item.q,2);
+  assert.equal(p.funds,26405-3*14+18);
+  valid(v.items,12,5);
+  valid(p.items,5,8);
+});
+
+test('装备换位与卸下共用物品，出售已装备物品会同步清空装备位', () => {
+  const m=sampleMarket(), {vendor:v,players:[p]}=m;
+  const coat=p.items.find(i=>i.key==='dawn'), blade=p.items.find(i=>i.key==='blade');
+  const size=p.items.length;
+  equip(p.items,blade,0);
+  assert.equal(coat.slot,1);
+  unequip(blade);
+  assert.equal(blade.worn,false);
+  assert.equal(blade.slot,undefined);
+  equip(p.items,blade,1);
+  assert.equal(coat.worn,false);
+  assert.equal(p.items.length,size);
+  const sold=settle(m,p,line(p,'bag','blade'));
+  assert.equal(p.items.length,size-1);
+  assert.ok(p.items.every(o=>o.slot!==1));
+  assert.equal(sold.worn,false);
+  assert.equal(sold.slot,undefined);
+  valid(v.items,12,5);
+});
+
+test('打烊、格位不足、资金不足与错误数量都不能改变交易双方的库存或余额', () => {
+  const m=sampleMarket(), {vendor:v,players:[p]}=m;
+  const sell=line(p,'bag','water'), before=JSON.stringify(m);
+  assert.throws(()=>settle({...m,vendor:{...v,funds:0}},p,sell),/商人资金不足/);
+  assert.throws(()=>settle({...m,vendor:{...v,closed:true}},p,sell),/已打烊/);
+  for (const qty of [0,1.2,4])assert.throws(()=>settle(m,p,{...sell,qty}),/库存不足/);
+  assert.throws(()=>settle(m,{...p,funds:0},line(v,'shop','fire')),/持有的眼不足/);
+  const full={...v,items:[{x:0,y:0,w:12,h:5}]};
+  assert.throws(()=>settle({...m,vendor:full},p,sell),/空格/);
+  assert.equal(JSON.stringify(m),before);
 });
