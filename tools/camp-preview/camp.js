@@ -6,10 +6,10 @@ const rarity=['','common','fine','epic','artistic','mythic'];
 const glyphs=['all','weapon','armor','accessory','consume','material','box','book'];
 const docTypes=['','equipment','equipment','equipment','consumable','material','container','recipebook'];
 const item = key => {
-  const [file,type,w,h,tier,name,angle=0,scale=1,box] = CATALOG[key];
+  const [file,type,w,h,tier,name,box] = CATALOG[key];
   const category=Object.keys(GROUPS).find(t=>GROUPS[t].split(' ').includes(key)) || TYPES[type];
   return {key,name:name || file.split('/').pop().replaceAll('-',' · '),type,w,h,tier,category,
-    angle,scale,box,stack:[4,5].includes(type)};
+    file,box,stack:[4,5].includes(type)};
 };
 const html=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const uid=()=>crypto.randomUUID?.() ?? 'item-'+Date.now()+'-'+Math.random().toString(36).slice(2);
@@ -178,22 +178,8 @@ function applyFilter(){
 function resetFilters(){
   type=0;tiers.clear();$('search').value='';
 }
-// 每格用 100 个绘图单位，横放和竖放的物品共用相同的边距和线宽。
-function tileFrame(w,h){
-  const W=100*w,H=100*h;
-  const rect=inset=>`x="${inset}" y="${inset}" width="${W-2*inset}" height="${H-2*inset}"`;
-  return `<svg class="tile-frame" aria-hidden="true" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <rect ${rect(1)} fill="#0c0906"/>
-    <rect ${rect(3)} fill="none" stroke="var(--rim-color,#99784d)" stroke-width="var(--rim-width,1.3)"/>
-    <rect ${rect(5)} fill="none" stroke="url(#camp-stripe)" stroke-width=".12" opacity=".12"/>
-    <rect ${rect(6)} fill="#1e1610" stroke="#5e4933" stroke-width=".9"/>
-  </svg>`;
-}
 function artIcon(key){
   return `<img draggable="false" data-art="${key}" src="${ART[key]}" alt="">`;
-}
-function marks(tier){
-  return `<i class="grade" style="--grade:${tier}" aria-hidden="true"></i>`;
 }
 function drawRail(){
   $('types').innerHTML=TYPES.map((label,i)=>`<button class="type ${i===type?'selected':''}" data-type="${i}" aria-pressed="${i===type}">${icon(glyphs[i])}${label}<span>${state.wh.filter(p=>!i||item(p.key).type===i).length}</span></button>`).join('');
@@ -205,9 +191,9 @@ function coordinates({x,y,w,h},cols,rows){
 }
 function tile(p,cols,rows){
   const d=item(p.key),large=p.h>=2&&p.w>=2;
-  const sz=d.scale*(large?84:p.h===1&&p.w===1?79:92)*Math.min(p.w,p.h);
+  const {iw,ih,angle}=tileArt((d.file.includes('/')?d.file:'equipment/'+d.file)+'.webp',p.w,p.h,p.rotated);
   const flags=[large?'large':'small-item',p.worn?'worn':'',p.locked?'locked':'',p.w*p.h===1?'single':''].filter(Boolean).join(' ');
-  const style=`${coordinates(p,cols,rows)};--grade:${d.tier};--iw:${sz/p.w}%;--ih:${sz/p.h}%;--angle:${d.angle+(p.rotated?90:0)}deg;--cy:${large||p.h===1?'55%':'50%'}`;
+  const style=`${coordinates(p,cols,rows)};--grade:${[0,1,2,4,3,2][d.tier]};--iw:${iw}%;--ih:${ih}%;--angle:${angle}deg;--cy:${large||p.h===1?'55%':'50%'}`;
   return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" id="${p.id}" style="${style}"
     aria-label="${d.name} × ${p.q} · ${TIERS[d.tier]}${p.locked?' · 已锁定位置':''}" aria-pressed="false">
     ${tileFrame(p.w,p.h)}${artIcon(p.key)}${marks(d.tier)}<strong>${d.name}</strong>${p.q>1?`<b>${p.q}</b>`:d.box?icon('box'):''}

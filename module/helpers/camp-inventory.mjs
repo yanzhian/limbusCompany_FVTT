@@ -1,0 +1,198 @@
+import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "./bag-grid.mjs";
+import { autoPlace, canPlace, makeLockedSet } from "./grid-layout.mjs";
+import { canContainerAccept, wouldNest, unequipStoredItem } from "./container-rules.mjs";
+
+const SYSTEM = "limbusCompany_FVTT";
+export const pinned = item => !!item?.getFlag(SYSTEM, "campPinned");
+const byUuid = (actor, uuid) => {
+  const item = actor?.items.get(uuid?.split(".").pop());
+  return item?.uuid === uuid ? item : null;
+};
+
+// 所有坐标都来自最新文档。客户端只提交物品 UUID、目标格与操作意图。
+export function campGrid(camp, char, key) {
+  if (key === "bag") {
+    if (!char) throw Error("请先选择背包所属角色。");
+    const { tiles, rows } = packBagGrid(getBagItems(char), BAG_COLS, BAG_ROWS, char.system.bagLayout);
+    return { key, actor: char, cols: BAG_COLS, rows,
+      list: tiles.map(({ uuid, x, y, w, h, rotated }) => ({ uuid, x, y, w, h, rotated })) };
+  }
+  if (key === "wh") {
+    const { width, height } = camp.system.warehouseSize;
+    return { key, actor: camp, cols: width, rows: height, list: camp.system.warehouseContents };
+  }
+  const box = byUuid(camp, key) ?? byUuid(char, key);
+  if (box?.type !== "container") throw Error("容器已不在这里。");
+  const { gridSize, contents, lockedCells } = box.system;
+  return { key, actor: box.parent, box, cols: gridSize.width, rows: gridSize.height,
+    list: contents, lockedSet: makeLockedSet(lockedCells) };
+}
+
+function write(grid, list) {
+  if (grid.box) return grid.box.update({ "system.contents": list });
+  if (grid.key === "wh") return grid.actor.update({ "system.warehouseContents": list });
+  return grid.actor.update({ "system.bagLayout": list.map(({ uuid, x, y, rotated }) =>
+    ({ itemId: uuid.split(".").pop(), x, y, rotated: !!rotated })) });
+}
+
+function fit(grid, list, w, h, rotated, target) {
+  const { cols, rows, lockedSet } = grid;
+  if (target) {
+    const { x, y } = target;
+    if (!Number.isInteger(x) || !Number.isInteger(y) ||
+        !canPlace(list, x, y, w, h, cols, rows, { lockedSet })) return null;
+    return { x, y, w, h, rotated };
+  }
+  const spot = autoPlace(list, w, h, cols, grid.key === "bag" ? 200 : rows, { lockedSet });
+  if (spot) spot.rotated = spot.rotated !== rotated;
+  return spot;
+}
+
+// 先预留固定图块与不可用格。全部成功后才一次性写回，保持原数组顺序和 UUID。
+export function sortedLayout(grid) {
+  const placed = new Map(), rest = [];
+  for (const p of grid.list) {
+    const doc = byUuid(grid.actor, p.uuid);
+    if (!doc || pinned(doc)) placed.set(p.uuid, p);
+    else rest.push(p);
+  }
+  rest.sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const p of rest) {
+    const spot = fit(grid, [...placed.values()], p.rotated ? p.h : p.w, p.rotated ? p.w : p.h, false);
+    if (!spot) throw Error("没有足够的连续空格，已保留原摆放。");
+    placed.set(p.uuid, { ...p, ...spot });
+  }
+  return grid.list.map(p => placed.get(p.uuid));
+}
+
+export function sameStack(a, b) {
+  return a?.system.stackable && b?.system.stackable && a.uuid !== b.uuid && a.type === b.type && a.name === b.name &&
+    a.system.rarity === b.system.rarity && !b.system.infinite && !a.system.infinite && b.type !== "container";
+}
+
+// 复制整个容器树，子物品先落地以重写 UUID。目标放置成功后才移除源物品。
+async function copyTree(item, target, quantity, copies, originals, seen = new Set()) {
+  if (!item || seen.has(item.uuid)) throw Error("容器内有失效或重复的物品，已取消转移。");
+  seen.add(item.uuid);
+  const data = item.toObject();
+  delete data._id;
+  if (quantity != null) {
+    data.system.quantity = quantity;
+    if (data.flags?.[SYSTEM]) delete data.flags[SYSTEM].campPinned;
+  }
+  if (item.type === "container") {
+    for (const p of data.system.contents) {
+      const child = byUuid(item.parent, p.uuid);
+      p.uuid = (await copyTree(child, target, null, copies, originals, seen)).uuid;
+    }
+  }
+  const [created] = await target.createEmbeddedDocuments("Item", [data]);
+  if (!created) throw Error("目标角色未能接收物品。");
+  copies.push(created.id);
+  originals.push(item.id);
+  return created;
+}
+
+const previous = new Map();
+const fingerprint = list => JSON.stringify(list.map(p =>
+  [p.uuid, p.x, p.y, p.w, p.h, !!p.rotated]).sort(([a], [b]) => a.localeCompare(b)));
+
+async function arrange(grid, next, key) {
+  const before = grid.list.map(p => ({ ...p }));
+  await write(grid, next);
+  previous.set(key, { before, after: fingerprint(next) });
+}
+
+export async function inventoryAction(camp, char, msg) {
+  const { action, from, to, uuid, target, quantity } = msg;
+  const src = campGrid(camp, char, from);
+  const historyKey = [camp.id, char?.id, msg.userId, from].join(":");
+  if (action === "sort") return arrange(src, sortedLayout(src), historyKey);
+  if (action === "undo") {
+    const last = previous.get(historyKey);
+    if (!last || last.after !== fingerprint(src.list) || last.before.some((p, i) =>
+      !canPlace(last.before, p.x, p.y, p.w, p.h, src.cols, src.key === "bag" ? 200 : src.rows,
+        { excludeIdx: i, lockedSet: src.lockedSet }))) throw Error("布局已改变或没有可撤销的整理。");
+    await write(src, last.before);
+    previous.delete(historyKey);
+    return;
+  }
+  if (action === "deposit" || action === "empty") {
+    if (action === "deposit" ? from !== "bag" : !src.box) return;
+    for (const p of src.list.slice()) {
+      if (action === "deposit" && byUuid(char, p.uuid)?.type !== "material") continue;
+      await inventoryAction(camp, char, { action: "move", userId: msg.userId, from,
+        to: action === "deposit" ? "wh" : "bag", uuid: p.uuid });
+    }
+    return;
+  }
+  const entry = src.list.find(p => p.uuid === uuid);
+  const item = byUuid(src.actor, uuid);
+  if (!item || !entry) throw Error("物品已移动，请重试。");
+  if (action === "pin") {
+    if (from === "bag" && !pinned(item)) await write(src, src.list);
+    return item.setFlag(SYSTEM, "campPinned", !pinned(item));
+  }
+  if (action !== "move") return;
+  const dst = campGrid(camp, char, to);
+  const rest = src.list.filter(p => p.uuid !== uuid);
+  if (msg.rotated != null && typeof msg.rotated !== "boolean") throw Error("旋转方向无效。");
+  const rot = msg.rotated ?? !!entry.rotated;
+  const turned = rot !== !!entry.rotated;
+  const w = turned ? entry.h : entry.w, h = turned ? entry.w : entry.h;
+  if (from === to && !msg.stack) {
+    const spot = fit(src, rest, w, h, rot, target);
+    if (!spot) throw Error("此处放不下该物品。");
+    return arrange(src, src.list.map(p => p === entry ? { ...p, ...spot } : p), historyKey);
+  }
+  if (dst.box) {
+    const verdict = canContainerAccept(dst.box, item);
+    if (!verdict.ok) throw Error(verdict.reason);
+    if (await wouldNest(dst.box, item)) throw Error("不能将容器放进自身或其内部。");
+  }
+  if (quantity != null && (!Number.isInteger(quantity) || !item.system.stackable ||
+      item.type === "container" || quantity < 1 || quantity > item.system.quantity)) throw Error("转移数量无效。");
+  const partial = quantity != null && quantity < item.system.quantity;
+  const split = partial ? quantity : null;
+  const merge = target ? null : dst.list
+    .filter(p => !msg.stack || p.uuid === msg.stack)
+    .map(p => byUuid(dst.actor, p.uuid)).find(other => sameStack(other, item));
+  if (msg.stack && !merge) throw Error("目标堆叠已改变，请重试。");
+  const spot = !merge && fit(dst, dst.list, w, h, rot, target);
+  if (!merge && !spot) throw Error("目标空间不足。");
+
+  const copies = [], originals = [];
+  const cross = src.actor !== dst.actor;
+  let placed = false, merged = false, removed = false;
+  const oldQty = merge?.system.quantity;
+  try {
+    if (merge) {
+      await merge.update({ "system.quantity": oldQty + (split ?? item.system.quantity) });
+      merged = true;
+    } else {
+      const stored = cross || partial ? await copyTree(item, dst.actor, split, copies, originals) : item;
+      await write(dst, [...dst.list, { uuid: stored.uuid, ...spot }]);
+      placed = true;
+    }
+    if (partial) {
+      await item.update({ "system.quantity": item.system.quantity - split });
+      return;
+    }
+    if (from === "bag" && item.type === "equipment") {
+      if (dst.box && !cross) await unequipStoredItem(dst.box, item);
+      else {
+        const slot = Object.keys(char.system.equipment ?? {}).find(k => char.system.equipment[k] === item.id);
+        if (slot) await char.unequipFromGrid(Number(slot.slice(4)));
+      }
+    }
+    await write(src, rest);
+    removed = true;
+    if (cross || merge) await src.actor.deleteEmbeddedDocuments("Item", merge ? [item.id] : originals);
+  } catch (err) {
+    if (removed && byUuid(src.actor, uuid)) await write(src, src.list);
+    if (placed) await write(dst, dst.list);
+    if (merged) await merge.update({ "system.quantity": oldQty });
+    if (copies.length) await dst.actor.deleteEmbeddedDocuments("Item", copies);
+    throw err;
+  }
+}

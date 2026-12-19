@@ -30,6 +30,7 @@ import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
+import { LimbusFullscreenCampSheet } from "./sheets/fullscreen-camp.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
 import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
@@ -124,7 +125,8 @@ Hooks.once("init", () => {
     await ClashTotalFX.handleSocketMsg(msg);
     ClashVFX.handleSocketMsg(msg);
     await LimbusMerchantSheet.handleSocketMsg(msg);
-    await LimbusCampSheet.handleSocketMsg(msg);
+    if (msg.type === "campGrid") await LimbusFullscreenCampSheet.handleGridMessage(msg);
+    else await LimbusCampSheet.handleSocketMsg(msg);
     await LimbusLootSheet.handleSocketMsg(msg);
   });
 
@@ -179,6 +181,20 @@ Hooks.once("init", () => {
     types:       ["camp"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Camp",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenCampSheet, {
+    types:       ["camp"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.CampFullscreen",
+  });
+
+  // 只给新建且选用全屏模板的营地初始化尺寸，已有营地和原版模板都沿用旧值。
+  Hooks.on("preCreateActor", (actor, data) => {
+    if (actor.type !== "camp" || data.system?.warehouseSize) return;
+    const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.camp;
+    if (sheetId === "limbusCompany_FVTT.LimbusFullscreenCampSheet")
+      actor.updateSource({ "system.warehouseSize": { width: 12, height: 12 } });
   });
 
   Actors.registerSheet("limbusCompany_FVTT", LimbusLootSheet, {
@@ -1488,6 +1504,7 @@ async function _preloadTemplates() {
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-camp.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/header.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-items.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-skills.hbs",
