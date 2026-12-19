@@ -117,7 +117,7 @@ h2 .ico{color:#e4ba80;width:30px;height:30px}
 #deposit{margin-right:6px}
 .page{animation:enter .23s ease-out}
 @keyframes enter{from{transform:translateX(14px);opacity:0}}
-footer{bottom:0;height:52px;justify-content:start;gap:36px;border-top:1px solid #705438;color:#bda88b;font-size:16px}
+footer{bottom:0;height:52px;justify-content:start;gap:29px;border-top:1px solid #705438;color:#bda88b;font-size:16px}
 footer>div{display:flex;gap:9px;align-items:center}
 kbd{display:grid;place-items:center;min-width:27px;height:27px;padding:0 6px;border-radius:3px;border:1px solid #907552;background:linear-gradient(#3c3429,#1b1814);color:#efd7b4;box-shadow:0 2px #080604;font:700 15px/1.2 var(--mono)}
 kbd .ico{width:17px}
@@ -238,5 +238,5 @@ form .buttons button{height:43px;min-width:100px;font-size:18px}
 @media(prefers-reduced-motion:reduce){.page{animation:none}}
 .hint{font-size:16px;color:#d8bb8a}
 #compare{font-size:16px;color:#e5c296}
-#stage:not(.enhanced) #compare{color:#ffd16b}
-#stage:not(.enhanced) #compare kbd{border-color:#ffd16b}
+#stage.simple #compare{color:#ffd16b}
+#stage.simple #compare kbd{border-color:#ffd16b}

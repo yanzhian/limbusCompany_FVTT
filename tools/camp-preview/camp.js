@@ -22,7 +22,7 @@ function demo(){
     people:PLAYERS.map(p=>({name:p.name,items:initial(p.items).map(i=>({...i,worn:p.worn?.includes(i.key)}))})),
     learned:[],flip:false,labels:true,colors:true};
 }
-const storage='lc-camp-preview-v3';
+const storage='lc-camp-preview-v4';
 let state;
 try{state=JSON.parse(localStorage.getItem(storage))}catch{}
 state ||= demo();
@@ -95,13 +95,21 @@ function placeAuto(p,to,merge=true){
 }
 function sortIn(place){
   const list=contents(place);
-  const sorted=list.slice().sort((a,b)=>b.w*b.h-a.w*a.h || item(a.key).type-item(b.key).type || a.key.localeCompare(b.key));
-  list.length=0;
+  // 先留下锁定物品的完整占位，保留它们的坐标、尺寸和旋转方向。
+  const fixed=list.filter(p=>p.locked);
+  const sorted=list.filter(p=>!p.locked).sort((a,b)=>b.w*b.h-a.w*a.h || item(a.key).type-item(b.key).type || a.key.localeCompare(b.key));
+  list.splice(0,list.length,...fixed);
   for(const p of sorted){
     const d=item(p.key);
     p.w=d.w;p.h=d.h;p.rotated=false;
     if(!placeAuto(p,place,false))throw Error('没有足够的连续空格，已保留原摆放');
   }
+}
+function toggleLock(p){
+  change(()=>{
+    p.locked=!p.locked;
+    return item(p.key).name+(p.locked?' · 已锁定位置，整理时保留':' · 已解锁位置');
+  });
 }
 function move(from,id,to,qty,spot=null){
   const list=contents(from),p=list.find(i=>i.id===id);
@@ -112,7 +120,7 @@ function move(from,id,to,qty,spot=null){
     if(!result.ok)throw Error(result.reason);
   }
   let next=p;
-  if(qty<p.q){p.q-=qty;next={...p,q:qty,id:uid()}}
+  if(qty<p.q){p.q-=qty;next={...p,q:qty,id:uid(),locked:false}}
   else list.splice(list.indexOf(p),1);
   if(from==='bag'&&to!=='bag')next.worn=false;
   if(spot?.merge)contents(to).find(i=>i.id===spot.merge).q+=qty;
@@ -170,32 +178,23 @@ function applyFilter(){
 function resetFilters(){
   type=0;tiers.clear();$('search').value='';
 }
-// 只采样图标的可见部分。透明留白不计入亮度，拖动和重绘时复用采样结果。
-const iconLight=new Map();
-const sample=document.createElement('canvas');
-sample.width=sample.height=48;
-const ctx=sample.getContext('2d',{willReadFrequently:true});
-function measureLight(img){
-  ctx.clearRect(0,0,48,48);
-  ctx.drawImage(img,0,0,48,48);
-  const {data}=ctx.getImageData(0,0,48,48);
-  let light=0,weight=0;
-  for(let i=0;i<data.length;i+=4){
-    const alpha=data[i+3];
-    light+=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])*alpha;
-    weight+=alpha;
-  }
-  const mean=weight?light/weight:255;
-  return mean<35?'dark':mean<58?'dim':'normal';
+// 按物品占格计算外框，横放、竖放都保持斜纹宽度和切角比例。
+function tileFrame(w,h){
+  const W=100*w,H=100*h;
+  const rim=(inset,cut)=>{
+    const a=inset,b=inset+cut;
+    return `M${b} ${a}H${W-b}L${W-a} ${b}V${H-b}L${W-b} ${H-a}H${b}L${a} ${H-b}V${b}Z`;
+  };
+  const face=`M28 11H${W-28}L${W-11} 33L${W-16} ${H-25}L${W/2} ${H-10}L16 ${H-25}L11 33Z`;
+  return `<svg class="tile-frame" aria-hidden="true" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <path d="${rim(3,13)}" fill="#0c0906" stroke="#090604" stroke-width="4"/>
+    <path d="${rim(4,12)}" fill="none" stroke="var(--rim-color,#b38c55)" stroke-width="var(--rim-width,1.6)"/>
+    <path d="${rim(7,11)} ${rim(12,9)}" fill-rule="evenodd" fill="url(#camp-stripe)" opacity=".7"/>
+    <path d="${face}" fill="#1e1610" stroke="#5e4933" stroke-width="1.2"/>
+  </svg>`;
 }
-stage.addEventListener('load',({target:img})=>{
-  const key=img.dataset.art;
-  if(!key||!ctx)return;
-  if(!iconLight.has(key))iconLight.set(key,measureLight(img));
-  img.dataset.light=iconLight.get(key);
-},true);
 function artIcon(key){
-  return `<img draggable="false" data-art="${key}" data-light="${iconLight.get(key)||'normal'}" src="${ART[key]}" alt="">`;
+  return `<img draggable="false" data-art="${key}" src="${ART[key]}" alt="">`;
 }
 function marks(tier){
   return `<i class="grade" style="--grade:${tier}" aria-hidden="true"></i>`;
@@ -211,9 +210,12 @@ function coordinates({x,y,w,h},cols,rows){
 function tile(p,cols,rows){
   const d=item(p.key),large=p.h>=2&&p.w>=2;
   const sz=d.scale*(large?84:p.h===1&&p.w===1?79:92)*Math.min(p.w,p.h);
-  const style=`${coordinates(p,cols,rows)};--iw:${sz/p.w}%;--ih:${sz/p.h}%;--angle:${d.angle+(p.rotated?90:0)}deg;--cy:${large||p.h===1?'55%':'50%'}`;
-  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]}${p.worn?' worn':''}" id="${p.id}" style="${style}" aria-label="${d.name} × ${p.q} · ${TIERS[d.tier]}" aria-pressed="false">
-  ${artIcon(p.key)}${marks(d.tier)}<strong>${d.name}</strong>${p.q>1?`<b>${p.q}</b>`:''}</button>`;
+  const flags=[large?'large':'small-item',p.worn?'worn':'',p.locked?'locked':'',p.w*p.h===1?'single':''].filter(Boolean).join(' ');
+  const style=`${coordinates(p,cols,rows)};--grade:${d.tier};--iw:${sz/p.w}%;--ih:${sz/p.h}%;--angle:${d.angle+(p.rotated?90:0)}deg;--cy:${large||p.h===1?'55%':'50%'}`;
+  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" id="${p.id}" style="${style}"
+    aria-label="${d.name} × ${p.q} · ${TIERS[d.tier]}${p.locked?' · 已锁定位置':''}" aria-pressed="false">
+    ${tileFrame(p.w,p.h)}${artIcon(p.key)}${marks(d.tier)}<strong>${d.name}</strong>${p.q>1?`<b>${p.q}</b>`:d.box?icon('box'):''}
+    ${p.locked?icon('lock'):''}</button>`;
 }
 function paintGrid(place){
   const node=grid(place),[cols,rows]=sizeOf(place),list=contents(place);
@@ -377,7 +379,8 @@ function card(p){
   const d=item(p.key);
   const more=p.content?`<div class="itemNote">${used(p.content)} / ${d.box.size[0]*d.box.size[1]} 格 · ${p.content.length?p.content.map(v=>item(v.key).name+' ×'+v.q).join('、'):'空容器'}</div>`:
    d.type===7?`<div class="itemNote">收录后解锁  ${RECIPES.filter(r=>r[3]===p.key).map(r=>item(r[0]).name).join('、')}</div>`:'';
-  return `<div class="info rarity-${rarity[d.tier]}"><i class="info-icon">${artIcon(p.key)}</i><div><h3>${d.name}</h3><span>${TIERS[d.tier]}</span> · ${TYPES[d.type]}  ·  ${p.w} × ${p.h}</div></div>${more}`;
+  const lockNote=p.locked?'<div class="itemNote">已锁定位置 · 整理时保留</div>':'';
+  return `<div class="info rarity-${rarity[d.tier]}"><i class="info-icon">${artIcon(p.key)}</i><div><h3>${d.name}</h3><span>${TIERS[d.tier]}</span> · ${TYPES[d.type]}  ·  ${p.w} × ${p.h}</div></div>${lockNote}${more}`;
 }
 function popAt(el,x,y){
   el.hidden=false;
@@ -404,6 +407,7 @@ function menu(ref,x,y){
   const {p,from}=ref,d=item(p.key);
   const button=(act,ico,title)=>`<button data-act="${act}">${icon(ico)}${title}</button>`;
   $('popup').innerHTML=`${card(p)}${d.box?button('inside','box','打开容器'):''}${d.type===7?button('read','book','收录配方'):''}
+  ${button('lock',p.locked?'unlock':'lock',p.locked?'解锁位置':'锁定位置')}
   ${from!=='bag'?button('take','bag','取到背包'):''}${from!=='wh'?button('store','warehouse','存入仓库'):''}
   ${p.w!==p.h?button('rotate','rotate','旋转物品'):''}${p.q>1?button('split','transfer','按数量转移'):''}`;
   popAt($('popup'),x,y);
@@ -424,7 +428,7 @@ function inspect(ref,e){
   else if(item(ref.p.key).type===7)change(()=>useBook(ref.p,ref.from));
   else menu(ref,...pos(e));
 }
-stage.ondblclick=e=>{const ref=findTile(e.target);if(ref&&!e.ctrlKey&&!e.metaKey&&!working)inspect(ref,e)};
+stage.ondblclick=e=>{const ref=findTile(e.target);if(ref&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!working)inspect(ref,e)};
 
 // 从指针相对物品的抓取点计算落位，仓库和背包的格子可以不同大。
 stage.addEventListener('pointerdown',e=>{
@@ -434,6 +438,7 @@ stage.addEventListener('pointerdown',e=>{
   const ref=findTile(e.target);
   if(!ref)return;
   hideTip();e.preventDefault();
+  if(e.altKey){toggleLock(ref.p);return}
   if(e.ctrlKey||e.metaKey){quick(ref);return}
   stage.querySelector('.tile[aria-pressed=true]')?.setAttribute('aria-pressed','false');
   ref.tile.setAttribute('aria-pressed','true');
@@ -546,7 +551,7 @@ function settings(){
   <label>顶栏背景<img class="deskPreview" alt=""><button type="button" class="small" id="pickDesk">选择图片</button><button type="button" class="small" id="resetDesk">默认</button>
   <input type="file" id="deskFile" accept="image/png,image/webp,image/jpeg" hidden></label>
   <label>仓库尺寸<select name="size">${[8,10,12,14,16,18,20].map(v=>`<option value="${v}" ${v===state.size?'selected':''}>${v} × ${v}</option>`).join('')}</select></label>
-  ${check('flip','背包放在左侧')}${check('labels','显示物品名称')}${check('colors','显示稀有度颜色与刻度')}
+  ${check('flip','背包放在左侧')}${check('labels','显示大件名称')}${check('colors','显示稀有度颜色')}
   <button type="button" class="reset" data-act="restore">${icon('reset')}恢复示例布局和库存</button>`,'应用',data=>{
     change(()=>{
       state.camp=data.get('name').trim()||state.camp;
@@ -554,6 +559,9 @@ function settings(){
       for(const k of ['flip','labels','colors'])state[k]=data.has(k);
       const size=Number(data.get('size'));
       if(state.size!==size){
+        if(state.wh.some(p=>p.locked&&(p.x+p.w>size||p.y+p.h>size))){
+          throw Error('锁定物品超出新仓库范围，请先移动或解锁');
+        }
         state.size=size;
         if(state.wh.some(p=>p.x+p.w>size||p.y+p.h>size))sortIn('wh');
       }
@@ -603,13 +611,15 @@ function closeLayer(){
 }
 const actions={
   compare:()=>{
-    const enhanced=stage.classList.toggle('enhanced');
-    $('compare').querySelector('span').textContent=enhanced?'对比旧版格子':'返回新版格子';
+    const simple=stage.classList.toggle('simple');
+    stage.classList.toggle('framed',!simple);
+    $('compare').querySelector('span').textContent=simple?'切换切角框':'切换简框';
   },
   close:()=>{$('closed').hidden=false;hideTip()},
   open:()=>{$('closed').hidden=true},settings,undo,split,
   screen:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('请在浏览器中按 F11 切换全屏')}},
   back:()=>switchView('bag'),cancel:()=>{$('veil').hidden=true},
+  lock:()=>toggleLock(selected.p),
   sort:btn=>change(()=>sortIn(btn.dataset.in),'整理完成'),
   deposit:()=>change(deposit),clear:()=>{resetFilters();drawRail()},
   empty:()=>change(()=>{for(const p of contents('box').slice())move('box',p.id,'bag',p.q)},'已取到背包'),

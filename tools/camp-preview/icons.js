@@ -21,6 +21,8 @@ const paths={
   box:'m2 7 10-5 10 5v11l-10 5-10-5zm0 0 10 5 10-5m-10 5v11M7 5l10 5v5',
   book:'M5 3h14v18H5q-4-2 0-4h14M4 3v14m4-9h8m-8 4h5',
   transfer:'M2 7h20l-6-5M22 17H2l6 5',rotate:'M12 3a9 9 0 1 1-8 5L3 3M4 8l5-2',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  unlock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0m-4 7v3',
   plus:'M3 12h18M12 3v18',minus:'M3 12h18',tick:'m3 12 6 6L21 5',
   focus:'M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M9 12h6m-3-3v6',
   save:'M4 4h13l4 4v13H4zM8 4v7h8V4M8 21v-6h9v6'
