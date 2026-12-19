@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交易所 · 商人</title>
+<link rel="stylesheet" href="inventory-grid.css">
+<link rel="stylesheet" href="merchant.css">
+</head>
+<body class="lc-camp">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <pattern id="camp-stripe" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="18" fill="#886121"/>
+    </pattern>
+    <symbol id="insignia" viewBox="0 0 72 72">
+      <path d="M28 7 5 30l5 5m34-28 23 23-5 5M14 46l22 21 22-21" fill="none" stroke="#996232" stroke-width="2.4"/>
+      <path fill="currentColor" d="m36 3 5 9-3 4v30l9 6H25l9-6V16l-3-4zM12 21l22-5 2 4-23 4zm48 0-22-5-2 4 23 4zM6 38h21q-10 15-21 0m39 0h21q-10 15-21 0"/>
+      <path stroke="currentColor" fill="none" stroke-width="1.8" d="m8 38 8-15 9 15m22 0 9-15 8 15"/>
+    </symbol>
+  </defs>
+</svg>
+<div id="stage" class="framed">
+  <header>
+    <div class="brand"><svg><use href="#insignia"/></svg><h1>交易所</h1></div>
+    <nav id="vendors" aria-label="切换商人"></nav>
+    <div class="tools">
+      <div class="views" aria-label="交易布局">
+        <button data-view="shelf">货架</button><button data-view="counter">柜台</button>
+      </div>
+      <button data-do="config" data-icon="settings" title="商人设置" aria-label="商人设置"></button>
+      <button data-do="screen" data-icon="expand" title="全屏" aria-label="全屏"></button>
+      <button data-do="leave" data-icon="close" title="离开" aria-label="离开"></button>
+    </div>
+  </header>
+  <main>
+    <section id="stock" class="side">
+      <div class="heading">
+        <h2><i data-icon="shop"></i>商人库存<small id="shopSize"></small></h2>
+        <span id="vendorCash" class="cash" title="商人资金"></span>
+      </div>
+      <div class="bar">
+        <label class="search"><i data-icon="search"></i><input type="search" id="search" placeholder="搜索商品" aria-label="搜索商品"></label>
+        <label class="select"><i data-icon="filter"></i><select id="filter" aria-label="商品分类"></select><i data-icon="down"></i></label>
+        <button data-do="format" id="format" class="tool" title="切换图标与列表" aria-label="切换图标与列表"></button>
+      </div>
+      <div class="shelfFrame">
+        <div class="viewport" id="shopView"><div id="shopGrid" data-side="shop"></div></div>
+        <div id="track" role="scrollbar" aria-label="上下浏览商人库存" aria-controls="shopView" aria-orientation="vertical" tabindex="0"><span></span></div>
+      </div>
+    </section>
+    <section id="desk" aria-label="交易柜台">
+      <div id="scene"></div>
+      <div class="identity">
+        <div class="signature"><h2 id="npc"></h2><span id="job"></span><b id="status"></b></div>
+        <p id="dialogue"></p>
+      </div>
+      <div id="receipt">
+        <div class="tabs">
+          <button data-mode="shop"><i data-icon="buy"></i>买入</button>
+          <button data-mode="bag"><i data-icon="sell"></i>卖出</button>
+          <button data-do="multi" id="multi"><i data-icon="multi"></i>多选</button>
+          <button data-do="clear" title="清空选择" aria-label="清空选择" id="clear" data-icon="trash"></button>
+        </div>
+        <div id="lines"></div>
+        <div id="totals" aria-live="polite"></div>
+        <button data-do="trade" class="action" id="deal"></button>
+      </div>
+      <div id="dropZone"></div>
+    </section>
+    <section id="pack" class="side">
+      <div class="heading">
+        <h2><i data-icon="bag"></i>随身背包</h2>
+        <span id="myCash" class="cash" title="玩家资金"></span>
+      </div>
+      <div class="bar">
+        <label class="select actor"><i data-icon="user"></i><select id="player" aria-label="交易角色"></select><i data-icon="down"></i></label>
+        <span id="capacity"></span>
+        <button data-do="sort" class="tool"><i data-icon="sort"></i>整理</button>
+      </div>
+      <div class="viewport" id="bagView"><div id="bagGrid" data-side="bag"></div></div>
+    </section>
+  </main>
+  <footer>
+    <span><kbd data-icon="mouse"></kbd>点选物品</span>
+    <span><kbd>Ctrl</kbd>多选</span>
+    <span><kbd data-icon="move"></kbd>拖动交易</span>
+    <span><kbd>R</kbd>旋转</span>
+    <span><kbd>右键</kbd>详情</span>
+    <span><kbd>V</kbd>切换布局</span>
+    <button data-do="manage" id="manage" hidden><i data-icon="plus"></i>上架商品</button>
+    <button data-do="history" class="history"><i data-icon="history"></i>交易记录</button>
+  </footer>
+  <div id="tip" hidden></div>
+  <div id="veil" hidden><section role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <div class="dialogHead"><h2 id="dialogTitle"></h2><button data-do="dismiss" data-icon="close" aria-label="关闭弹窗"></button></div>
+    <form id="form"></form>
+  </section></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="closed" hidden><svg><use href="#insignia"/></svg><button class="action" data-do="enter">进入交易所</button></div>
+</div>
+<script src="catalog.js"></script>
+<script src="engine.js"></script>
+<script src="icons.js"></script>
+<script src="images.js"></script>
+<script src="market.js"></script>
+<script src="merchant.js"></script>
+</body>
+</html>
