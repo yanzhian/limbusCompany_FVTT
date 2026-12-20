@@ -3,7 +3,7 @@ import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
 import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
 import { gridView, previewMove } from "./fullscreen-camp.mjs";
 import { icon } from "./camp-art.mjs";
-import { ensureMerchantStyles, ensureCampStyles } from "./fullscreen-styles.mjs";
+import { ensureMerchantStyles, ensureCampStyles, ensureInventoryBoxStyles } from "./fullscreen-styles.mjs";
 import { captureSheetView, panSheetView, OPEN_MS, CLOSE_MS } from "./fullscreen-motion.mjs";
 import { withPlayerPanel } from "./player-panel.mjs";
 import { itemKind, itemTypes } from "./fullscreen-data.mjs";
@@ -150,7 +150,7 @@ export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchan
       const first = !this.rendered;
       if (first || force) {
         try {
-          await Promise.all([ensureMerchantStyles(), ensureCampStyles()]);
+          await Promise.all([ensureMerchantStyles(), ensureCampStyles(), ensureInventoryBoxStyles()]);
         } catch (error) {
           if (this._closingShop) return;
           console.error(error);

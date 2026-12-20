@@ -7,7 +7,7 @@ import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { chaosMarks, groupSkills, resistance, gradeName, editFields, statusBadge, shieldMeter } from "./fullscreen-data.mjs";
 import { captureSheetView, playSheetMotion } from "./fullscreen-motion.mjs";
 import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
-import { ensureFullscreenStyles } from "./fullscreen-styles.mjs";
+import { ensureFullscreenStyles, ensureInventoryBoxStyles } from "./fullscreen-styles.mjs";
 import { bindCatalog, newCatalogState } from "./fullscreen-catalog.mjs";
 
 const SYSTEM = "limbusCompany_FVTT";
@@ -242,7 +242,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     const snapshot = first ? captureSheetView(this.actor, options.limbusToken ?? this.token?.object) : null;
     if (first && force) {
       try {
-        await ensureFullscreenStyles();
+        await Promise.all([ensureFullscreenStyles(), ensureInventoryBoxStyles()]);
       } catch (error) {
         console.error("limbusCompany_FVTT | 全屏角色卡样式加载失败", error);
         ui.notifications.error("全屏角色卡样式加载失败，本次打开原版角色卡。请确认系统文件完整并重启 Foundry。");

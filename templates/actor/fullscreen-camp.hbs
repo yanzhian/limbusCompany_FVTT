@@ -26,12 +26,12 @@
       <rect width="8" height="18" fill="#886121"/>
     </pattern>
   </defs></svg>
-  <div data-ui="stage" class="{{#if opening}}entering {{/if}}{{#if simple}}simple{{else}}framed{{/if}} {{#if noLabels}}noLabels{{/if}}">
+  <div data-ui="stage" class="{{#if simple}}simple{{else}}framed{{/if}} {{#if noLabels}}noLabels{{/if}}">
     <header>
       <img class="desk" src="{{desk}}" alt="">
       <div class="identity">
         {{#if canEditTitle}}<img class="camp-title-icon editable" src="{{actor.img}}" alt="更换图标" title="更换营地图标">
-        {{else}}<div data-ui="crest">{{{crest}}}</div>{{/if}}
+        {{else}}<button type="button" data-ui="crest" data-act="replay" title="重播营地开场" aria-label="重播营地开场">{{{crest}}}</button>{{/if}}
         <h1>营地</h1><i></i>
         {{#if canEditTitle}}<input type="text" class="camp-title-input" value="{{actor.name}}" aria-label="营地名称">
         {{else}}<span data-ui="campName">{{actor.name}}</span>{{/if}}
@@ -171,10 +171,4 @@
       </section>
     </div>
   </div>
-  {{#if opening}}
-    <div data-ui="opening" aria-hidden="true" hidden>
-      <div class="seam"></div><div class="seam"></div>
-      <div class="mark"><div class="halo"></div></div>
-    </div>
-  {{/if}}
 </form>

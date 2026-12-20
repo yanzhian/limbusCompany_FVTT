@@ -3,7 +3,7 @@ import { withPlayerPanel } from "./player-panel.mjs";
 import { bindInventoryBox, inventoryMenu } from "./inventory-ui.mjs";
 import { gridView, previewMove } from "./fullscreen-camp.mjs";
 import { icon } from "./camp-art.mjs";
-import { ensureMerchantStyles, ensureCampStyles, ensureLootStyles } from "./fullscreen-styles.mjs";
+import { ensureMerchantStyles, ensureCampStyles, ensureLootStyles, ensureInventoryBoxStyles } from "./fullscreen-styles.mjs";
 import { captureSheetView, panSheetView, OPEN_MS, CLOSE_MS } from "./fullscreen-motion.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { campGrid, inventoryAction } from "../helpers/camp-inventory.mjs";
@@ -108,7 +108,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       const first = !this.rendered;
       if (first || force) {
         try {
-          await Promise.all([ensureLootStyles(), ensureCampStyles(), ensureMerchantStyles()]);
+          await Promise.all([ensureLootStyles(), ensureCampStyles(), ensureMerchantStyles(), ensureInventoryBoxStyles()]);
         } catch (error) {
           console.error(error);
           ui.notifications.error("全屏战利品样式加载失败，请重启 Foundry。");

@@ -144,7 +144,6 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     this._recipes = recipes;
     return { ...ctx, ...v, types, tiers: TIERS, categories, recipes, ready: recipes.filter(r => r.canCraft).length,
       players: owned.map(a => ({ id: a.id, name: a.name, selected: a.id === v.charId })),
-      opening: !this._root && !ctx.canEditTitle,
       stripeId, crest, funnel, boxIcon: icon("box"), lockIcon: icon("lock"),
       desk: this.actor.getFlag(SYSTEM, "campDesk") || DESK,
       wh: gridView(wh, "whGrid", stripeId), bag: bag && gridView(bag, "bagGrid", stripeId),
@@ -186,17 +185,10 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       this.element[0].classList.add("lc-camp-window");
       this.element.stop?.(true, true);
       this.bringToTop();
-      // 等表单接入窗口、缩放完成后才测量篝火。开场期间的文档刷新由 _nextCamp 合并。
-      if (this._el?.opening?.isConnected) {
-        const { stage, crest, opening } = this._el;
-        try {
-          this._intro = campOpening(stage, crest, opening, OPEN_MS);
-          await this._intro.play();
-        } finally {
-          this._intro?.finish();
-          this._intro = null;
-          opening.remove();
-        }
+      // 用窗口生命周期判定首次打开，避免 V1 预取数据或替换表单时跳过开场。
+      if (!this._campOpened) {
+        this._campOpened = true;
+        await this._playCampOpening();
         if (this._closingCamp) return;
       }
       const input = saved && this._el[saved[0]];
@@ -207,7 +199,50 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     }
   }
 
+  async _playCampOpening(manual = false) {
+    const { stage, crest } = this._el;
+    if (!crest || this._intro || this._closingCamp) return;
+    const { signal } = this._events;
+    // 动画层随本次打开创建，不依赖服务端缓存的 Handlebars 模板中是否包含它。
+    const layer = document.createElement("div");
+    layer.dataset.ui = "opening";
+    layer.hidden = true;
+    layer.setAttribute("aria-hidden", "true");
+    layer.innerHTML = '<div class="seam"></div><div class="seam"></div><div class="mark"><div class="halo"></div></div>';
+    this._root.append(layer);
+    stage.classList.add("entering");
+    stage.inert = true;
+    try {
+      const intro = this._intro = campOpening(stage, crest, layer, OPEN_MS);
+      // V1 可能先绑定表单再挂载窗口。等到篝火有真实尺寸再测量，关闭时解除等待。
+      await new Promise(resolve => {
+        let frame, attempts = 0;
+        const done = () => {
+          cancelAnimationFrame(frame);
+          signal.removeEventListener("abort", done);
+          resolve();
+        };
+        const ready = () => {
+          if ((stage.isConnected && crest.offsetWidth) || ++attempts >= 30) return done();
+          frame = requestAnimationFrame(ready);
+        };
+        signal.addEventListener("abort", done, { once: true });
+        frame = requestAnimationFrame(ready);
+      });
+      if (!signal.aborted && stage.isConnected) await intro.play({ manual });
+    } catch (error) {
+      console.warn("limbusCompany_FVTT | 营地开场未完成", error);
+    } finally {
+      this._intro?.finish();
+      this._intro = null;
+      stage.classList.remove("entering");
+      stage.inert = false;
+      layer.remove();
+    }
+  }
+
   _releaseCamp() {
+    this._intro?.finish();
     this._events?.abort();
     for (const node of this._root?.querySelectorAll("[data-grid]") ?? []) GridDnD.unregister(node);
     this._onCgTileHoverEnd(null, true);
@@ -224,7 +259,6 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   async _closeCamp(options) {
     for (const [id, move] of pendingMoves) if (move.sheet === this) finishMove(id);
     // V1 可能还在替换表单。立即停用旧表单，再等最后一次渲染落地。
-    this._intro?.finish();
     if (this._root) this._root.inert = true;
     this._releaseCamp();
     await this._drawingCamp?.catch(() => {});
@@ -240,6 +274,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     } finally {
       if (root?.isConnected) (host ?? root).remove();
       if (host?.isConnected) host.style.removeProperty("visibility");
+      this._campOpened = false;
       this._root = null;
       this._el = null;
     }
@@ -264,8 +299,8 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     const v = this._view;
     this._events = new AbortController();
     const { signal } = this._events;
+    if (!this._campOpened && el.crest) el.stage.classList.add("entering");
     const fit = () => {
-      this._intro?.finish();
       const s = Math.min(innerWidth / 1500, innerHeight / 900);
       const w = innerWidth / s, h = innerHeight / s;
       const main = root.querySelector("main");
@@ -274,6 +309,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       main.style.top = 102 + (h - 900) / 2 + "px";
       main.style.width = layout + "px";
       main.style.setProperty("--divider", -(layout - 1324) / 4 + "px");
+      this._intro?.align();
     };
     fit();
     window.addEventListener("resize", fit, { signal });
@@ -409,6 +445,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     if (d.dest) { v.dest = d.dest; return this._filterRecipes(); }
     if (d.find) return this._clearFilters(v.search === d.find ? "" : d.find);
     switch (d.act) {
+      case "replay": return this._playCampOpening(true);
       case "bench": return this._switch({ craft: !v.craft, box: "" });
       case "back": return this._switch({ box: "" });
       case "compare": return this._switch({ simple: !v.simple });

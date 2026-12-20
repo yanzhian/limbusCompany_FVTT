@@ -3,6 +3,7 @@ export function campOpening(stage, crest, layer, baseDuration) {
   mark.append(crest.querySelector('svg').cloneNode(true));
   const duration = baseDuration * 2; // 营地按角色卡开场的半速播放。
   let animations = [];
+  const reveal = { offset: .44, easing: 'cubic-bezier(.46,0,.2,1)' };
 
   function finish() {
     for (const animation of animations) animation.cancel();
@@ -10,6 +11,30 @@ export function campOpening(stage, crest, layer, baseDuration) {
     stage.classList.remove('entering');
     stage.inert = false;
     layer.hidden = true;
+  }
+
+  function logoFrames() {
+    // 实际落点包含舞台缩放。独立图层让篝火穿过横线时不受舞台裁切。
+    const { left, top, width, height } = crest.querySelector('svg').getBoundingClientRect();
+    Object.assign(mark.style, {
+      left: left+'px', top: top+'px', width: width+'px', height: height+'px',
+      color: getComputedStyle(crest).color,
+    });
+    const center = 'translate(' + ((innerWidth-width)/2-left) + 'px,' + ((innerHeight-height)/2-top) + 'px)';
+    const peak = center+' scale(3)';
+    const grow = 'cubic-bezier(.27,.45,.32,1)';
+    return [
+      { transform: center+' scale(.08)', opacity: 0, easing: grow },
+      { offset: .24, transform: peak, opacity: 1 },
+      { ...reveal, transform: peak },
+      { transform: 'translate(0,0) scale(1)' },
+    ];
+  }
+
+  function align() {
+    // 保留已播放的进度，窗口的 resize 通知只更新篝火的起终点。
+    const logo = animations.find(a => a.effect.target === mark);
+    if (logo) logo.effect.setKeyframes(logoFrames());
   }
 
   function play({ manual = false, slow = false } = {}) {
@@ -22,26 +47,11 @@ export function campOpening(stage, crest, layer, baseDuration) {
     stage.classList.add('entering');
     layer.hidden = false;
 
-    // 实际落点包含舞台缩放。独立图层让篝火穿过横线时不受舞台裁切。
-    const { left, top, width, height } = crest.querySelector('svg').getBoundingClientRect();
-    Object.assign(mark.style, {
-      left: left+'px', top: top+'px', width: width+'px', height: height+'px',
-      color: getComputedStyle(crest).color,
-    });
-    const center = 'translate(' + ((innerWidth-width)/2-left) + 'px,' + ((innerHeight-height)/2-top) + 'px)';
     const animate = (el, frames) => animations.push(el.animate(frames, {
       duration: slow ? duration * 4 : duration, fill: 'both',
     }));
 
-    const peak = center+' scale(3)';
-    const grow = 'cubic-bezier(.27,.45,.32,1)';
-    const reveal = { offset: .44, easing: 'cubic-bezier(.46,0,.2,1)' };
-    animate(mark, [
-      { transform: center+' scale(.08)', opacity: 0, easing: grow },
-      { offset: .24, transform: peak, opacity: 1 },
-      { ...reveal, transform: peak },
-      { transform: 'translate(0,0) scale(1)' },
-    ]);
+    animate(mark, logoFrames());
     animate(mark.querySelector('.halo'), [
       { opacity: 1 }, { offset: .69, opacity: 1 }, { opacity: 0 },
     ]);
@@ -66,5 +76,5 @@ export function campOpening(stage, crest, layer, baseDuration) {
     return Promise.all(run.map(a => a.finished)).then(done, done);
   }
 
-  return { play, finish, get active() { return stage.inert; } };
+  return { play, align, finish, get active() { return stage.inert; } };
 }

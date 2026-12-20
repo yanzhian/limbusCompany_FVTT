@@ -157,6 +157,29 @@ test("关闭时正在替换的营地表单不会重新绑定或残留", async ()
   assert.deepEqual(old.actions, []);
 });
 
+test("旧模板没有开场节点时仍在每次打开营地播放一次，刷新不重播", async t => {
+  const sheet = new LimbusFullscreenCampSheet();
+  const previous = globalThis.document;
+  globalThis.document = { styleSheets: [{ href: new URL("../styles/fullscreen-camp.css", import.meta.url).href }] };
+  t.after(() => { globalThis.document = previous; });
+  t.mock.method(Object.getPrototypeOf(LimbusFullscreenCampSheet.prototype), "_render", async function () {
+    const { root } = mount(this);
+    root.contains = () => false;
+    this.element = [{ classList: { add() {} } }];
+    this.rendered = true;
+  });
+  sheet.bringToTop = () => {};
+  const play = t.mock.method(sheet, "_playCampOpening", async () => {});
+  await sheet._render(true);
+  await sheet._render(false);
+  await sheet._render(true);
+  assert.equal(play.mock.callCount(), 1);
+  await sheet.close();
+  await sheet._render(true);
+  assert.equal(play.mock.callCount(), 2);
+  await sheet.close();
+});
+
 test("营地开场放大三倍，篝火归位与金线上下展开同步，中断后解除裁切", async t => {
   const { campOpening } = await import("../module/sheets/camp-opening.mjs");
   const { OPEN_MS } = await import("../module/sheets/fullscreen-motion.mjs");
@@ -172,7 +195,8 @@ test("营地开场放大三倍，篝火归位与金线上下展开同步，中�
   function animate(frames, options) {
     let cancel;
     const finished = new Promise((_, reject) => { cancel = () => reject(new Error("关闭窗口")); });
-    const animation = { frames, options, finished, cancel };
+    const animation = { frames, options, finished, cancel,
+      effect: { target: this, setKeyframes(next) { animation.frames = next; } } };
     runs.push(animation);
     return animation;
   }
@@ -193,6 +217,13 @@ test("营地开场放大三倍，篝火归位与金线上下展开同步，中�
     assert.equal(start.offset, logo[2].offset);
     assert.equal(start.easing, logo[2].easing);
   }
+  // 尺寸通知只校准落点，不取消动画或另起时间轴。
+  intro.align();
+  assert.ok(stage.inert && !layer.hidden);
+  globalThis.innerWidth = 1920;
+  intro.align();
+  assert.equal(runs.length, 5);
+  assert.equal(runs[0].frames[1].transform, "translate(865px,410px) scale(3)");
   intro.finish();
   await playing;
   assert.ok(!stage.inert && !stage.classList.has("entering") && layer.hidden);

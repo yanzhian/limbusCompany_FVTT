@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ensureFullscreenStyles } from "../module/sheets/fullscreen-styles.mjs";
+import { ensureFullscreenStyles, ensureInventoryBoxStyles } from "../module/sheets/fullscreen-styles.mjs";
 
 const css = new URL("../styles/fullscreen-character.css", import.meta.url);
 function fakeDocument() {
@@ -67,4 +67,21 @@ test("全屏卡的 SVG 都有默认尺寸，避免未加载样式时按整个窗
     assert.match(svg, /\bwidth="\d+"/);
     assert.match(svg, /\bheight="\d+"/);
   }
+});
+
+test("分层加载主样式时，容器与单独补载的全屏卡共用同一份独立样式", async () => {
+  const doc = fakeDocument();
+  // Foundry 经 @import 分层的样式未作为独立的顶层链接出现。
+  doc.styleSheets.push({ href: null });
+  const pending = [ensureInventoryBoxStyles(doc), ensureInventoryBoxStyles(doc)];
+  assert.equal(doc.links.size, 1);
+  const [link] = doc.links;
+  assert.match(link.href, /styles\/inventory-box\.css$/);
+  const manifest = JSON.parse(readFileSync(new URL("../system.json", import.meta.url), "utf8"));
+  assert.ok(manifest.styles.includes("styles/inventory-box.css"));
+  doc.styleSheets.push({ href: link.href });
+  link.onload();
+  await Promise.all(pending);
+  await ensureInventoryBoxStyles(doc);
+  assert.equal(doc.links.size, 1);
 });
