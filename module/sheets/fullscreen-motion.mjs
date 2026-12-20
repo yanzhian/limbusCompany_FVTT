@@ -27,8 +27,8 @@ export function captureSheetView(actor, token, view = globalThis.canvas) {
   return {
     sceneId: view.scene.id,
     before: { x: center.x, y: center.y, scale },
-    // 透明区域位于左上。按目标缩放换算屏幕偏移，使 Token 落在约 (25%, 32%)。
-    focus: { x: target.center.x + width * .25 / zoom, y: target.center.y + height * .18 / zoom, scale: zoom },
+    // 战利品场景位于左下，其他卡片位于左上。
+    focus: { x: target.center.x + width * .25 / zoom, y: target.center.y + height * (actor.type === "loot" ? -.28 : .18) / zoom, scale: zoom },
   };
 }
 

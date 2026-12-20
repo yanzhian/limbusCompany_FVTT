@@ -110,6 +110,8 @@
       "CampFullscreen": "边狱巴士 · 全屏营地",
       "CharacterFullscreen": "边狱巴士 · 全屏角色卡",
       "Merchant": "NPC商人",
+      "Loot": "战利品",
+      "LootFullscreen": "边狱巴士 · 全屏战利品",
       "MerchantFullscreen": "边狱巴士 · 全屏商人",
       "Character": {
         "TabItems":    "物品",

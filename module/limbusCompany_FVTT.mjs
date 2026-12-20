@@ -33,6 +33,7 @@ import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
 import { LimbusFullscreenMerchantSheet } from "./sheets/fullscreen-merchant.mjs";
 import { LimbusFullscreenCampSheet } from "./sheets/fullscreen-camp.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
+import { LimbusFullscreenLootSheet } from "./sheets/fullscreen-loot.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
 import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
 import { GMConsole }          from "./sheets/gm-console.mjs";
@@ -196,8 +197,13 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.CampFullscreen",
   });
 
-  // 只给新建且选用全屏模板的商人和营地初始化尺寸。
+  // 只给新建且选用全屏模板的设施初始化尺寸。
   Hooks.on("preCreateActor", (actor, data) => {
+    if (actor.type === "loot" && !data.system?.gridSize && !data.system?.lootContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.loot;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenLootSheet")
+        actor.updateSource({ "system.gridSize": { width: 12, height: 5 } });
+    }
     if (actor.type === "merchant" && !data.system?.shelfSize && !data.system?.shelfContents?.length) {
       const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.merchant;
       if (sheetId === "limbusCompany_FVTT.LimbusFullscreenMerchantSheet")
@@ -213,6 +219,10 @@ Hooks.once("init", () => {
     types:       ["loot"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Loot",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenLootSheet, {
+    types: ["loot"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.LootFullscreen",
   });
 
   // ── 注册 Item Sheet ────────────────────────────────────────────────────
@@ -1546,6 +1556,7 @@ async function _preloadTemplates() {
     // Squad HUD
     "systems/limbusCompany_FVTT/templates/squad-hud.hbs",
     // Loot sheet
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-loot.hbs",
     "systems/limbusCompany_FVTT/templates/actor/loot-sheet.hbs",
   ];
   return loadTemplates(templatePaths);

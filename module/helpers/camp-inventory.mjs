@@ -25,6 +25,10 @@ export function campGrid(camp, char, key) {
     return { key, actor: char, cols: BAG_COLS, rows,
       list: tiles.map(({ uuid, x, y, w, h, rotated }) => ({ uuid, x, y, w, h, rotated })) };
   }
+  if (key === "loot" && camp?.type === "loot") {
+    const {gridSize, lootContents} = camp.system;
+    return { key, actor: camp, cols: gridSize.width, rows: gridSize.height, list: lootContents };
+  }
   if (key === "wh") {
     const { width, height } = camp.system.warehouseSize;
     return { key, actor: camp, cols: width, rows: height, list: camp.system.warehouseContents };
@@ -38,6 +42,7 @@ export function campGrid(camp, char, key) {
 
 function write(grid, list) {
   if (grid.box) return grid.box.update({ "system.contents": list });
+  if (grid.key === "loot") return grid.actor.update({ "system.lootContents": list });
   if (grid.key === "wh") return grid.actor.update({ "system.warehouseContents": list });
   return grid.actor.update({ "system.bagLayout": list.map(({ uuid, x, y, rotated }) =>
     ({ itemId: uuid.split(".").pop(), x, y, rotated: !!rotated })) });

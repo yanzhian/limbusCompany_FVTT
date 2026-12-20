@@ -168,7 +168,7 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       (e) => {
         const tile = e.target.closest(selector);
         if (!tile || tile.classList.contains("muted") || e.button !== 0) return;
-        const owner = tile.dataset.side === "shop" ? shop : actor;
+        const owner = ["shop", "loot"].includes(tile.dataset.side) ? shop : actor;
         const item = owner?.items.get(tile.dataset.itemId ?? tile.dataset.itemUuid?.split(".").pop());
         if (!item) return;
         const box = current();

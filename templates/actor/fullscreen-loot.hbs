@@ -1,0 +1,122 @@
+<form class="lc-merchant lc-loot {{#if restocking}}restocking{{/if}} " autocomplete="off">
+  {{#*inline "stock"}}
+    <div class="lc-camp viewport" data-ui="{{ui}}">
+      <div class="framed">
+        <div class="cg-wrap grid" data-grid="{{key}}" style="--cols:{{cols}};--rows:{{rows}};aspect-ratio:{{cols}}/{{rows}}">
+          {{#each cells}}
+            <div class="cg-cell" data-x="{{x}}" data-y="{{y}}" style="grid-column:{{col}};grid-row:{{row}}"></div>
+          {{/each}}
+          {{#each tiles}}
+            <div class="tile {{#if masked}}unknown{{/if}} cg-item-tile lc-camp-tile rarity-{{rarity}} {{size}} {{#if worn}}worn{{/if}}"
+                 role="button" tabindex="0" aria-label="{{name}} {{gradeLabel}}" aria-pressed="{{selected}}"
+                 data-side="{{../key}}" data-item-uuid="{{uuid}}" data-placement-idx="{{idx}}" data-type="{{type}}" data-revealed="{{revealed}}"
+                 style="grid-column:{{col}} / span {{w}};grid-row:{{row}} / span {{h}};--grade:{{indent}};--cy:{{cy}};--angle:{{angle}}deg;--iw:{{iw}}%;--ih:{{ih}}%">
+              {{{frame}}}<img class="cg-tile-icon" draggable="false" src="{{img}}" alt="">
+              {{{grade}}}{{#unless masked}}<strong>{{name}}</strong>{{/unless}}
+              {{#if count}}<b>{{count}}</b>{{else}}{{#if box}}{{{@root.boxIcon}}}{{/if}}{{/if}}
+              {{#if price}}<span class="price {{#if poor}}poor{{/if}}"><span class="money">{{price}}</span></span>{{/if}}
+            </div>
+          {{/each}}
+        </div>
+      </div>
+    </div>
+  {{/inline}}
+  <svg width="0" height="0" aria-hidden="true"><defs>
+    <pattern id="{{stripeId}}" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="18" fill="#886121"/>
+    </pattern>
+  </defs></svg>
+  <div data-ui="stage">
+    <main>
+      <section data-ui="merchant" aria-label="战利品">
+        <div class="controls">
+          <button type="button" class="square" data-ui="leave" data-act="leave" data-icon="close" title="关闭"></button>
+          {{#if isGM}}<button type="button" class="square" data-act="stock" data-icon="{{#if restocking}}unlock{{else}}lock{{/if}}" title="切换补货模式"></button>{{/if}}
+          <button type="button" class="square" data-act="more" title="更多">⋮</button>
+          <nav data-ui="menu" hidden>
+            {{#unless restocking}}<button type="button" data-act="actor">切换玩家</button>
+            <button type="button" data-act="sort">整理背包</button>{{/unless}}
+            {{#if isGM}}<button type="button" data-act="settings">战利品设置</button>
+            <button type="button" data-act="stock">{{#if restocking}}退出补货{{else}}补货模式{{/if}}</button>{{/if}}
+            <div data-ui="native"></div>
+          </nav>
+        </div>
+        <div data-ui="scene" title="双击关闭">{{#unless camera}}<img src="{{actor.img}}" alt="">{{/unless}}</div>
+        <section class="loot-contents">
+          <div class="loot-bar"><h1>{{actor.name}}</h1>
+            {{#if restocking}}<button type="button" class="bevel" data-act="settings">战利品设置</button>
+            {{else}}<button type="button" class="bevel" data-ui="scan" data-act="scan">连续搜索</button>{{/if}}
+          </div>
+          {{> stock loot}}
+          <div class="loot-bar coins">
+            <span class="cash">{{coins}}</span>
+            {{#unless restocking}}<button type="button" class="bevel" data-act="share">一键平分</button>
+            <button type="button" class="bevel" data-act="take">拿走</button>{{/unless}}
+          </div>
+        </section>
+      </section>
+      {{#if restocking}}
+      <section class="loot-supply" data-ui="supply">
+        <div class="loot-bar"><h2>补货模式</h2><button type="button" class="bevel" data-act="stock">退出补货</button></div>
+        <label>随机表<select data-ui="table"><option value="">自定义清单</option>
+          {{#each tables}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
+        </select></label>
+        <div class="loot-bar"><strong>物品</strong><span>权重</span></div>
+        <div class="loot-list" data-ui="list">
+          {{#each entries}}<div class="loot-row">
+            <img src="{{img}}" alt=""><span>{{name}}</span>
+            <input type="number" min="0" max="9999" data-weight="{{@index}}" value="{{weight}}" aria-label="权重">
+            <button type="button" data-act="remove" data-index="{{@index}}" title="从清单移除">×</button>
+          </div>{{else}}<p>请选择随机表，或拖入物品和随机表</p>{{/each}}
+        </div>
+        <div class="loot-bar">
+          <label>抽取次数<input type="number" data-ui="rolls" value="{{rolls}}" min="1" max="50">
+            <button class="bevel" type="button" data-act="refill">补充战利品</button></label>
+          <label>眼<input type="number" data-ui="amount" min="1" value="{{amount}}">
+            <button class="bevel" type="button" data-act="add">补充眼</button></label>
+        </div>
+      </section>
+      {{else}}
+      <section data-ui="customer" aria-label="玩家信息">
+        <svg class="lc-frame" viewBox="0 0 1014 1076" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
+        </svg>
+        {{#if player}}
+        <header class="profile">{{#if origin}}<span data-ui="origin">{{origin}}</span>{{/if}}<button type="button" data-ui="player" data-act="actor" title="切换玩家">{{player.name}}</button></header>
+        <div data-ui="vitals">
+          <div><div class="stat-line"><b class="level">LV<strong>{{stats.level}}</strong></b><small><em>{{stats.xp.value}}</em>/{{stats.xp.next}}</small></div>
+            <div class="meter" style="--fill:{{xp}}%"></div></div>
+          <div class="hp"><div class="stat-line"><b>体力</b><small><em>{{stats.hp.value}}</em>/{{stats.hp.max}}</small></div>
+            <div class="meter" style="--fill:{{hp}}%">
+              {{#if shield}}<span class="shield" style="left:{{shield.start}}%;width:{{shield.width}}%" title="护盾 {{shield.value}}"></span>{{/if}}
+              {{#each marks}}<i style="left:{{percent}}%" class="{{#if triggered}}burned{{/if}}" title="混乱阈值 {{hp}}"></i>{{/each}}
+            </div></div>
+          <div class="stat-line sanity"><b>理智值</b><strong>{{stats.sanity.value}}</strong></div>
+        </div>
+        <div data-ui="pockets">
+          {{> stock bag}}
+          <section aria-label="装备栏">
+            <div data-ui="gear">
+              {{#each slots}}
+                <button type="button" class="slot" data-slot="{{idx}}" {{#if item}}data-side="bag" data-item-uuid="{{item.uuid}}" draggable="true" aria-label="{{item.name}}"{{else}}aria-label="空装备位"{{/if}}>
+                  {{#if item}}<img src="{{item.img}}" draggable="false" alt="">{{/if}}
+                </button>
+              {{/each}}
+            </div>
+            <div data-ui="selected" hidden>
+              <div><h3 data-ui="itemName"></h3><p><span data-ui="kind"></span><b data-ui="tier"></b></p><p data-ui="tags"></p></div>
+              <aside><button type="button" data-ui="use">使用</button><button type="button" data-ui="wear">装备</button></aside>
+            </div>
+          </section>
+        </div>
+        <footer>
+          <span class="cash" title="持有的眼">{{cash}}</span>
+          <span class="stellar" title="星光">{{stellar.current}}<em>/{{stellar.max}}</em></span>
+          <span data-ui="capacity" title="背包占格">{{bag.used}}</span>
+        </footer>
+        {{else}}<div class="empty no-player">暂无可用角色{{#if isGM}}<button type="button" class="bevel" data-act="stock">补货模式</button>{{/if}}</div>{{/if}}
+      </section>
+      {{/if}}
+    </main>
+  </div>
+</form>

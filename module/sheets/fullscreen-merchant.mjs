@@ -5,7 +5,8 @@ import { gridView, previewMove } from "./fullscreen-camp.mjs";
 import { icon } from "./camp-art.mjs";
 import { ensureMerchantStyles, ensureCampStyles } from "./fullscreen-styles.mjs";
 import { captureSheetView, panSheetView, OPEN_MS, CLOSE_MS } from "./fullscreen-motion.mjs";
-import { chaosMarks, shieldMeter, itemKind, itemTypes } from "./fullscreen-data.mjs";
+import { withPlayerPanel } from "./player-panel.mjs";
+import { itemKind, itemTypes } from "./fullscreen-data.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { campGrid, campMoveSpot, sortedLayout } from "../helpers/camp-inventory.mjs";
 import {
@@ -20,7 +21,6 @@ import {
 const SYSTEM = "limbusCompany_FVTT";
 const TEMPLATE = "systems/limbusCompany_FVTT/templates/actor/fullscreen-merchant.hbs";
 const fmt = (n) => Number(n ?? 0).toLocaleString("en-US");
-const pct = (n, max) => (max > 0 ? Math.max(0, Math.min(100, (100 * n) / max)) : 0);
 const esc = (x) => foundry.utils.escapeHTML(String(x ?? ""));
 const warn = (error) => ui.notifications.warn(error.message);
 const owned = () => game.actors.filter((a) => a.type === "character" && a.isOwner);
@@ -53,7 +53,7 @@ function tiles(grid, view, stripeId, cash) {
   return data;
 }
 
-export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
+export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchantSheet) {
   static get defaultOptions() {
     return {
       ...super.defaultOptions,
@@ -75,16 +75,6 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
   }
 
   _view = { charId: "", search: "", filter: "", filters: false, restocking: false, selection: null, detail: "" };
-
-  _myChar() {
-    const players = owned();
-    return (
-      players.find((a) => a.id === this._view.charId) ??
-      players.find((a) => a.id === game.user.character?.id) ??
-      players.find((a) => a.id === globalThis.canvas?.tokens?.controlled?.[0]?.actor?.id) ??
-      players[0]
-    );
-  }
 
   async getData() {
     const v = this._view,
@@ -132,25 +122,8 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       portrait: v.portrait ?? !this._camera,
       shop: (!closed || v.restocking) && tiles(this._grids.shop, v, stripeId, cash),
     };
-    if (!player || v.restocking) return ctx;
-    const stats = player.system,
-      bg = stats.background?.uuid;
-    const background = bg && (await fromUuid(bg).catch(() => null));
-    return {
-      ...ctx,
-      stats,
-      origin: background?.system.subtitle?.trim() || background?.name,
-      xp: pct(stats.xp.value, stats.xp.next),
-      hp: pct(stats.hp.value, stats.hp.max),
-      marks: chaosMarks(stats),
-      shield: shieldMeter(stats),
-      stellar: player.checkStellarCost(null),
-      slots: Array.from({ length: 9 }, (_, idx) => ({
-        idx,
-        item: player.items.get(stats.equipment?.["slot" + idx]),
-      })),
-      bag: tiles(this._grids.bag, v, stripeId, cash),
-    };
+    if (player && !v.restocking) ctx.bag = tiles(this._grids.bag, v, stripeId, cash);
+    return this._playerData(ctx);
   }
 
   // 保留最后一次更新，避免连续文档写入或拖动中断导致显示旧库存。
@@ -511,79 +484,6 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       else game.socket.emit("system." + SYSTEM, msg);
     };
     update();
-  }
-
-  _details() {
-    const v = this._view,
-      el = this._el,
-      player = this._grids.bag.actor;
-    const slots = Object.values(player.system.equipment);
-    const item =
-      itemAt(player, v.detail) ??
-      player.items.get(slots.find(Boolean)) ??
-      itemAt(player, this._grids.bag.list[0]?.uuid);
-    if (!item) {
-      el.selected.hidden = true;
-      return;
-    }
-    v.detail = item.uuid;
-    for (const tile of el.pockets.querySelectorAll("[data-item-uuid]")) {
-      tile.setAttribute("aria-pressed", tile.dataset.itemUuid === v.detail);
-      if (tile.hasAttribute("data-slot")) {
-        tile.ondragstart = (e) => {
-          e.dataTransfer.setData(
-            "text/plain",
-            JSON.stringify({
-              type: "Item",
-              uuid: tile.dataset.itemUuid,
-              fromEquipSlot: Number(tile.dataset.slot),
-              fromActor: player.id,
-            }),
-          );
-        };
-      }
-    }
-    const s = item.system,
-      cfg = CONFIG.LIMBUSCOMPANY;
-    el.selected.hidden = false;
-    el.itemName.textContent = item.name;
-    el.kind.textContent = [itemTypes[itemKind(item)], s.category].filter(Boolean).join("　");
-    el.tier.textContent = cfg.RARITY_LABELS?.[s.rarity] ?? "";
-    el.tier.style.color = cfg.RARITY_COLORS?.[s.rarity] ?? "#ffc458";
-    const tags = Array.isArray(s.tags) ? s.tags : String(s.tags ?? "").split(/[,，]/);
-    el.tags.replaceChildren(
-      ...tags.filter(Boolean).map((text) => {
-        const t = document.createElement("small");
-        t.textContent = text;
-        return t;
-      }),
-    );
-    el.wear.hidden = item.type !== "equipment";
-    el.wear.textContent = slotOf(player, item) ? "卸下" : "装备";
-    el.wear.onclick = () => void this._wear(item).catch(warn);
-    el.use.dataset.itemId = item.id;
-    el.use.textContent = item.type === "skillbook" ? "学习" : "使用";
-    el.use.onclick = (e) => {
-      if (!player.isOwner) return;
-      if (item.type === "skillbook") return player.sheet._onSkillBookLearn(e);
-      return player.sheet._activateItem(item);
-    };
-  }
-  async _wear(item, slot) {
-    const actor = this._grids.bag.actor;
-    if (!actor.isOwner || item?.type !== "equipment" || !actor.items.has(item.id)) return;
-    const from = slotOf(actor, item);
-    this._view.detail = item.uuid;
-    if (slot == null && from) return actor.unequipFromGrid(Number(from.slice(4)));
-    const gear = actor.system.equipment;
-    const idx = slot ?? Array.from({ length: 9 }, (_, i) => i).find((i) => !gear["slot" + i]);
-    if (idx == null) throw Error("装备栏已满。");
-    if (!from) return actor.equipToGrid(item.id, idx);
-    if (from !== "slot" + idx)
-      return actor.update({
-        ["system.equipment." + from]: gear["slot" + idx] ?? null,
-        ["system.equipment.slot" + idx]: item.id,
-      });
   }
 
   _bindGrid(node) {

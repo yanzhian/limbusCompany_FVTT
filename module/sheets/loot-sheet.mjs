@@ -1,3 +1,4 @@
+import { takeLoot } from "../helpers/loot-inventory.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * loot-sheet.mjs — 战利品 Actor Sheet（宝箱：物品单向流向玩家角色）
@@ -314,7 +315,7 @@ export class LimbusLootSheet extends ActorSheet {
     this._lootTitleCard = buildItemTitleCard(item);
     if (!this._lootTitleCard) return;
 
-    const rect  = this.element[0].getBoundingClientRect();
+    const rect = (tile.closest(".lc-loot") ? tile : this.element[0]).getBoundingClientRect();
     const cardW = 280, cardH = 500;
     let left = rect.right + 8;
     if (left + cardW > window.innerWidth - 8) left = rect.left - cardW - 8;
@@ -403,12 +404,14 @@ export class LimbusLootSheet extends ActorSheet {
    * 现在能自己写就自己写，写不了才发 socket，并在没有 GM 在线时明说。
    */
   async _requestReveal(placementIdx, itemUuid) {
-    if (this.actor.canUserModify(game.user, "update")) {
-      return void await LimbusLootSheet._gmExecuteRevealItem({
-        lootActorId: this.actor.id, placementIdx, itemUuid,
-      });
+    if (game.user.isGM) {
+      return LimbusLootSheet.handleSocketMsg({
+        type: "lootRevealItem", lootActorId: this.actor.id, placementIdx, itemUuid,
+      }, true);
     }
     if (!game.users.some(u => u.isGM && u.active)) {
+      if (this.actor.canUserModify(game.user, "update"))
+        return LimbusLootSheet._gmExecuteRevealItem({lootActorId:this.actor.id, placementIdx, itemUuid});
       return void ui.notifications.warn("需要有 GM 在线才能揭晓战利品。");
     }
     game.socket.emit("system.limbusCompany_FVTT", {
@@ -493,6 +496,31 @@ export class LimbusLootSheet extends ActorSheet {
 
   /* ─── 战利品清单：拖入随机表(RollTable)或物品 ─────────────────────────── */
 
+  async _tableEntries(rollTable) {
+    const table = [];
+    for (const result of rollTable.results) {
+      // 仅处理指向文档（Item）的结果
+      const docUuid = result.documentUuid
+        ?? (result.documentCollection && result.documentId
+            ? (result.documentCollection.includes(".")
+                ? `Compendium.${result.documentCollection}.Item.${result.documentId}`
+                : `${result.documentCollection}.${result.documentId}`)
+            : null);
+      const doc = docUuid ? await fromUuid(docUuid).catch(() => null) : null;
+      if (!doc || doc.documentName !== "Item") continue;
+      const data = doc.toObject();
+      delete data._id;
+      table.push({
+        id:       foundry.utils.randomID(),
+        name:     doc.name,
+        img:      doc.img,
+        weight:   Math.max(0, Math.round(result.weight ?? 1)),
+        itemData: data,
+      });
+    }
+    return table;
+  }
+
   async _onLootTableDrop(event) {
     event.preventDefault();
     this.element.find(".loot-table-panel").removeClass("cg-drag-over");
@@ -507,28 +535,9 @@ export class LimbusLootSheet extends ActorSheet {
     if (raw?.type === "RollTable") {
       const rollTable = await fromUuid(raw.uuid).catch(() => null);
       if (!rollTable) return;
-      let added = 0, skipped = 0;
-      for (const result of rollTable.results) {
-        // 仅处理指向文档（Item）的结果
-        const docUuid = result.documentUuid
-          ?? (result.documentCollection && result.documentId
-              ? (result.documentCollection.includes(".")
-                  ? `Compendium.${result.documentCollection}.Item.${result.documentId}`
-                  : `${result.documentCollection}.${result.documentId}`)
-              : null);
-        const doc = docUuid ? await fromUuid(docUuid).catch(() => null) : null;
-        if (!doc || doc.documentName !== "Item") { skipped++; continue; }
-        const data = doc.toObject();
-        delete data._id;
-        table.push({
-          id:       foundry.utils.randomID(),
-          name:     doc.name,
-          img:      doc.img,
-          weight:   Math.max(0, Math.round(result.weight ?? 1)),
-          itemData: data,
-        });
-        added++;
-      }
+      const imported = await this._tableEntries(rollTable);
+      table.push(...imported);
+      const added = imported.length, skipped = (rollTable.results.size ?? rollTable.results.length) - added;
       await this.actor.update({ "system.lootTable": table });
       ui.notifications.info(`已从随机表「${rollTable.name}」导入 ${added} 个条目${skipped ? `（跳过 ${skipped} 个非物品结果）` : ""}。`);
       return;
@@ -823,10 +832,10 @@ export class LimbusLootSheet extends ActorSheet {
 
   async _executeItemTake(lootActorId, itemUuid, placementIdx, quantity) {
     if (game.user.isGM) {
-      await LimbusLootSheet._gmExecuteTakeItem({
-        lootActorId, itemUuid, placementIdx, quantity,
-        userId: game.user.id, charId: game.user.character?.id ?? null,
-      });
+      await LimbusLootSheet.handleSocketMsg({
+        type:"lootTakeItem", lootActorId, itemUuid, placementIdx, quantity,
+        userId: game.user.id, charId: game.user.character?.id ?? canvas.tokens?.controlled?.[0]?.actor?.id,
+      },true);
     } else {
       const myChar = game.user.character;
       if (!myChar) { ui.notifications.warn("找不到你的角色，无法拿走物品。"); return; }
@@ -844,7 +853,7 @@ export class LimbusLootSheet extends ActorSheet {
 
   /* ─── 拿走货币 ─────────────────────────────────────────────────────────── */
 
-  _onTakeCurrency() {
+  _onTakeCurrency(character = game.user.character) {
     const total = this.actor.system.currency ?? 0;
     if (total <= 0) { ui.notifications.warn("战利品中没有眼可以拿走。"); return; }
 
@@ -864,12 +873,13 @@ export class LimbusLootSheet extends ActorSheet {
           callback: async (dlg) => {
             const amt = Math.min(total, Math.max(1, parseInt(dlg.find("#loot-take-curr").val()) || 1));
             if (game.user.isGM) {
-              await LimbusLootSheet._gmExecuteTakeCurrency({
+              await LimbusLootSheet.handleSocketMsg({
+                type: "lootTakeCurrency",
                 lootActorId: sheet.actor.id, amount: amt,
-                userId: game.user.id, charId: game.user.character?.id ?? null,
-              });
+                userId: game.user.id, charId: character?.id ?? null,
+              }, true);
             } else {
-              const myChar = game.user.character;
+              const myChar = character;
               if (!myChar) { ui.notifications.warn("找不到你的角色。"); return; }
               game.socket.emit("system.limbusCompany_FVTT", {
                 type: "lootTakeCurrency",
@@ -915,9 +925,9 @@ export class LimbusLootSheet extends ActorSheet {
     if (!confirmed) return;
 
     if (game.user.isGM) {
-      await LimbusLootSheet._gmExecuteSplitCurrency({
-        lootActorId: this.actor.id, teamActorIds: team1Ids,
-      });
+      await LimbusLootSheet.handleSocketMsg({
+        type: "lootSplitCurrency", lootActorId: this.actor.id, teamActorIds: team1Ids,
+      }, true);
     } else {
       game.socket.emit("system.limbusCompany_FVTT", {
         type: "lootSplitCurrency",
@@ -957,74 +967,44 @@ export class LimbusLootSheet extends ActorSheet {
 
   /* ─── 静态 GM 执行方法 ─────────────────────────────────────────────────── */
 
-  static async _gmExecuteTakeItem({ lootActorId, itemUuid, placementIdx, quantity, userId, charId }) {
-    const lootActor = game.actors.get(lootActorId);
-    if (!lootActor) return;
-
-    const item = await fromUuid(itemUuid).catch(() => null);
-    if (!item || item.parent?.id !== lootActorId) return;
-
-    // 玩家发起的取出必须先揭晓（GM 不受限制）
-    const triggerUser = game.users.get(userId);
-    const shelf       = lootActor.system.lootContents ?? [];
-    // 下标只当线索：期间有人取走别的格子，整张表会前移（与揭晓同一个坑）
-    let placement = shelf[placementIdx];
-    if (!placement || placement.uuid !== itemUuid) {
-      placement = shelf.find(p => p.uuid === itemUuid) ?? placement;
-    }
-    if (!triggerUser?.isGM && !(placement?.revealed ?? false)) {
-      ui.notifications.warn(`[战利品] ${item.name} 尚未揭晓，无法拾取。`);
-      return;
-    }
-
-    const playerChar = game.actors.get(charId) ??
-      game.actors.find(a => a.type === "character" &&
-        (a.ownership?.[userId] ?? 0) >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER);
-    if (!playerChar) { ui.notifications.warn("[战利品] 找不到目标角色，拿走失败。"); return; }
-
-    const maxQty  = item.system?.quantity ?? 1;
-    const qty     = Math.min(maxQty, Math.max(1, quantity));
-    const newQty  = maxQty - qty;
-    const itemData = item.toObject();
-
-    const contents = foundry.utils.deepClone(lootActor.system.lootContents ?? []);
-    if (newQty <= 0) {
-      contents.splice(placementIdx, 1);
-      await lootActor.update({ "system.lootContents": contents });
-      if (!lootActor.items.get(item.id)) {
-        ui.notifications.warn(`[战利品] ${item.name} 已被他人拿走。`);
-        return;
-      }
-      await item.delete();
-    } else {
-      await item.update({ "system.quantity": newQty });
-    }
-
-    if (itemData.system?.quantity !== undefined) itemData.system.quantity = qty;
-    await playerChar.createEmbeddedDocuments("Item", [itemData]);
-    LimbusLootSheet._scheduleChatMsg(lootActor, playerChar, itemData.name, itemData.img, qty);
+  static async _gmExecuteTakeItem(msg) {
+    const loot = game.actors.get(msg.lootActorId);
+    const user = game.users.get(msg.userId);
+    const player = msg.charId ? game.actors.get(msg.charId) : user?.character ??
+      game.actors.find(a => a.type === "character" && (a.ownership?.[msg.userId] ?? 0) >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER);
+    const taken = await takeLoot(loot, player, user, msg);
+    LimbusLootSheet._scheduleChatMsg(loot, player, taken.name, taken.img, taken.quantity);
   }
 
   static async _gmExecuteTakeCurrency({ lootActorId, amount, userId, charId }) {
     const lootActor = game.actors.get(lootActorId);
     if (!lootActor) return;
 
-    const playerChar = game.actors.get(charId) ??
+    const playerChar = charId ? game.actors.get(charId) :
       game.actors.find(a => a.type === "character" &&
         (a.ownership?.[userId] ?? 0) >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER);
     if (!playerChar) { ui.notifications.warn("[战利品] 找不到目标角色。"); return; }
 
+    const user = game.users.get(userId);
+    if (!user?.active || playerChar.type !== "character" || !playerChar.testUserPermission(user, "OWNER")
+      || !Number.isSafeInteger(amount) || amount < 1) return;
     const current = lootActor.system.currency ?? 0;
     const take    = Math.min(current, Math.max(1, amount));
     if (take <= 0) return;
 
     await lootActor.update({ "system.currency": current - take });
     const charCurrency = playerChar.system?.currency ?? 0;
-    await playerChar.update({ "system.currency": charCurrency + take });
+    try {
+      await playerChar.update({ "system.currency": charCurrency + take });
+    } catch (error) {
+      await lootActor.update({ "system.currency": current });
+      throw error;
+    }
     ui.notifications.info(`${playerChar.name} 获得 ${take} 眼。`);
   }
 
-  static async _gmExecuteSplitCurrency({ lootActorId, teamActorIds }) {
+  static async _gmExecuteSplitCurrency({ lootActorId }) {
+    const teamActorIds = game.settings.get("limbusCompany_FVTT", "squadTeam1");
     const lootActor = game.actors.get(lootActorId);
     if (!lootActor) return;
 
@@ -1089,10 +1069,16 @@ export class LimbusLootSheet extends ActorSheet {
 
   /* ─── Socket 消息处理（在 init hook 的 socket.on 中注册） ──────────────── */
 
-  static async handleSocketMsg(msg) {
-    if (!game.user.isGM) return;
+  static async handleSocketMsg(msg, local = false) {
+    if (msg.type === "lootNotice") {
+      if (msg.userId === game.user.id) ui.notifications.warn(Handlebars.escapeExpression(msg.message));
+      return;
+    }
+    if (!game.user.isGM || !msg.lootActorId) return;
+    const primary = game.users.activeGM ?? game.users.find(u => u.isGM && u.active);
+    if (!local && primary?.id !== game.user.id) return;
     const lootActorId = msg.lootActorId;
-    if (!lootActorId) return;
+    if (game.actors.get(lootActorId)?.type !== "loot") return;
 
     // 串行化同一战利品的所有操作，防止并发竞态
     const prev = LimbusLootSheet._opQueues.get(lootActorId) ?? Promise.resolve();
@@ -1107,5 +1093,10 @@ export class LimbusLootSheet extends ActorSheet {
         LimbusLootSheet._opQueues.delete(lootActorId);
     });
     LimbusLootSheet._opQueues.set(lootActorId, next);
+    try { await next; }
+    catch (err) {
+      if (local || msg.userId === game.user.id) ui.notifications.warn(err.message);
+      else game.socket.emit("system.limbusCompany_FVTT", { type: "lootNotice", userId: msg.userId, message: err.message });
+    }
   }
 }
