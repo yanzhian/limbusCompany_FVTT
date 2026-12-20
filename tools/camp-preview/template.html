@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="camp.css">
 <link rel="stylesheet" href="inventory-grid.css">
 <link rel="stylesheet" href="item-menu.css">
+<link rel="stylesheet" href="opening.css">
 </head>
 <body class="lc-camp">
 <svg class="frame-defs" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
@@ -16,10 +17,10 @@
     </pattern>
   </defs>
 </svg>
-<div id="stage" class="framed">
+<div id="stage" class="framed entering" inert>
   <header>
     <img class="desk" src="desk.svg" alt="">
-    <div class="identity"><div id="crest"></div><h1>营地</h1><i></i><span id="campName"></span></div>
+    <div class="identity"><button type="button" id="crest" data-act="replay" title="重播开场 · 按住 Shift 点击慢放" aria-label="重播营地开场"></button><h1>营地</h1><i></i><span id="campName"></span></div>
     <div class="actions">
       <button id="bench" class="brass" aria-expanded="false"></button><i></i>
       <button data-act="settings" title="营地设置" aria-label="营地设置" data-icon="settings"></button>
@@ -75,10 +76,15 @@
   <div id="veil" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
   <div id="closed" hidden><div class="reopen"><div id="extCrest"></div><button data-act="open" class="brass">进入营地</button></div></div>
 </div>
+<div id="opening" aria-hidden="true" data-duration="__OPEN_MS__" hidden>
+  <div class="seam"></div><div class="seam"></div>
+  <div class="mark"><div class="halo"></div></div>
+</div>
 <script src="catalog.js"></script>
 <script src="icons.js"></script>
 <script src="engine.js"></script>
 <script src="images.js"></script>
 <script src="item-menu.js"></script>
+<script src="opening.js"></script>
 <script src="camp.js"></script>
 </body></html>

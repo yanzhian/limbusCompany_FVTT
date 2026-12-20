@@ -606,8 +606,8 @@ function closeLayer(){
   if(!$('popup').hidden){$('popup').hidden=true;return}
   if(view==='craft'&&!$('recipeFilter').hidden){filterPanel(false);$('filterToggle').focus();return}
   if(view!=='bag')return switchView('bag');
-  $('closed').hidden=!$('closed').hidden;
-  hideTip();
+  if($('closed').hidden)actions.close();
+  else actions.open();
 }
 const actions={
   compare:()=>{
@@ -616,7 +616,9 @@ const actions={
     $('compare').querySelector('span').textContent=simple?'切换直角框':'切换简框';
   },
   close:()=>{$('closed').hidden=false;hideTip()},
-  open:()=>{$('closed').hidden=true},settings,undo,split,
+  open:()=>{$('closed').hidden=true;opening.play()},
+  replay:(_,event)=>{hideTip();opening.play({manual:true,slow:event.shiftKey})},
+  settings,undo,split,
   screen:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{say('请在浏览器中按 F11 切换全屏')}},
   back:()=>switchView('bag'),cancel:()=>{$('veil').hidden=true},
   lock:()=>toggleLock(selected.p),
@@ -642,7 +644,7 @@ stage.addEventListener('click',e=>{
   const d=btn.dataset;
   $('popup').hidden=true;
   if(btn.id==='bench')return switchView(view==='craft'?'bag':'craft');
-  if(d.act)return actions[d.act](btn);
+  if(d.act)return actions[d.act](btn,e);
   if(d.find){
     const word=item(d.find).name,off=$('search').value===word;
     resetFilters();
@@ -662,6 +664,10 @@ stage.addEventListener('click',e=>{
 $('search').oninput=applyFilter;
 $('player').onchange=e=>{state.owner=Number(e.target.value);persist();draw();$('bagScroll').scrollTop=0};
 document.addEventListener('keydown',e=>{
+  if(opening.active){
+    if(e.key==='Escape'){e.preventDefault();opening.finish()}
+    return;
+  }
   if(working)return;
   if(e.key==='Escape'){
     if(e.target.matches('input[type=search]')&&e.target.value)return;
@@ -677,12 +683,17 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();undo()}
+  if(e.code==='KeyP'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)actions.replay(null,e);
   if(e.code==='KeyV'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)actions.compare();
   if(e.code==='KeyR'&&over){const {p,from}=findTile(over);change(()=>rotate(p,from))}
   if(e.code==='Slash'){e.preventDefault();$('search').focus()}
   if(e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)switchView(view==='craft'?'bag':'craft');
 });
-window.addEventListener('resize',()=>{cancel();fit()});
 $('extCrest').innerHTML=$('crest').innerHTML=crest;
+const opening=campOpening(stage,$('crest'),$('opening'));
+window.addEventListener('resize',()=>{opening.finish();cancel();fit()});
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 fit();draw();
+// 先让浏览器完成贴图解码，避免加载时间占用开场帧。
+Promise.allSettled([document.fonts.ready,...Array.from(stage.querySelectorAll('img'),img=>img.decode())])
+  .then(()=>requestAnimationFrame(()=>{if(opening.active)opening.play()}));
