@@ -1,9 +1,7 @@
-'use strict';
-
-function campOpening(stage, crest, layer) {
+export function campOpening(stage, crest, layer, baseDuration) {
   const mark = layer.querySelector('.mark');
   mark.append(crest.querySelector('svg').cloneNode(true));
-  const duration = Number(layer.dataset.duration) * 2; // 营地按角色卡开场的半速播放。
+  const duration = baseDuration * 2; // 营地按角色卡开场的半速播放。
   let animations = [];
 
   function finish() {
@@ -65,7 +63,7 @@ function campOpening(stage, crest, layer) {
     });
     const run = animations;
     const done = () => { if (run === animations) finish(); };
-    Promise.all(run.map(a => a.finished)).then(done, done);
+    return Promise.all(run.map(a => a.finished)).then(done, done);
   }
 
   return { play, finish, get active() { return stage.inert; } };

@@ -156,3 +156,44 @@ test("关闭时正在替换的营地表单不会重新绑定或残留", async ()
   old.interact();
   assert.deepEqual(old.actions, []);
 });
+
+test("营地开场放大三倍，篝火归位与金线上下展开同步，中断后解除裁切", async t => {
+  const { campOpening } = await import("../module/sheets/camp-opening.mjs");
+  const { OPEN_MS } = await import("../module/sheets/fullscreen-motion.mjs");
+  Object.assign(globalThis, {
+    innerWidth: 1600, innerHeight: 900,
+    matchMedia: () => ({ matches: false }),
+    getComputedStyle: () => ({ color: "#905627" }),
+  });
+  t.after(() => {
+    for (const key of ["innerWidth", "innerHeight", "matchMedia", "getComputedStyle"]) delete globalThis[key];
+  });
+  const runs = [];
+  function animate(frames, options) {
+    let cancel;
+    const finished = new Promise((_, reject) => { cancel = () => reject(new Error("关闭窗口")); });
+    const animation = { frames, options, finished, cancel };
+    runs.push(animation);
+    return animation;
+  }
+  const svg = { cloneNode() {}, getBoundingClientRect: () => ({ left: 60, top: 5, width: 70, height: 70 }) };
+  const mark = { animate, append() {}, style: {}, querySelector: () => ({ animate }) };
+  const layer = { querySelector: () => mark, querySelectorAll: () => [{ animate }, { animate }] };
+  const stage = { animate, classList: new Set() };
+  stage.classList.remove = stage.classList.delete;
+  const intro = campOpening(stage, { querySelector: () => svg }, layer, OPEN_MS);
+  const playing = intro.play();
+  assert.ok(stage.inert && stage.classList.has("entering"));
+  assert.equal(runs.length, 5);
+  assert.ok(runs.every(a => a.options.duration === 1200));
+  const [logo, , clip, top, bottom] = runs.map(a => a.frames);
+  assert.equal(logo[1].transform, "translate(705px,410px) scale(3)");
+  assert.equal(logo.at(-1).transform, "translate(0,0) scale(1)");
+  for (const start of [clip[1], top[2], bottom[2]]) {
+    assert.equal(start.offset, logo[2].offset);
+    assert.equal(start.easing, logo[2].easing);
+  }
+  intro.finish();
+  await playing;
+  assert.ok(!stage.inert && !stage.classList.has("entering") && layer.hidden);
+});

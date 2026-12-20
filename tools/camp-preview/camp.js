@@ -690,7 +690,7 @@ document.addEventListener('keydown',e=>{
   if(e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)switchView(view==='craft'?'bag':'craft');
 });
 $('extCrest').innerHTML=$('crest').innerHTML=crest;
-const opening=campOpening(stage,$('crest'),$('opening'));
+const opening=campOpening(stage,$('crest'),$('opening'),Number($('opening').dataset.duration));
 window.addEventListener('resize',()=>{opening.finish();cancel();fit()});
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 fit();draw();

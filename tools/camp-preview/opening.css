@@ -1,27 +1,2 @@
-/* 动画开始前就裁掉舞台，避免首帧露出仓库。 */
-html { height: 100%; background: radial-gradient(ellipse at center, #20140b, #0e0906 50%, #070504); }
-body.lc-camp { background: transparent; }
-#stage.entering { clip-path: inset(50% 0); }
-#stage.entering #crest { visibility: hidden; }
+html, body.lc-camp { height: 100%; }
 #crest:active { transform: none; }
-#opening {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-#opening .seam {
-  position: absolute;
-  top: calc(50% - 1px);
-  width: 100%;
-  height: 2px;
-  background: linear-gradient(90deg, #ad692e, #ffe5a6 38%, #fff4cc 50%, #ffe5a6 62%, #ad692e);
-  box-shadow: 0 0 5px #ffb44d99, 0 0 16px #ed781e66;
-}
-#opening .mark { position: absolute; }
-#opening .mark svg { position: relative; width: 100%; height: 100%; }
-#opening .halo {
-  position: absolute;
-  inset: -85%;
-  background: radial-gradient(circle, #462810 0%, #301b0c 23%, #4a2b1070 40%, transparent 71%);
-}

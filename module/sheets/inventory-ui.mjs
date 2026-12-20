@@ -1,6 +1,7 @@
 import { renderContextMenu } from "./item-menu.mjs";
 export { renderContextMenu };
 import { campGrid, canSplit, splitStack, inventoryAction } from "../helpers/camp-inventory.mjs";
+import { icon, tileArt } from "./camp-art.mjs";
 import { merchantGrid, shelfUpdate } from "../helpers/merchant-inventory.mjs";
 
 const warn = (error) => ui.notifications.warn(error.message);
@@ -78,17 +79,20 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
     const box = [find(actor, uuid), find(shop, uuid)].find((i) => i?.uuid === uuid);
     return box?.type === "container" ? box : null;
   };
-  const transfer = async (item, from, to) => {
-    if (!actor.isOwner || sheet._boxBusy || item.parent !== actor) return;
+  const update = async (owner, msg) => {
+    if (!owner?.isOwner || sheet._boxBusy) return;
     sheet._boxBusy = true;
     try {
-      await inventoryAction(actor, actor, { action: "move", from, to, uuid: item.uuid });
+      await inventoryAction(owner, owner, msg);
     } catch (error) {
       warn(error);
     } finally {
       sheet._boxBusy = false;
       if (root.isConnected) paint();
     }
+  };
+  const transfer = (item, from, to) => {
+    if (item.parent === actor) return update(actor, { action: "move", from, to, uuid: item.uuid });
   };
   function paint() {
     const box = current();
@@ -97,10 +101,29 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
     const own = box.parent === actor && actor?.isOwner;
     const pane = document.createElement("section");
     pane.className = "lc-inline-box";
-    pane.innerHTML =
-      '<div><strong></strong><button type="button">返回装备栏</button></div><div class="lc-box-scroll"><div class="lc-box-grid"></div></div><small></small>';
-    pane.querySelector("strong").textContent = box.name;
-    pane.querySelector("button").onclick = close;
+    pane.innerHTML = `
+      <button type="button" class="lc-box-back">返回装备栏</button>
+      <div class="lc-box-info">
+        <img alt="" draggable="false">
+        <strong></strong>
+        <span></span>
+        <button type="button" class="lc-box-sort">${icon("sort")}整理</button>
+      </div>
+      <div class="lc-box-scroll"><div class="lc-box-grid"></div></div>`;
+    const info = pane.querySelector(".lc-box-info");
+    info.querySelector("img").src = box.img;
+    info.querySelector("strong").textContent = box.name;
+    info.querySelector("span").textContent = grid.cols + " × " + grid.rows;
+    info.title = box.name + (own ? " · Ctrl + 单击存入或取出" : "");
+    pane.querySelector(".lc-box-back").onclick = close;
+    const sort = pane.querySelector(".lc-box-sort");
+    if (own || (box.parent === shop && game.user.isGM && shop.isOwner)) {
+      sort.title = "整理容器，保留锁定位置";
+      sort.onclick = () => update(box.parent, { action: "sort", from: box.uuid });
+    } else {
+      sort.remove();
+      info.querySelector("span").textContent += " · 仅查看";
+    }
     const cells = pane.querySelector(".lc-box-grid");
     cells.style.setProperty("--cols", grid.cols);
     for (let n = 0; n < grid.rows * grid.cols; n++) {
@@ -122,6 +145,10 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       img.src = item.img;
       img.alt = item.name;
       img.draggable = false;
+      const { iw, ih, angle } = tileArt(item.img, p.w, p.h, p.rotated);
+      img.style.width = iw + "%";
+      img.style.height = ih + "%";
+      img.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
       tile.append(img);
       const tier = ["common", "fine", "epic", "artistic", "mythic"].indexOf(item.system.rarity);
       if (tier >= 0) {
@@ -151,7 +178,6 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
         });
       cells.append(tile);
     }
-    pane.querySelector("small").textContent = own ? "Ctrl + 单击存入或取出" : "仅查看";
     panel.querySelector(".lc-inline-box")?.remove();
     panel.classList.add("lc-box-open");
     panel.append(pane);

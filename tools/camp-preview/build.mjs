@@ -12,7 +12,7 @@ const src = join(dest,version+'-source');
 mkdirSync(src,{recursive:true});
 const load = name => read(join(here,name),'utf8');
 const files = { ...previewMenuFiles, ...inventoryFiles, 'camp.css':campCss,
-  'opening.css':load('opening.css'), 'opening.js':load('opening.js'), 'camp.js':load('camp.js') };
+  'opening.css':load('opening.css'), 'opening.js':load('../../module/sheets/camp-opening.mjs').replace('export function','function'), 'camp.js':load('camp.js') };
 let html=load('template.html').replace('__OPEN_MS__',String(OPEN_MS));
 const desk = ['desk.png','desk.webp'].find(file=>existsSync(join(here,file))) ?? 'desk.svg';
 html = html.replace('desk.svg',desk);

@@ -7009,9 +7009,10 @@ input.item-piles-quantity {
   overflow:  auto;
   padding:   8px;
 }
+.limbuscompany .tab-items-inner { --cell: 44px; --bag-gap: 2px; }
 .limbuscompany .cg-wrap.bag-cg {
-  --cg-cell: 44px;
-  --cg-gap:  2px;
+  --cg-cell: var(--cell, 44px);
+  --cg-gap: var(--bag-gap, 2px);
 }
 .item-view-toggle.active {
   color: var(--gold-active);
@@ -10715,24 +10716,64 @@ input.item-piles-quantity {
 /* 快捷操作由底部 HUD 接管。保留核心节点供菜单、静音及宏快捷键使用。 */
 body.game #hotbar { display: none !important; }
 
-/* 角色与商人的临时容器视图，底下的装备槽和选择状态保留。 */
+/* 临时以容器覆盖装备区，保留原有装备槽和选中状态。格距沿用所在角色卡的物品栏。 */
 .lc-box-open { position:relative; min-height:180px; }
 .lc-box-open > :not(.lc-inline-box) { visibility:hidden!important; pointer-events:none!important; }
 .lc-box-open > .lc-inline-box {
-  position:absolute; inset:0; display:grid; grid-template-rows:auto 1fr auto;
-  gap:10px; color:#edce9f; min-width:0; min-height:0;
+  position:absolute; inset:0; display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-rows:calc(.71 * var(--cell)) auto minmax(0,1fr); gap:calc(.17 * var(--cell));
+  min-width:0; min-height:0; color:#edce9f; line-height:1.2;
+  font-size:calc(.36 * var(--cell));
 }
-.lc-inline-box > div:first-child {display:flex;align-items:center;justify-content:space-between;gap:5px}
-.lc-inline-box strong {font-size:1.25em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lc-box-open > .lc-inline-box > div:first-child button {width:auto;height:auto;padding:5px 9px;white-space:nowrap;background:#593b22;color:#ffe0aa}
-.lc-box-scroll {overflow:auto;min-height:0}
-.lc-box-grid {display:grid;grid-template-columns:repeat(var(--cols),1fr);min-width:calc(var(--cols)*32px)}
-.lc-box-grid > span {aspect-ratio:1;background:#593b22;border:1px solid #251609}
-.lc-box-grid > span.locked {background:#14100d}
-.lc-inline-box .lc-box-grid > button {position:relative;display:block;margin:0;padding:0;width:100%;height:100%;min-height:0;min-width:0;border:1px solid #997446;border-radius:0;background:#231b15;color:#fff0c4}
-.lc-inline-box .lc-box-grid > button:is(:hover,[aria-pressed=true]) {border-color:#ffcf00}
-.lc-box-open .lc-inline-box .lc-box-grid > button > img {position:absolute;inset:4%;width:92%;height:92%;object-fit:contain;border:0}
-.lc-box-grid b {position:absolute;bottom:0;right:3px;text-shadow:1px 1px 3px black}
-.lc-box-open .lc-inline-box .lc-box-grid > button {overflow:hidden}
-.lc-box-open .lc-inline-box .lc-box-grid > button > b {color:#fff0c4;font-weight:700}
-.lc-box-open .lc-inline-box .lc-box-grid > button > i {position:absolute;top:1px;left:4px;font:bold .85em Georgia;text-shadow:0 1px 3px #000}
+.lc-box-open .lc-inline-box .lc-box-info {
+  display:grid; align-items:start; grid-template-columns:calc(1.85 * var(--cell)) minmax(0,1fr);
+  height:calc(1.95 * var(--cell)); grid-template-rows:auto minmax(0,1fr) auto; column-gap:.65em; row-gap:.15em; padding-right:.4em;
+}
+.lc-box-open .lc-inline-box .lc-box-info > img {
+  grid-row:1 / 4; width:100%; height:100%; min-height:0; object-fit:contain;
+  background:radial-gradient(#39291e,#1b100a); border:0; pointer-events:none;
+}
+.lc-box-info > strong {font-size:1.35em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-box-info > span {font-weight:700;color:#bf915e}
+.lc-box-open .lc-inline-box button:is(.lc-box-back,.lc-box-sort) {
+  --edge:polygon(.35em 0,calc(100% - .35em) 0,100% .35em,100% calc(100% - .35em),calc(100% - .35em) 100%,.35em 100%,0 calc(100% - .35em),0 .35em);
+  justify-self:end; position:relative; isolation:isolate; display:inline-flex;
+  align-items:center; justify-content:center; gap:.35em; margin:0; padding:.36em .8em;
+  width:auto; height:auto; min-height:0; border:0; border-radius:0; cursor:pointer;
+  clip-path:var(--edge); background:linear-gradient(#e9c990,#966d3f 56%,#c19860);
+  color:#f3d3a5; font:inherit; font-weight:700; white-space:nowrap;
+}
+.lc-box-open .lc-inline-box button.lc-box-sort {font-size:.86em}
+.lc-box-open .lc-inline-box button.lc-box-sort .ico {width:1.18em;height:1.18em}
+.lc-box-open .lc-inline-box button:is(.lc-box-back,.lc-box-sort)::before {
+  content:""; position:absolute; inset:max(1px,.09em); z-index:-1; clip-path:var(--edge);
+  background:linear-gradient(#473524,#160f0a 50%,#090705);
+}
+.lc-box-open .lc-inline-box button:is(.lc-box-back,.lc-box-sort):is(:hover,:focus-visible) {
+  filter:brightness(1.25); color:#ffe9b3; background:#ffcf53;
+}
+.lc-box-scroll {
+  overflow:auto; min-height:0; overscroll-behavior:contain;
+  scrollbar-color:#966939 #21160c; scrollbar-width:thin;
+}
+.lc-box-grid {
+  display:grid; grid-template-columns:repeat(var(--cols),var(--cell)); grid-auto-rows:var(--cell);
+  gap:var(--bag-gap,0px); width:max-content;
+}
+.lc-box-grid > span {box-sizing:border-box;background:#593b22;border:1px solid #20140c}
+.lc-box-grid > span.locked {background:repeating-linear-gradient(45deg,#160e07 0 5px,#251b13 5px 10px)}
+.lc-box-open .lc-inline-box .lc-box-grid > button {
+  position:relative; display:block; overflow:hidden; box-sizing:border-box;
+  margin:0; padding:0; width:100%; height:100%; min-height:0; min-width:0;
+  border:1px solid #805e36; border-radius:0; background:#21170f; color:#fff0c4;
+  cursor:pointer; font:inherit; box-shadow:inset 0 0 0 1px #120c06;
+}
+.lc-box-open .lc-box-grid > button:is(:hover,:focus-visible,[aria-pressed=true]) {
+  border-color:#ffcf00; box-shadow:inset 0 0 0 1px #ffcf00;
+}
+.lc-box-open .lc-inline-box .lc-box-grid > button > img {
+  position:absolute; left:50%; top:50%; max-width:none; max-height:none; object-fit:contain;
+  border:0; pointer-events:none; filter:drop-shadow(0 0 1px #ffe6bc80) drop-shadow(1px 2px 2px #000b);
+}
+.lc-box-grid > button > b {position:absolute;bottom:0;right:.16em;font-weight:700;text-shadow:1px 1px 3px #000}
+.lc-box-grid > button > i {position:absolute;top:1px;left:.16em;font:bold .85em Georgia;text-shadow:0 1px 3px #000}

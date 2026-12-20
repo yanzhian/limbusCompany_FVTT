@@ -26,7 +26,7 @@
       <rect width="8" height="18" fill="#886121"/>
     </pattern>
   </defs></svg>
-  <div data-ui="stage" class="{{#if simple}}simple{{else}}framed{{/if}} {{#if noLabels}}noLabels{{/if}}">
+  <div data-ui="stage" class="{{#if opening}}entering {{/if}}{{#if simple}}simple{{else}}framed{{/if}} {{#if noLabels}}noLabels{{/if}}">
     <header>
       <img class="desk" src="{{desk}}" alt="">
       <div class="identity">
@@ -171,4 +171,10 @@
       </section>
     </div>
   </div>
+  {{#if opening}}
+    <div data-ui="opening" aria-hidden="true" hidden>
+      <div class="seam"></div><div class="seam"></div>
+      <div class="mark"><div class="halo"></div></div>
+    </div>
+  {{/if}}
 </form>

@@ -188,8 +188,11 @@
   .sanity b{font-size:30px}
   .sanity{align-items:center;margin-bottom:-5px}
   .sanity strong{background:#4a4948;border-radius:50%;width:70px;height:70px;line-height:68px;text-align:center;color:#f2cf9d;font-size:40px}
-  [data-ui="pockets"]{position:absolute;left:108px;top:468px;display:grid;grid-template-columns:300px 384px;gap:72px}
-  .viewport.lc-camp[data-ui="bagView"]{height:480px;scrollbar-width:thin}
+  [data-ui="pockets"]{--cell:60px;position:absolute;left:108px;top:468px;display:grid;grid-template-columns:calc(5 * var(--cell)) 384px;gap:72px}
+  .viewport.lc-camp[data-ui="bagView"]{height:calc(8 * var(--cell));scrollbar-width:thin}
+  /* 溢出时把滚动条放在列间空隙，左右网格始终使用同一格宽。 */
+  .viewport.lc-camp[data-ui="bagView"]:has(.cg-cell:nth-child(41)){width:calc(100% + 12px);background:none;box-shadow:none}
+  .viewport.lc-camp[data-ui="bagView"] .grid{width:calc(5 * var(--cell))}
   [data-ui="gear"]{display:grid;grid-template-columns:repeat(3,106px);grid-auto-rows:106px;gap:15px 16px}
   .slot{border-radius:12px;background:#593b22;touch-action:none;overflow:hidden}
   .slot[data-item-uuid]{background:radial-gradient(#4c311c,#22160e);box-shadow:inset 0 0 0 1px #a87336}

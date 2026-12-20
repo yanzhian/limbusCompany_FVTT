@@ -1,5 +1,7 @@
 import { inventoryMenu } from "./inventory-ui.mjs";
 import { LimbusCampSheet } from "./camp-sheet.mjs";
+import { campOpening } from "./camp-opening.mjs";
+import { OPEN_MS } from "./fullscreen-motion.mjs";
 import { ensureCampStyles } from "./fullscreen-styles.mjs";
 import { crest, funnel, icon, marks, numerals, tileFrame, tileArt } from "./camp-art.mjs";
 import { campGrid, campMoveSpot, inventoryAction, pinned, sameStack } from "../helpers/camp-inventory.mjs";
@@ -142,6 +144,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     this._recipes = recipes;
     return { ...ctx, ...v, types, tiers: TIERS, categories, recipes, ready: recipes.filter(r => r.canCraft).length,
       players: owned.map(a => ({ id: a.id, name: a.name, selected: a.id === v.charId })),
+      opening: !this._root && !ctx.canEditTitle,
       stripeId, crest, funnel, boxIcon: icon("box"), lockIcon: icon("lock"),
       desk: this.actor.getFlag(SYSTEM, "campDesk") || DESK,
       wh: gridView(wh, "whGrid", stripeId), bag: bag && gridView(bag, "bagGrid", stripeId),
@@ -183,6 +186,19 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       this.element[0].classList.add("lc-camp-window");
       this.element.stop?.(true, true);
       this.bringToTop();
+      // 等表单接入窗口、缩放完成后才测量篝火。开场期间的文档刷新由 _nextCamp 合并。
+      if (this._el?.opening?.isConnected) {
+        const { stage, crest, opening } = this._el;
+        try {
+          this._intro = campOpening(stage, crest, opening, OPEN_MS);
+          await this._intro.play();
+        } finally {
+          this._intro?.finish();
+          this._intro = null;
+          opening.remove();
+        }
+        if (this._closingCamp) return;
+      }
       const input = saved && this._el[saved[0]];
       if (input && saved[1] != null) {
         input.focus({ preventScroll: true });
@@ -208,6 +224,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   async _closeCamp(options) {
     for (const [id, move] of pendingMoves) if (move.sheet === this) finishMove(id);
     // V1 可能还在替换表单。立即停用旧表单，再等最后一次渲染落地。
+    this._intro?.finish();
     if (this._root) this._root.inert = true;
     this._releaseCamp();
     await this._drawingCamp?.catch(() => {});
@@ -248,6 +265,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     this._events = new AbortController();
     const { signal } = this._events;
     const fit = () => {
+      this._intro?.finish();
       const s = Math.min(innerWidth / 1500, innerHeight / 900);
       const w = innerWidth / s, h = innerHeight / s;
       const main = root.querySelector("main");
@@ -270,8 +288,9 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     }, { signal });
     window.addEventListener("keydown", e => {
       if (ui.activeWindow !== this || GridDnD.dragging || e.repeat || e.altKey) return;
+      if (this._intro && e.key !== "Escape") return;
       if (e.key === "Escape") {
-          if (document.querySelector(".limbus-context-menu")) return;
+        if (document.querySelector(".limbus-context-menu")) return;
         const open = [el.popup, el.recipeFilter, el.veil].find(n => n && !n.hidden);
         if (open) open.hidden = true;
         else void this.close();

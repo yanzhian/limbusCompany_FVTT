@@ -6,7 +6,7 @@
 
 首次打开和重新进入营地时自动播放。点击左上角篝火或按 P 重播，按住 Shift 再点击或按 P 可用四分之一速度慢放，Esc 跳过。开启系统的「减少动态效果」后只手动播放。
 
-动画只用于本离线原型。opening.js 和 opening.css 控制动画，构建时从全屏角色卡的 fullscreen-motion.mjs 读取开场时长，营地按半速播放，共 1.2 秒。篝火在中央放大至原尺寸的 3 倍，随后边缩小边回到左上角。
+离线版和 FVTT 共用 module/sheets/camp-opening.mjs 和 styles/fullscreen-camp.css 中的开场动画。构建时从全屏角色卡的 fullscreen-motion.mjs 读取开场时长，营地按半速播放，共 1.2 秒。篝火在中央放大至原尺寸的 3 倍，随后边缩小边回到左上角。
 
 ## 物品操作
 

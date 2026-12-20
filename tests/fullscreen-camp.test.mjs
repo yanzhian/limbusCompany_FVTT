@@ -99,6 +99,21 @@ test("锁定完整占格及旋转方向，整理不改原数组，过期布局�
   await assert.rejects(act({ action: "undo" }), /布局/);
 });
 
+test("装备区整理只改当前容器，避开禁用格及锁定物品", async () => {
+  const { char, add, at } = fixture();
+  const locked = add(char, "止痛片");
+  locked.pin = true;
+  const loose = add(char, "绷带");
+  const box = add(char, "小型背包", "container", {
+    lockedCells: [{ x: 0, y: 0 }],
+    contents: [at(locked, 1, 0), at(loose, 2, 1)],
+  });
+  const bag = char.system.bagLayout = [{ itemId: box.id, x: 1, y: 3, rotated: false }];
+  await inventoryAction(char, char, { action: "sort", from: box.uuid });
+  assert.deepEqual(box.system.contents, [at(locked, 1, 0), at(loose, 2, 0)]);
+  assert.equal(char.system.bagLayout, bag);
+});
+
 test("存取使用真实 UUID 与旋转落点，拒绝过期操作和重叠", async () => {
   const { camp, char, act, add, at } = fixture();
   const item = add(char, "长剑", "equipment", { capacity: { w: 2, h: 1 } });
