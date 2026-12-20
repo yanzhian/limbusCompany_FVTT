@@ -303,56 +303,25 @@ test("鼠标移开后忽略迟到的商人物品预览", async () => {
   assert.equal(sheet._titleCard, null);
 });
 
-test("双击场景空地和布局留白关闭，商人 Token 与立绘可缩放，物品与确认窗不会误关", () => {
+test("双击商人 Token、立绘和布局留白都关闭，控件、商品与确认窗不会误关", () => {
   const sheet = new Shop();
   let closed = 0;
-  const pans = [];
-  const modes = new Set(["map"]);
-  const scene = {};
-  const blank = { matches: (selector) => selector.includes('[data-ui="customer"]') };
-  const tile = { matches: () => false };
+  const scene = { matches: () => false };
   sheet.close = () => closed++;
   sheet._el = { scene };
-  sheet._root = {
-    classList: {
-      contains: (key) => modes.has(key),
-      toggle: (key) => (modes.has(key) ? !modes.delete(key) : !!modes.add(key)),
-    },
-  };
+  sheet._root = {};
   sheet._shopToken = { visible: true, center: { x: 50, y: 50 }, w: 80, h: 80 };
-  sheet._camera = { sceneId: "scene", focus: { x: 150, y: 150, scale: 2 } };
-  globalThis.CONFIG = { Canvas: { maxZoom: 3 } };
-  globalThis.canvas = {
-    ready: true,
-    scene: { id: "scene" },
-    animatePan: (pos) => pans.push(pos),
-    canvasCoordinatesFromClient: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
-  };
-  const dbl = (target, x = 100) =>
-    sheet._onDoubleClick({
-      button: 0,
-      target,
-      clientX: x,
-      clientY: 100,
-      preventDefault() {},
-      stopPropagation() {},
-    });
+  const dbl = (target) =>
+    sheet._onDoubleClick({ button: 0, target, clientX: 50, clientY: 50, preventDefault() {}, stopPropagation() {} });
   dbl(scene);
-  assert.ok(pans[0].scale > 2);
+  sheet._shopToken = null;
   dbl(scene);
-  assert.equal(pans[1].scale, 2);
-  dbl(tile);
+  dbl(sheet._root);
+  assert.equal(closed, 3);
+  dbl({ matches: () => false });
   sheet._quote = {};
-  dbl(blank);
-  sheet._quote = null;
-  assert.equal(closed, 0);
-  dbl(scene, 500);
-  dbl(blank);
-  assert.equal(closed, 2);
-  modes.delete("map");
   dbl(scene);
-  assert.ok(modes.has("zoom"));
-  assert.equal(closed, 2);
+  assert.equal(closed, 3);
 });
 
 test("商人更多菜单的打折开关仅 GM 可用，只修改购买价", async () => {

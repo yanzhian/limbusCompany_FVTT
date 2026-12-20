@@ -3,7 +3,7 @@
   position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;
   transform:none!important;max-width:none!important;max-height:none!important;z-index:90!important;
   opacity:1!important;animation:none!important;transition:none!important;overflow:hidden;
-  background:none;border:0;box-shadow:none;padding:0;margin:0;
+  background:none;border:0;border-radius:0;box-shadow:none;padding:0;margin:0;
 }
 .lc-merchant-window > :is(.window-header,.window-resizable-handle){display:none!important}
 .lc-merchant-window > .window-content{width:100%;height:100%;display:block;overflow:hidden;padding:0;background:none;border:0}
@@ -20,15 +20,17 @@
   &.restocking {background:transparent;pointer-events:none}
   &.restocking [data-ui="merchant"]{pointer-events:auto}
   &.restocking [data-ui="status"]{color:#ffcb69}
-  &.map{background:linear-gradient(90deg,transparent 43%,#0e0b0c 50%)}
-  &.map.restocking{background:none}
-  &.map [data-ui="merchant"]{background:linear-gradient(transparent 30%,#0e0b0c 55%)}
+  /* 底色覆盖整个视口，避免缩放后的舞台下缘透出地图。补货时右半屏仍留给 FVTT。 */
+  &.map{
+    --merchant-fade:linear-gradient(transparent 30%,#0e0b0c 55%);
+    background:var(--merchant-fade),linear-gradient(90deg,transparent 43%,#0e0b0c 50%);
+  }
+  &.map.restocking{background:var(--merchant-fade) left top / 50% 100% no-repeat}
+  &.map [data-ui="merchant"]{background:transparent}
   &.map .portrait{opacity:0}
-  &.zoom .portrait{transform:scale(1.32)}
-  &.zoom [data-ui="scene"]{cursor:zoom-out}
   [data-ui="stage"]{position:absolute;left:50%;top:50%;width:2048px;height:1080px}
   main{display:grid;position:absolute;inset:0;grid-template-columns:1fr 1fr}
-  .portrait{width:100%;height:100%;object-fit:cover;object-position:center top;transition:transform .48s,opacity .25s}
+  .portrait{width:100%;height:100%;object-fit:cover;object-position:center top;transition:opacity .25s}
   [data-ui="merchant"],[data-ui="customer"]{background:#0e0b0c}
   .viewport.lc-camp{width:100%;height:310px;overflow:hidden auto}
   .viewport.lc-camp .grid{width:100%;height:auto}
@@ -112,10 +114,9 @@
   .detail{display:flex;gap:24px;align-items:center}
   .detail .thumb{width:160px;height:145px;background:radial-gradient(#62412460,transparent 72%)}
   [data-ui="merchant"],[data-ui="customer"]{position:relative}
-  [data-ui="scene"]{position:absolute;inset:0 0 auto;height:606px;cursor:zoom-in;overflow:hidden;
+  [data-ui="scene"]{position:absolute;inset:0 0 auto;height:606px;overflow:hidden;
     mask-image:linear-gradient(transparent,#000 13%,#000 70%,transparent 99%),linear-gradient(90deg,transparent,#000 15% 85%,transparent);
     mask-composite:intersect}
-  &.map [data-ui="scene"]{cursor:default}
   [data-ui="editPortrait"]{position:absolute;inset:0;width:100%;height:100%;align-items:flex-end;justify-content:flex-end;padding:0 145px 112px}
   [data-ui="editPortrait"] span{padding:7px 16px;background:#130d09df;border-left:3px solid #cd9852;font-size:20px}
   [data-ui="editPortrait"]:hover span{border-color:var(--gold);color:var(--gold)}

@@ -269,7 +269,6 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
     el.leave.onclick = () => this.close();
     el.switch.onclick = () => {
       v.portrait = !root.classList.toggle("map");
-      root.classList.remove("zoom");
       el.switch.setAttribute("aria-pressed", v.portrait);
       this._syncEdit();
       panSheetView(this._camera, false, OPEN_MS);
@@ -692,48 +691,15 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
   }
   _onDoubleClick(event) {
     if (event.button !== 0 || this._quote || GridDnD.dragging) return;
-    const { target, clientX: x, clientY: y } = event;
-    const root = this._root;
-    if (target === this._el.scene) {
-      if (!root.classList.contains("map")) {
-        if (!this._editDraft) root.classList.toggle("zoom");
-        return;
-      }
-      // 透明场景覆盖画布。只在商人 Token 范围内拉近，旁边的空地与卡片留白都可关闭。
-      const token = this._shopToken ?? this.actor.getActiveTokens?.(false)?.find((t) => t.visible);
-      const board = globalThis.canvas;
-      const point =
-        board?.canvasCoordinatesFromClient?.({ x, y }) ??
-        board?.clientCoordinatesToCanvas?.({ x, y }) ??
-        board?.stage?.worldTransform?.applyInverse({ x, y });
-      if (
-        this._camera &&
-        token?.visible &&
-        point &&
-        Math.abs(point.x - token.center.x) <= token.w / 2 &&
-        Math.abs(point.y - token.center.y) <= token.h / 2
-      ) {
-        const zoom = root.classList.toggle("zoom");
-        const { focus } = this._camera;
-        const scale = Math.min(CONFIG.Canvas?.maxZoom ?? 3, focus.scale * 1.35);
-        const factor = 1 - focus.scale / scale;
-        const close = zoom
-          ? {
-              scale,
-              x: focus.x + (token.center.x - focus.x) * factor,
-              y: focus.y + (token.center.y - focus.y) * factor,
-            }
-          : focus;
-        panSheetView({ ...this._camera, focus: close }, false, 360);
-        return;
-      }
-    } else if (
-      target !== root &&
+    // 展示区整体接收双击，包括画布上商人 Token 所在的位置。编辑控件与商品各自处理。
+    const { target } = event;
+    if (
+      target !== this._root &&
+      target !== this._el.scene &&
       !target.matches(
-        'main, [data-ui="stage"], [data-ui="merchant"], [data-ui="customer"], .controls, .identity, .seal, .heading, .profile, footer, [data-ui="pockets"], [data-ui="gear"]',
+        'main, [data-ui="stage"], [data-ui="merchant"], [data-ui="customer"], .controls, .identity, .seal, .heading, .profile, footer, [data-ui="pockets"], [data-ui="gear"], [data-ui="shopName"], [data-ui="merchantName"], [data-ui="status"]',
       )
-    )
-      return;
+    ) return;
     event.preventDefault();
     event.stopPropagation();
     void this.close();
