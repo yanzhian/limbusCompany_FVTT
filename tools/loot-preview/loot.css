@@ -1,0 +1,234 @@
+#loot {
+  position: relative;
+}
+#scene {
+  height: 288px;
+  mask-image: linear-gradient(#000 68%, transparent);
+  cursor: default;
+  background:
+    radial-gradient(ellipse at 76% 49%, #bc712850, transparent 35%),
+    linear-gradient(90deg, #0e0b0c22, #0e0b0c 99%),
+    var(--desk) left center/cover;
+}
+#scene div {
+  position: absolute;
+  top: 99px;
+  left: 186px;
+  text-shadow: 1px 3px 8px black;
+}
+#scene small {
+  color: #e2a960;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 5px;
+}
+#scene small:after {
+  content: '';
+  display: inline-block;
+  width: 110px;
+  height: 1px;
+  background: #b28348;
+  vertical-align: middle;
+  margin-left: 18px;
+}
+#scene h1 {
+  font-size: 54px;
+  max-width: 420px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#chest {
+  position: absolute;
+  right: 114px;
+  top: 4px;
+  width: 300px;
+  height: 255px;
+  filter: drop-shadow(0 15px 16px #000);
+}
+#menu {
+  left: 100px;
+}
+#contents {
+  position: absolute;
+  left: 186px;
+  width: 624px;
+  top: 259px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.bar h2 {
+  font-size: 27px;
+  color: var(--text);
+}
+#progress {
+  font: 700 26px var(--mono);
+  color: var(--gold);
+  margin-left: 9px;
+}
+#scan {
+  width: 190px;
+  height: 56px;
+  font-size: 23px;
+  letter-spacing: 1px;
+  margin-left: auto;
+}
+#meter {
+  height: 3px;
+  background: #503820;
+  margin: 12px 0 14px;
+}
+#meter i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #c37e38, #ffdd89);
+  transition: width 0.3s;
+}
+#lootView {
+  margin: auto;
+  max-height: 624px;
+  overflow: auto;
+}
+#lootGrid {
+  min-height: 0;
+}
+#currency {
+  margin-top: 21px;
+  padding-top: 17px;
+  border-top: 1px solid #755533;
+}
+#coins {
+  margin-right: auto;
+  font-size: 32px;
+}
+#currency button {
+  min-width: 123px;
+  font-size: 22px;
+  height: 50px;
+}
+#lootGrid .tile img {
+  --fit: 0.78;
+}
+#lootGrid .tile b {
+  font-size: 23px;
+}
+#lootGrid .large strong {
+  font-size: 18px;
+}
+#lootGrid .grade {
+  font-size: clamp(12px, 17cqmin, 21px);
+}
+#lootGrid .unknown {
+  background: radial-gradient(ellipse at 50% 6%, #423226, #1e1712 85%);
+  border: 2px solid #16100c;
+  box-shadow: inset 0 0 0 1px #775436;
+}
+#lootGrid .unknown img {
+  filter: brightness(0) opacity(0.68);
+}
+#lootGrid .unknown:hover,
+#lootGrid .busy {
+  border-color: #f9c574;
+}
+.unknown .ico {
+  position: absolute;
+  width: 39px;
+  height: 39px;
+  color: #c3a880;
+  filter: drop-shadow(0 2px 3px #000);
+}
+.unknown:hover .ico,
+.busy .ico {
+  color: #fff2c6;
+}
+.busy .ico {
+  animation: sweep 0.8s ease-in-out infinite;
+}
+.busy:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 32%, #ffb13133 48%, #ffcf75 50%, transparent 51%);
+  animation: scan 0.8s linear infinite;
+}
+@keyframes sweep {
+  0%,
+  100% {
+    transform: translate(-8px, 4px);
+  }
+  50% {
+    transform: translate(8px, -4px);
+  }
+}
+@keyframes scan {
+  from {
+    transform: translateY(-60%);
+  }
+  to {
+    transform: translateY(60%);
+  }
+}
+.reveal {
+  animation: reveal 0.45s ease-out;
+}
+@keyframes reveal {
+  from {
+    filter: sepia(1) brightness(2.8);
+  }
+}
+#lootGrid .empty {
+  position: absolute;
+  inset: 42% 0 auto;
+  font-size: 26px;
+  color: var(--bright);
+  background: #140e08da;
+  pointer-events: none;
+}
+#enter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#form .field {
+  width: 235px;
+}
+#form .thumb img {
+  width: 100%;
+  height: 100%;
+}
+#form .pool {
+  display: grid;
+  gap: 9px;
+  max-height: 340px;
+  overflow: auto;
+}
+#form .pool img {
+  width: 46px;
+  height: 46px;
+}
+#form .pool input {
+  width: 96px;
+  margin-left: auto;
+}
+#form .pool label {
+  gap: 12px;
+}
+#form .pool label:focus-within {
+  outline: none;
+}
+#toast {
+  bottom: 14px;
+}
+#stage .ghost {
+  object-fit: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  #loot * {
+    animation: none;
+    transition: none;
+  }
+}
