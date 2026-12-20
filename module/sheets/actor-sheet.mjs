@@ -1,3 +1,4 @@
+import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-ui.mjs";
 /**
  * actor-sheet.mjs — 角色卡界面
  * LimbusActorSheet extends ActorSheet
@@ -684,6 +685,16 @@ export class LimbusActorSheet extends ActorSheet {
     if (this._combatBagState) this._renderCombatSlots(html);
 
     // ── 非 GM/非编辑：只读分支结束 ────────────────────────────────────────
+    const inventory = html.find(".tab-items-inner")[0];
+    if (inventory) {
+      bindInventoryBox(this, inventory, inventory.querySelector(".equip-panel"), this.actor,
+        ".bag-cg .cg-item-tile,.item-row[data-item-id]");
+      inventory.addEventListener("contextmenu", e => {
+        const tile = e.target.closest(".bag-cg .cg-item-tile,.item-row[data-item-id]");
+        const item = tile && this.actor.items.get(tile.dataset.itemId);
+        if (item) inventoryMenu(e, item, { remove: this.isEditable ? () => item.deleteDialog() : null });
+      });
+    }
     if (!this.isEditable) return;
 
     // ── 锁状态切换 ────────────────────────────────────────────────────────
@@ -1396,6 +1407,7 @@ export class LimbusActorSheet extends ActorSheet {
   _onItemOpen(event) {
     const itemId = event.currentTarget.closest("[data-item-id]")?.dataset.itemId;
     const item   = this.actor.items.get(itemId);
+    if (item?.type === "container" && event.currentTarget.closest(".tab-items-inner")) return;
     item?.sheet?.render(true);
   }
 
@@ -1409,13 +1421,10 @@ export class LimbusActorSheet extends ActorSheet {
     if (!item) return;
 
     const slotIdx = parseInt(slot.dataset.slot);
-    const menuItems = [
-      { name: "卸下",      icon: "<i class='fas fa-times'></i>",     callback: () => this.actor.unequipFromGrid(slotIdx) },
-      { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",      callback: () => item.sheet.render(true) },
-      { name: "激活",      icon: "<i class='fas fa-bolt'></i>",      callback: () => this._activateItem(item) },
-      { name: "发送聊天框",icon: "<i class='fas fa-comment'></i>",   callback: () => item.sendToChat?.() },
-    ];
-    this._renderContextMenu(event, menuItems);
+    inventoryMenu(event, item, { extra: [
+      ["卸下", "times", () => this.actor.unequipFromGrid(slotIdx)],
+      ["激活", "bolt", () => this._activateItem(item)],
+    ] });
   }
 
   _onSkillSlotContextMenu(event) {
@@ -1437,31 +1446,11 @@ export class LimbusActorSheet extends ActorSheet {
   }
 
   _showItemContextMenu(event, item) {
-    const menuItems = [
-      { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",    callback: () => item.sheet.render(true) },
-      { name: "发送聊天框",icon: "<i class='fas fa-comment'></i>", callback: () => item.sendToChat?.() },
-      { name: "删除",      icon: "<i class='fas fa-trash'></i>",   callback: () => item.delete() },
-    ];
-    this._renderContextMenu(event, menuItems);
+    inventoryMenu(event, item, { remove: () => item.deleteDialog() });
   }
 
   _renderContextMenu(event, items) {
-    // 移除已有菜单
-    $(".limbus-context-menu").remove();
-
-    const menu = $('<nav class="limbus-context-menu context-menu"></nav>');
-    for (const item of items) {
-      const li = $(`<li class="context-item">${item.icon} ${item.name}</li>`);
-      li.on("click", (e) => { e.stopPropagation(); menu.remove(); item.callback(); });
-      menu.append(li);
-    }
-
-    menu.css({ position: "fixed", left: event.clientX, top: event.clientY, zIndex: 99999 });
-    $("body").append(menu);
-
-    // 点击其他区域关闭
-    const close = (e) => { if (!$(e.target).closest(".limbus-context-menu").length) { menu.remove(); $(document).off("click", close); } };
-    setTimeout(() => $(document).on("click", close), 10);
+    renderContextMenu(event, items);
   }
 
   /* ─── 搜索 & 过滤 ───────────────────────────────────────────────────────── */

@@ -253,3 +253,34 @@ body:has(.restocking){background:linear-gradient(#0d09088a,#0d090873),var(--desk
 #itemList .thumb{width:56px;height:52px}
 #itemList span{pointer-events:none}
 #directory small{align-self:center;color:var(--dim);font-size:17px}
+
+#boxPane .bar{display:flex;align-items:center;justify-content:space-between}
+#boxPane {
+  width: 384px;
+}
+#boxPane .bar {
+  margin-bottom: 16px;
+  color: var(--dim);
+  font-size: 21px;
+}
+#boxPane .action {
+  font-size: 18px;
+}
+#boxView {
+  margin: 0 auto 16px;
+}
+#boxGrid {
+  height: auto;
+}
+#boxGrid .tile img {
+  --fit: 0.81;
+}
+#boxGrid .tile b {
+  font-size: 18px;
+}
+#boxGrid .grade {
+  font-size: 17px;
+}
+#boxPane small {
+  font-size: 17px;
+}

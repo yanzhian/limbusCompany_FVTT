@@ -1,3 +1,4 @@
+import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * camp-sheet.mjs — 营地角色卡 Sheet
  *
@@ -481,11 +482,11 @@ export class LimbusCampSheet extends ActorSheet {
     });
     // 背包图块右键：配方表多一条「添加营地配方」
     html.find(".camp-char-cg .cg-item-tile").on("contextmenu", async (event) => {
+      event.preventDefault();
       const uuid = event.currentTarget.dataset.itemUuid ?? "";
       const item = await fromUuid(uuid).catch(() => null);
-      if (item?.type !== "recipebook") return;
-      event.preventDefault();
-      this._showRecipeBookMenu(event, item);
+      if (item) inventoryMenu(event, item, { extra: item.type === "recipebook"
+        ? [["添加营地配方", "scroll", () => this._useRecipeBook(item)]] : [] });
     });
     // 背包里的容器图块：拖到它上面 = 存入该容器（和仓库那侧同一套规则）
     html.find(".camp-char-cg .cg-item-tile.cg-tile-container").on("dragover", (event) => {
@@ -1055,30 +1056,10 @@ export class LimbusCampSheet extends ActorSheet {
     const iname = tile.data("itemName") ?? tile.data("item-name") ?? "";
     if (idx < 0) return;
 
-    $(".cg-ctx-menu").remove();
-
-    const tileItem = await fromUuid(uuid).catch(() => null);
-    const recipeRow = tileItem?.type === "recipebook"
-      ? `<li data-action="userecipe"><i class="fas fa-scroll"></i> 添加营地配方</li>` : "";
-
-    const menu = $(`<ul class="cg-ctx-menu">
-      ${recipeRow}
-      <li data-action="takeout"><i class="fas fa-box-open"></i> 取出到我的角色</li>
-      <li data-action="edit"><i class="fas fa-edit"></i> 编辑 / 查看</li>
-      <li data-action="chat"><i class="fas fa-comment"></i> 发送聊天框</li>
-      <li class="cg-ctx-sep"></li>
-      <li data-action="delete" class="cg-ctx-danger"><i class="fas fa-trash"></i> 删除</li>
-    </ul>`).css({ top: event.clientY, left: event.clientX });
-    $("body").append(menu);
-
-    const close = () => { menu.remove(); $(document).off("click.cgctx"); };
-    setTimeout(() => $(document).on("click.cgctx", close), 10);
-
     const sheet = this;
-    menu.on("click", "li[data-action]", async e => {
-      e.stopPropagation();
-      const action = $(e.currentTarget).data("action");
-      close();
+    const doc = await fromUuid(uuid).catch(() => null);
+    if (!doc) return;
+    const run = async action => {
 
       if (action === "userecipe") {
         const item = await fromUuid(uuid).catch(() => null);
@@ -1112,15 +1093,6 @@ export class LimbusCampSheet extends ActorSheet {
           default: "take",
         }).render(true);
 
-      } else if (action === "edit") {
-        const itm = await fromUuid(uuid).catch(() => null);
-        itm?.sheet?.render(true);
-
-      } else if (action === "chat") {
-        const itm = await fromUuid(uuid).catch(() => null);
-        if (itm?.sendToChat) await itm.sendToChat();
-        else ChatMessage.create({ content: `<b>${iname}</b>`, speaker: ChatMessage.getSpeaker() });
-
       } else if (action === "delete") {
         const confirmed = await Dialog.confirm({
           title: "删除物品",
@@ -1128,11 +1100,22 @@ export class LimbusCampSheet extends ActorSheet {
         });
         if (!confirmed) return;
         const contents = foundry.utils.deepClone(sheet.actor.system.warehouseContents ?? []);
+        if (contents[idx]?.uuid !== uuid) return;
         contents.splice(idx, 1);
         await sheet.actor.update({ "system.warehouseContents": contents });
         const itm = await fromUuid(uuid).catch(() => null);
         if (itm?.parent?.id === sheet.actor.id) await itm.delete();
       }
+    };
+    const extra = [["取出到我的角色", "box-open", () => run("takeout")]];
+    if (doc.type === "recipebook") extra.push(["添加营地配方", "scroll", () => run("userecipe")]);
+    inventoryMenu(event, doc, { key: "wh", extra,
+      split: game.user.isGM ? undefined : quantity => {
+        if (!game.users.some(u => u.isGM && u.active)) return ui.notifications.warn("请等待 GM 上线后再拆分。");
+        game.socket.emit("system.limbusCompany_FVTT", { type: "campGrid", action: "split", from: "wh",
+          campActorId: this.actor.id, userId: game.user.id, uuid, quantity });
+      },
+      remove: game.user.isGM ? () => run("delete") : null,
     });
   }
 

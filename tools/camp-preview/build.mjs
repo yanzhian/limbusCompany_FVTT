@@ -2,14 +2,14 @@
 import { readFileSync as read, writeFileSync as write, mkdirSync, existsSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inventoryFiles, campCss, imageCount } from './inventory-assets.mjs';
+import { inventoryFiles, previewMenuFiles, campCss, imageCount } from './inventory-assets.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const base = resolve(here,'../..');
 const dest = resolve(process.argv[2] || 'camp-offline');
-const src = join(dest,'Camp-v6-source');
+const src = join(dest,'Camp-v7-source');
 mkdirSync(src,{recursive:true});
 const load = name => read(join(here,name),'utf8');
-const files = { ...inventoryFiles, 'camp.css':campCss, 'camp.js':load('camp.js') };
+const files = { ...previewMenuFiles, ...inventoryFiles, 'camp.css':campCss, 'camp.js':load('camp.js') };
 let html=load('template.html');
 const desk = ['desk.png','desk.webp'].find(file=>existsSync(join(here,file))) ?? 'desk.svg';
 html = html.replace('desk.svg',desk);
@@ -29,5 +29,5 @@ for (const [name,code] of Object.entries(files)) {
     ? html.replace(`<link rel="stylesheet" href="${name}">`,()=>`<style>\n${code}\n</style>`)
     : html.replace(`<script src="${name}"></script>`,()=>`<script>\n${code}\n</script>`);
 }
-write(join(dest,'Camp-v6.html'),html);
+write(join(dest,'Camp-v7.html'),html);
 console.log('营地离线版',dest,imageCount,'张物品图');

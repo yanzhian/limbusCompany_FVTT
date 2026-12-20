@@ -24,7 +24,7 @@ try {
 market ||= sampleMarket();
 if(!market.players[who])who=0;
 const vendor=()=>market.vendor, player=()=>market.players[who];
-const inventory=side=>side==='shop'?vendor().items:player().items;
+const inventory=side=>side==='shop'?vendor().items:side==='box'?box().inside:player().items;
 const locate=(side,id)=>inventory(side).find(p=>p.id===id);
 const unit=(side,p)=>unitPrice(vendor(),p,side==='shop');
 function receive(snapshot){
@@ -213,6 +213,18 @@ function refreshQuote(){
     el.setAttribute('aria-pressed',el.dataset.id===lastQuote?.id);
   }
 }
+const publicItems=()=>vendor().items;
+function grid(side,list,cols,rows){
+  const node=$('boxGrid');
+  node.className='grid';
+  node.style.cssText='--cols:'+cols+';--rows:'+rows;
+  node.innerHTML='<i class="cg-cell"></i>'.repeat(cols*rows)+list.map(p=>tile(side,p,rows,cols)).join('');
+}
+function commit(){
+  lastQuote=null;
+  persist();
+  draw();
+}
 function draw(){
   hideTip();
   const v=vendor();
@@ -227,7 +239,7 @@ function draw(){
   if(!restocking)directory(false);
   $('shopCash').textContent=fmt(v.funds);
   paint('shop');filterShelf();
-  if(!restocking){paint('bag');profile();equipment()}
+  if(!restocking){paint('bag');profile();equipment();paintBox()}
 }
 
 function hideTip(){clearTimeout(tipTimer);$('tip').hidden=true}
@@ -410,7 +422,7 @@ function details(side,p){
   return `<h3>${d.name}</h3>
     <p class="rarity-${rarity[d.tier]}"><i class="grade">${numerals[d.tier]}</i> ${TIERS[d.tier]} · ${TYPES[d.type]}${p.worn?' · 已装备':''}</p>
     <p>占格 ${p.w} × ${p.h}　${side==='shop'?'库存':'持有'} ${p.q}</p>
-    ${p.inside.length?'<p>内含 '+p.inside.map(([key,,,n=1])=>info(key).name+' ×'+n).join('、')+'</p>':''}
+    ${p.inside.length?'<p>内含 '+p.inside.map(i=>info(i.key??i[0]).name+' ×'+(i.q??i[3]??1)).join('、')+'</p>':''}
     <p>${side==='shop'?'买入单价':'回收单价'} ${money(unit(side,p))}</p>`;
 }
 
@@ -537,7 +549,7 @@ $('deal').onclick=()=>{
   }
 };
 const actions={
-  chat:previewChat,editStock:()=>offerEdit(locate('shop',lastQuote?.id)),
+  back:()=>{boxId=null;paintBox()},chat:previewChat,editStock:()=>offerEdit(locate('shop',lastQuote?.id)),
   restock:toggleRestock,directory:()=>directory($('directory').hidden),
   actor,config,reset,dismiss,use,history:historyPanel,manage:()=>offerEdit(),
   wear:()=>wear(selectedItem(),selectedItem().worn?null:undefined),
@@ -558,6 +570,11 @@ stage.addEventListener('click',e=>{
   if(!$('veil').hidden)return;
   const ref=refAt(e.target);
   if(!ref)return;
+  if(box()&&ref.side!=='shop'&&(e.ctrlKey||e.metaKey))return moveInside(ref.p,ref.side==='bag');
+  if(ref.side==='box'){
+    lastQuote=null;refreshQuote();
+    ref.tile.setAttribute('aria-pressed','true');return;
+  }
   if(ref.side==='bag')showSelection(ref.p);
   lastQuote={side:ref.side,id:ref.p.id,qty:1};
   refreshQuote();
@@ -566,6 +583,8 @@ stage.addEventListener('dblclick',e=>{
   if(suppressClick||!$('veil').hidden)return;
   const ref=refAt(e.target);
   if(!ref)return;
+  if(e.ctrlKey||e.metaKey)return;
+  if(!restocking&&configOf(ref.p))return openBox(ref.p);
   inspect(ref.side,ref.p);
 });
 
@@ -586,10 +605,16 @@ stage.addEventListener('contextmenu',e=>{
   const ref=refAt(e.target);
   if(!ref)return;
   hideTip();menu(false);
-  previewMenu(e,info(ref.p.key).name,[
+  const options=[
     ['查看/编辑',()=>inspect(ref.side,ref.p)],
     ['发送聊天框',()=>postItem(ref.p)]
-  ]);
+  ];
+  const {side,p}=ref;
+  if(p.q>1&&(side==='bag'||(side==='box'&&player().items.includes(box()))||(side==='shop'&&isGM))){
+    const size=side==='box'?configOf(box()).size:side==='shop'?[vendor().cols,vendor().rows]:[COLS,200];
+    options.push(['拆分',()=>previewSplit(p,inventory(side),...size,commit)]);
+  }
+  previewMenu(e,info(p.key).name,options);
 });
 stage.addEventListener('pointerover',e=>{
   if(gesture||e.pointerType==='touch')return;
@@ -620,6 +645,7 @@ stage.addEventListener('pointerdown',e=>{
   const ref=refAt(e.target);
   if(!ref)return;
   hideTip();
+  if(ref.side==="box")return;
   const box=ref.tile.getBoundingClientRect();
   gesture={...ref,pointer:e.pointerId,startX:e.clientX,startY:e.clientY,
     rx:(e.clientX-box.left)/box.width,ry:(e.clientY-box.top)/box.height,turn:false};
@@ -719,6 +745,7 @@ window.addEventListener('keydown',e=>{
     if(gesture)cancel();
     else if(!$('veil').hidden)dismiss();
     else if(!$('menu').hidden)menu(false);
+    else if(box())actions.back();
     else if(!$('filters').hidden)filters(false);
     else if(!$('directory').hidden)directory(false);
     else if(restocking)toggleRestock();

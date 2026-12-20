@@ -269,3 +269,35 @@ test("不同物品不会因拖放堆叠而覆盖，合并同类堆保留目标�
   assert.equal(camp.items.size, 2);
   assert.equal(camp.system.warehouseContents.length, 2);
 });
+
+test("原位拆分避开原堆、锁格及其他物品，保留总量", async () => {
+  const { camp, char, act, add, at } = fixture();
+  const box = add(char, "背包", "container", { lockedCells: [{ x: 1, y: 0 }] });
+  const item = add(char, "布料", "material", { quantity: 7 });
+  const msg = { action: "split", from: box.uuid, uuid: item.uuid, quantity: 3 };
+  box.system.contents = [at(item, 0, 0)];
+  await act(msg);
+  const [, next] = box.system.contents;
+  assert.notEqual(next.uuid, item.uuid);
+  assert.deepEqual([next.x, next.y], [2, 0]);
+  assert.equal(item.system.quantity, 4);
+  assert.equal(char.items.get(next.uuid.split(".").pop()).system.quantity, 3);
+  assert.equal(campGrid(camp, char, "bag").list.length, 1);
+  for (const quantity of [0, 1.5, 4, 5]) await assert.rejects(act({ ...msg, quantity }), /拆分/);
+  assert.equal(box.system.contents.length, 2);
+});
+
+test("仓库满格和原堆写入失败均不丢失或复制物品", async () => {
+  const { camp, act, add, at } = fixture();
+  const item = add(camp, "木板", "material", { quantity: 5 });
+  camp.system.warehouseContents = [at(item, 0, 0)];
+  camp.system.warehouseSize = { width: 1, height: 1 };
+  const msg = { action: "split", uuid: item.uuid, quantity: 2 };
+  await assert.rejects(act(msg), /空位/);
+  camp.system.warehouseSize.width = 2;
+  item.update = async () => { throw Error("拒绝写入"); };
+  await assert.rejects(act(msg), /拒绝写入/);
+  assert.equal(item.system.quantity, 5);
+  assert.equal(camp.items.size, 1);
+  assert.deepEqual(camp.system.warehouseContents, [at(item, 0, 0)]);
+});

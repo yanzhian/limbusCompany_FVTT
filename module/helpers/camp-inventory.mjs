@@ -121,6 +121,7 @@ async function arrange(grid, next, key) {
 export async function inventoryAction(camp, char, msg) {
   const { action, from, to, uuid, target, quantity } = msg;
   const src = campGrid(camp, char, from);
+  if (action === "split") return splitStack(src, uuid, quantity);
   const historyKey = [camp.id, char?.id, msg.userId, from].join(":");
   if (action === "sort") return arrange(src, sortedLayout(src), historyKey);
   if (action === "undo") {
@@ -208,5 +209,39 @@ export async function inventoryAction(camp, char, msg) {
     if (merged) await merge.update({ "system.quantity": oldQty });
     if (copies.length) await dst.actor.deleteEmbeddedDocuments("Item", copies);
     throw err;
+  }
+}
+
+// 拆分与转移不同：原位置仍被占用，且新堆不能自动并回同名物品。
+export const canSplit = item => ["material", "consumable", "equipment"].includes(item?.type)
+  && Number.isInteger(item.system.quantity) && item.system.quantity > 1;
+
+const splitting = new Set();
+export async function splitStack(grid, uuid, quantity, save = list => write(grid, list)) {
+  const item = byUuid(grid.actor, uuid);
+  const entry = grid.list.find(p => p.uuid === uuid);
+  if (!entry || !canSplit(item) || !Number.isInteger(quantity) || quantity < 1 || quantity >= item.system.quantity)
+    throw Error("物品或数量已改变，拆分后两堆都至少保留一件。");
+  const spot = fit(grid, grid.list, entry.w, entry.h, !!entry.rotated);
+  if (!spot) throw Error("没有空位可以拆分。");
+  if (splitting.has(grid.actor.uuid)) throw Error("正在拆分，请稍候。");
+  splitting.add(grid.actor.uuid);
+  const copies = [], before = item.system.quantity;
+  let placed = false;
+  try {
+    const copy = await copyTree(item, grid.actor, quantity, copies, []);
+    await save([...grid.list, { ...entry, ...spot, uuid: copy.uuid }]);
+    placed = true;
+    if (byUuid(grid.actor, uuid)?.system.quantity !== before) throw Error("数量已变更，请重新拆分。");
+    await item.update({ "system.quantity": before - quantity });
+  } catch (error) {
+    try {
+      if (placed) await save(grid.list);
+    } finally {
+      if (copies.length) await grid.actor.deleteEmbeddedDocuments("Item", copies);
+    }
+    throw error;
+  } finally {
+    splitting.delete(grid.actor.uuid);
   }
 }

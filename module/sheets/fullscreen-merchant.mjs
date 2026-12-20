@@ -1,4 +1,4 @@
-import { bindItemMenu } from "./item-menu.mjs";
+import { inventoryMenu, bindInventoryBox } from "./inventory-ui.mjs";
 import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
 import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
 import { gridView, previewMove } from "./fullscreen-camp.mjs";
@@ -96,6 +96,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       this._editDraft = null;
     }
     if (v.charId !== player?.id) {
+      this._inventoryBox = null;
       v.charId = player?.id;
       v.selection = this._quote = null;
       v.detail = "";
@@ -235,6 +236,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       host.style.visibility = "hidden";
     }
     this._camera = this._shopToken = this._quote = this._view.selection = null;
+    this._inventoryBox = null;
     this._view.restocking = false;
     this._editDraft = null;
     try {
@@ -307,7 +309,8 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       },
       { signal },
     );
-    const menu = bindItemMenu(el.stage, signal);
+    bindInventoryBox(this, root, el.gear?.parentElement, this._grids.bag?.actor,
+      "[data-item-uuid]", this.actor);
     for (const tile of root.querySelectorAll("[data-item-uuid]")) {
       const item = () => itemAt(this._grids[tile.dataset.side].actor, tile.dataset.itemUuid);
       const open = () => {
@@ -321,10 +324,8 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         if (tile.classList.contains("muted") || !item()) return;
         this._closeTitleCard();
         el.menu.hidden = true;
-        menu(e, item().name, [
-          ["查看/编辑", open],
-          ["发送聊天框", () => item()?.sendToChat().catch(warn)],
-        ]);
+        const key = tile.dataset.side;
+        inventoryMenu(e, item(), { key, split: key === "shop" && !game.user.isGM ? false : undefined });
       };
       tile.onmouseenter = (e) => {
         if (!GridDnD.dragging && !tile.classList.contains("muted")) this._onTileHover(e);
@@ -354,11 +355,15 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         if (GridDnD.dragging || e.repeat || e.isComposing || !root.isConnected) return;
         if (!root.contains(e.target) && ui.activeWindow !== this) return;
         if (e.key === "Escape") {
+          if (document.querySelector(".limbus-context-menu")) return;
           if (this._quote) this._dismiss();
           else if (!el.menu.hidden) el.menu.hidden = true;
           else if (this._editDraft) {
             this._editDraft = null;
             this._syncEdit();
+          } else if (this._inventoryBox) {
+            this._inventoryBox = null;
+            this.render(false);
           } else if (v.filters) el.find.click();
           else if (v.restocking) this._action("stock");
           else this.close();

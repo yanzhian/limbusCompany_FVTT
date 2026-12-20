@@ -321,35 +321,6 @@ body {
   outline: 3px solid var(--gold);
   outline-offset: -3px;
 }
-#boxPane {
-  width: 384px;
-}
-#boxPane .bar {
-  margin-bottom: 16px;
-  color: var(--dim);
-  font-size: 21px;
-}
-#boxPane .action {
-  font-size: 18px;
-}
-#boxView {
-  margin: 0 auto 16px;
-}
-#boxGrid {
-  height: auto;
-}
-#boxGrid .tile img {
-  --fit: 0.81;
-}
-#boxGrid .tile b {
-  font-size: 18px;
-}
-#boxGrid .grade {
-  font-size: 17px;
-}
-#boxPane small {
-  font-size: 17px;
-}
 #lootGrid .unknown[aria-pressed='true'] {
   border-color: #ffcc00;
 }

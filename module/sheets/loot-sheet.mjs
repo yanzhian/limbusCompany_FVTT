@@ -1,3 +1,4 @@
+import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * loot-sheet.mjs — 战利品 Actor Sheet（宝箱：物品单向流向玩家角色）
  *
@@ -760,29 +761,10 @@ export class LimbusLootSheet extends ActorSheet {
       return;
     }
 
-    $(".cg-ctx-menu").remove();
-
-    const isGM = game.user.isGM;
-    let menuHtml = `<li data-action="takeout"><i class="fas fa-box-open"></i> 取出到我的角色</li>
-                    <li data-action="chat"><i class="fas fa-comment"></i> 发送聊天框</li>`;
-    if (isGM) {
-      menuHtml += `<li class="cg-ctx-sep"></li>
-                   <li data-action="edit"><i class="fas fa-edit"></i> 编辑</li>
-                   <li data-action="delete" class="cg-ctx-danger"><i class="fas fa-trash"></i> 删除</li>`;
-    }
-
-    const menu = $(`<ul class="cg-ctx-menu">${menuHtml}</ul>`)
-      .css({ top: event.clientY, left: event.clientX });
-    $("body").append(menu);
-
-    const close = () => { menu.remove(); $(document).off("click.lootctx"); };
-    setTimeout(() => $(document).on("click.lootctx", close), 10);
-
     const sheet = this;
-    menu.on("click", "li[data-action]", async e => {
-      e.stopPropagation();
-      const action = $(e.currentTarget).data("action");
-      close();
+    const doc = await fromUuid(uuid).catch(() => null);
+    if (!doc) return;
+    const run = async action => {
 
       if (action === "takeout") {
         const item = await fromUuid(uuid).catch(() => null);
@@ -816,15 +798,6 @@ export class LimbusLootSheet extends ActorSheet {
           }).render(true);
         }
 
-      } else if (action === "edit") {
-        const itm = await fromUuid(uuid).catch(() => null);
-        itm?.sheet?.render(true);
-
-      } else if (action === "chat") {
-        const itm = await fromUuid(uuid).catch(() => null);
-        if (itm?.sendToChat) await itm.sendToChat();
-        else ChatMessage.create({ content: `<b>${iname}</b>`, speaker: ChatMessage.getSpeaker() });
-
       } else if (action === "delete") {
         const confirmed = await Dialog.confirm({
           title: "删除物品",
@@ -832,11 +805,17 @@ export class LimbusLootSheet extends ActorSheet {
         });
         if (!confirmed) return;
         const contents = foundry.utils.deepClone(sheet.actor.system.lootContents ?? []);
+        if (contents[idx]?.uuid !== uuid) return;
         contents.splice(idx, 1);
         await sheet.actor.update({ "system.lootContents": contents });
         const itm = await fromUuid(uuid).catch(() => null);
         if (itm?.parent?.id === sheet.actor.id) await itm.delete();
       }
+    };
+    const extra = [["取出到我的角色", "box-open", () => run("takeout")]];
+    inventoryMenu(event, doc, { key: "loot", extra,
+      split: game.user.isGM ? undefined : false,
+      remove: game.user.isGM ? () => run("delete") : null,
     });
   }
 

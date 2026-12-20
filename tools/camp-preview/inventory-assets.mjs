@@ -44,10 +44,13 @@ export const imageCount = Object.keys(pictures).length;
 
 // 商人与战利品使用同一套物品菜单。
 const menuModule = read(join(base,'module/sheets/item-menu.mjs'),'utf8').replace('export function','function');
-const menuStyle = read(join(base,'styles/fullscreen-merchant.css'),'utf8').split('/* 物品右键菜单 */')[1];
-if (!menuStyle) throw Error('缺少物品菜单样式');
+const systemStyles = read(join(base,'styles/limbusCompany_FVTT.css'),'utf8');
+const menuStyle = systemStyles.slice(systemStyles.indexOf('nav.context-menu,'),systemStyles.indexOf('nav.context-menu hr'));
 export const previewMenuFiles = {
   'item-menu.js': menuModule + '\n' + load('preview-menu.js'),
-  'item-menu.css': menuStyle.replace('.lc-merchant-window .lc-merchant', '#stage')+
-    '\n#form:has(.detail){overflow:auto}',
+  'item-menu.css': menuStyle + `
+  nav.limbus-context-menu {--bg-mid:#201c16;--border-gold:#997045;--text-main:#efd5b5;--text-sub:#c69d72;--gold-active:#ffd17d;--font-main:inherit;}
+  nav.limbus-context-menu li.context-item{font-size:15px;padding:7px 14px}
+  nav.limbus-context-menu svg{width:16px;height:16px}
+  #form:has(.detail){overflow:auto}`,
 };

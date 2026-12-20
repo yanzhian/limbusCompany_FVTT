@@ -1,3 +1,4 @@
+import { inventoryMenu } from "./inventory-ui.mjs";
 import { LimbusCampSheet } from "./camp-sheet.mjs";
 import { ensureCampStyles } from "./fullscreen-styles.mjs";
 import { crest, funnel, icon, marks, numerals, tileFrame, tileArt } from "./camp-art.mjs";
@@ -270,6 +271,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     window.addEventListener("keydown", e => {
       if (ui.activeWindow !== this || GridDnD.dragging || e.repeat || e.altKey) return;
       if (e.key === "Escape") {
+          if (document.querySelector(".limbus-context-menu")) return;
         const open = [el.popup, el.recipeFilter, el.veil].find(n => n && !n.hidden);
         if (open) open.hidden = true;
         else void this.close();
@@ -559,43 +561,35 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         e.preventDefault();
         this._onCgTileHoverEnd(null, true);
         const entry = slot(tile);
-        const menu = this._el.popup;
-        const title = document.createElement("strong");
-        title.textContent = item.name;
-        menu.replaceChildren(title);
-        const add = (label, fn) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.textContent = label;
-          listen(b, "click", () => { menu.hidden = true; fn(); });
-          menu.append(b);
+        const extra = [];
+        if (item.type === "container") extra.push(["打开容器", "box-open", open]);
+        if (item.type === "recipebook" && !box) extra.push(["添加营地配方", "scroll", open]);
+        extra.push([pinned(item) ? "解锁位置" : "锁定位置", "lock", () => this._send({ ...base, action: "pin" })]);
+        if (entry.w !== entry.h) extra.push(["旋转物品", "rotate", () =>
+          this._send({ ...base, action: "move", to: key, rotated: !entry.rotated, target: { x: entry.x, y: entry.y } }, grid)]);
+        const transfer = to => {
+          const send = quantity => this._send({ ...base, action: "move", to, quantity });
+          if (!item.system.stackable || item.system.quantity <= 1) return send(null);
+          const max = item.system.quantity;
+          new Dialog({
+            title: "转移物品",
+            content: `<label>转移数量<input type="number" name="qty" min="1" max="${max}" value="${max}" required></label>`,
+            buttons: { ok: { label: "转移", callback: html => send(Number(html.find("input").val())) },
+              cancel: { label: "取消" } }, default: "ok",
+          }).render(true);
         };
-        if (item.type === "container") add("打开容器", open);
-        if (item.type === "recipebook" && !box) add("添加营地配方", open);
-        add("编辑 / 查看", () => item.sheet?.render(true, { focus: true }));
-        if (item.sendToChat) add("发送聊天框", () => item.sendToChat());
-        add(pinned(item) ? "解锁位置" : "锁定位置", () => this._send({ ...base, action: "pin" }));
-        if (entry.w !== entry.h) add("旋转物品", () => this._send({ ...base, action: "move", to: key,
-          rotated: !entry.rotated, target: { x: entry.x, y: entry.y } }, grid));
-        const qty = document.createElement("input");
-        if (item.system.stackable && item.system.quantity > 1) {
-          qty.type = "number"; qty.min = 1; qty.max = qty.value = item.system.quantity;
-          menu.append("转移数量 ", qty);
-        }
-        const transfer = to => this._send({ ...base, action: "move", to, quantity: qty.isConnected ? qty.valueAsNumber : null });
-        if (key !== "wh") add("存入仓库", () => transfer("wh"));
-        if (key !== "bag" && this._view.charId) add("取到背包", () => transfer("bag"));
-        if (key === "wh" && game.user.isGM && this._editUnlocked) add("删除物品", () => item.deleteDialog());
-        menu.hidden = false;
-        const rect = this._el.stage.getBoundingClientRect(), scale = rect.width / this._el.stage.offsetWidth;
-        menu.style.left = Math.min((e.clientX - rect.left) / scale, this._el.stage.clientWidth - menu.offsetWidth - 8) + "px";
-        menu.style.top = Math.min((e.clientY - rect.top) / scale, this._el.stage.clientHeight - menu.offsetHeight - 8) + "px";
+        if (key !== "wh") extra.push(["存入仓库", "warehouse", () => transfer("wh")]);
+        if (key !== "bag" && this._view.charId) extra.push(["取到背包", "bag-shopping", () => transfer("bag")]);
+        inventoryMenu(e, item, { extra,
+          split: quantity => this._send({ ...base, action: "split", quantity }),
+          remove: key === "wh" && game.user.isGM && this._editUnlocked ? () => item.deleteDialog() : null,
+        });
       });
     }
   }
 
   async _onCgTileHoverStart(event) {
-    if (!this._el.popup.hidden) return;
+    if (document.querySelector(".limbus-context-menu")) return;
     const tile = event.currentTarget;
     await super._onCgTileHoverStart(event);
     if (!this._campTitleCard || !tile.isConnected || this._campTitleCard.data("tcLocked")) return;

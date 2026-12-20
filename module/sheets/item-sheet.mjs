@@ -1,3 +1,4 @@
+import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * item-sheet.mjs — 物品卡界面
  * LimbusItemSheet extends ItemSheet
@@ -2094,25 +2095,9 @@ export class LimbusItemSheet extends ItemSheet {
     const entry = this.item.system?.contents?.[idx] ?? {};
     const isVaultItem = !uuid && !!entry.itemData;
 
-    $(".cg-ctx-menu").remove();
-
-    const takeoutLabel = "取出到我的角色";
-    const menu = $(`<ul class="cg-ctx-menu">
-      <li data-action="takeout"><i class="fas fa-box-open"></i> ${takeoutLabel}</li>
-      <li data-action="edit"><i class="fas fa-edit"></i> 编辑 / 查看</li>
-      <li data-action="chat"><i class="fas fa-comment"></i> 发送聊天框</li>
-      <li class="cg-ctx-sep"></li>
-      <li data-action="delete" class="cg-ctx-danger"><i class="fas fa-trash"></i> 删除</li>
-    </ul>`).css({ top: event.clientY, left: event.clientX });
-    $("body").append(menu);
-
-    const close = () => { menu.remove(); $(document).off("click.cgctx"); };
-    setTimeout(() => $(document).on("click.cgctx", close), 10);
-
-    menu.on("click", "li[data-action]", async e => {
-      e.stopPropagation();
-      const action = $(e.currentTarget).data("action");
-      close();
+    const doc = isVaultItem ? entry.itemData : await fromUuid(uuid).catch(() => null);
+    if (!doc) return;
+    const run = async action => {
 
       const contents = foundry.utils.deepClone(this.item.system.contents ?? []);
 
@@ -2181,6 +2166,27 @@ export class LimbusItemSheet extends ItemSheet {
           await itm?.delete();
         }
       }
+    };
+    const splitVault = async quantity => {
+      const { gridSize, lockedCells } = this.item.system;
+      const list = foundry.utils.deepClone(this.item.system.contents);
+      const source = list[idx];
+      if (!this.item.isOwner || source?.uuid || !source?.itemData || JSON.stringify(source) !== JSON.stringify(entry)
+          || source.itemData.system.quantity <= quantity) throw Error("物品已改变，请重新拆分。");
+      const spot = autoPlace(list, source.w, source.h, gridSize.width, gridSize.height, { lockedSet: makeLockedSet(lockedCells) });
+      if (!spot) throw Error("没有空位可以拆分。");
+      const itemData = foundry.utils.deepClone(source.itemData);
+      itemData.system.quantity = quantity;
+      source.itemData.system.quantity -= quantity;
+      list.push({ ...spot, rotated: !!spot.rotated !== !!source.rotated, uuid: "", itemData });
+      await this._containerUpdate({ "system.contents": list });
+    };
+    const target = isVaultItem ? { name: doc.name, type: doc.type, system: doc.system,
+      sheet: { render: () => run("edit") }, sendToChat: () => run("chat") } : doc;
+    inventoryMenu(event, target, { key: this.item.uuid,
+      split: !this.item.isOwner ? false : isVaultItem ? splitVault : this.item.parent ? undefined : false,
+      extra: [["取出到我的角色", "box-open", () => run("takeout")]],
+      remove: this.item.isOwner ? () => run("delete") : null,
     });
   }
 }

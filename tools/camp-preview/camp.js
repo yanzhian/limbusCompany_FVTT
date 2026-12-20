@@ -399,7 +399,25 @@ stage.oncontextmenu=e=>{
   e.preventDefault();
   if(gesture){cancel();return}
   const ref=findTile(e.target);
-  if(ref)menu(ref,...pos(e));
+  if(!ref||working)return;
+  hideTip();selected=ref;
+  const {p,from}=ref,d=item(p.key);
+  const options=[['查看/编辑',()=>modal('物品详情',card(p),'关闭',()=>{})],
+    ['发送聊天框',()=>modal('聊天框 · 离线预览',card(p),'关闭',()=>{})]];
+  if(p.q>1)options.push(['拆分',()=>modal('拆分','<label>拆出数量<input type="number" name="qty" value="1" min="1" max="'+(p.q-1)+'" required></label>','拆分',form=>change(()=>{
+    const q=Number(form.get('qty'));
+    if(!Number.isInteger(q)||q<1||q>=p.q||!contents(from).includes(p))throw Error('数量已改变');
+    if(!placeAuto({...p,q,id:uid(),locked:false},from,false))throw Error('没有空位可以拆分');
+    p.q-=q;
+  }))]);
+  if(d.box)options.push(['打开容器',actions.inside]);
+  if(d.type===7)options.push(['添加营地配方',actions.read]);
+  options.push([p.locked?'解锁位置':'锁定位置',actions.lock]);
+  if(p.w!==p.h)options.push(['旋转物品',actions.rotate]);
+  if(from!=='bag')options.push(['取到背包',actions.take]);
+  if(from!=='wh')options.push(['存入仓库',actions.store]);
+  if(p.q>1)options.push(['按数量转移',split]);
+  previewMenu(e,d.name,options);
 };
 function autoTarget(from){return from==='wh'?'bag':from==='bag'?'wh':state.wh.includes(findBox())?'bag':'wh'}
 function quick({p,from},to=autoTarget(from)){

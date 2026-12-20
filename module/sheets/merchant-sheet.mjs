@@ -1,3 +1,4 @@
+import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * merchant-sheet.mjs — 商人（网格版）
  *
@@ -429,6 +430,11 @@ export class LimbusMerchantSheet extends ActorSheet {
         ? `shop:${el.dataset.placementIdx}` : `bag:${el.dataset.itemId}`;
       this._sel.has(key) ? this._sel.delete(key) : this._sel.add(key);
       this.render(false);
+    });
+    html.find(".mc-tile").on("contextmenu", ev => {
+      const { side, itemUuid } = ev.currentTarget.dataset;
+      const item = (side === "shop" ? this.actor : this._myChar())?.items.get(itemUuid?.split(".").pop());
+      if (item) inventoryMenu(ev, item, { key: side, split: side === "shop" && !isGM ? false : undefined });
     });
     html.find(".mc-tile").on("dblclick", (ev) => {
       if (this._multi) return;

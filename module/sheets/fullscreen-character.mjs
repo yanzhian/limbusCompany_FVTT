@@ -1,3 +1,4 @@
+import { bindInventoryBox } from "./inventory-ui.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
 import { LimbusActorSheet } from "./actor-sheet.mjs";
 import { buildBuffTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
@@ -333,6 +334,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       GridDnD.unregister(root?.querySelector('[data-ui="bag-grid"]'));
       this._editUnlocked = false;
       this._popup = null;
+      this._inventoryBox = null;
       this._catalog.filtering = false;
       // 交还给 V1 关闭时解除 fullscreen 的固定高度、定位等 !important 规则。
       host?.classList.remove("lc-fullscreen-window");
@@ -411,6 +413,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         event.target.click();
       }
     });
+    bindInventoryBox(this, root, root.querySelector(".inv-equipment"), this.actor, "[data-bag][data-doc]");
     this._bindDocuments(root);
     if (this.isEditable) this._bindDrops(root);
   }

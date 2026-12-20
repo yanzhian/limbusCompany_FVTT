@@ -10714,3 +10714,25 @@ input.item-piles-quantity {
 
 /* 快捷操作由底部 HUD 接管。保留核心节点供菜单、静音及宏快捷键使用。 */
 body.game #hotbar { display: none !important; }
+
+/* 角色与商人的临时容器视图，底下的装备槽和选择状态保留。 */
+.lc-box-open { position:relative; min-height:180px; }
+.lc-box-open > :not(.lc-inline-box) { visibility:hidden!important; pointer-events:none!important; }
+.lc-box-open > .lc-inline-box {
+  position:absolute; inset:0; display:grid; grid-template-rows:auto 1fr auto;
+  gap:10px; color:#edce9f; min-width:0; min-height:0;
+}
+.lc-inline-box > div:first-child {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.lc-inline-box strong {font-size:1.25em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-box-open > .lc-inline-box > div:first-child button {width:auto;height:auto;padding:5px 9px;white-space:nowrap;background:#593b22;color:#ffe0aa}
+.lc-box-scroll {overflow:auto;min-height:0}
+.lc-box-grid {display:grid;grid-template-columns:repeat(var(--cols),1fr);min-width:calc(var(--cols)*32px)}
+.lc-box-grid > span {aspect-ratio:1;background:#593b22;border:1px solid #251609}
+.lc-box-grid > span.locked {background:#14100d}
+.lc-inline-box .lc-box-grid > button {position:relative;display:block;margin:0;padding:0;width:100%;height:100%;min-height:0;min-width:0;border:1px solid #997446;border-radius:0;background:#231b15;color:#fff0c4}
+.lc-inline-box .lc-box-grid > button:is(:hover,[aria-pressed=true]) {border-color:#ffcf00}
+.lc-box-open .lc-inline-box .lc-box-grid > button > img {position:absolute;inset:4%;width:92%;height:92%;object-fit:contain;border:0}
+.lc-box-grid b {position:absolute;bottom:0;right:3px;text-shadow:1px 1px 3px black}
+.lc-box-open .lc-inline-box .lc-box-grid > button {overflow:hidden}
+.lc-box-open .lc-inline-box .lc-box-grid > button > b {color:#fff0c4;font-weight:700}
+.lc-box-open .lc-inline-box .lc-box-grid > button > i {position:absolute;top:1px;left:4px;font:bold .85em Georgia;text-shadow:0 1px 3px #000}
