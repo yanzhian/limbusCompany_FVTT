@@ -1,122 +1,11 @@
-#loot {
-  position: relative;
-}
-#scene {
-  height: 288px;
-  mask-image: linear-gradient(#000 68%, transparent);
-  cursor: default;
-  background:
-    radial-gradient(ellipse at 76% 49%, #bc712850, transparent 35%),
-    linear-gradient(90deg, #0e0b0c22, #0e0b0c 99%),
-    var(--desk) left center/cover;
-}
-#scene div {
-  position: absolute;
-  top: 99px;
-  left: 186px;
-  text-shadow: 1px 3px 8px black;
-}
-#scene small {
-  color: #e2a960;
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: 5px;
-}
-#scene small:after {
-  content: '';
-  display: inline-block;
-  width: 110px;
-  height: 1px;
-  background: #b28348;
-  vertical-align: middle;
-  margin-left: 18px;
-}
-#scene h1 {
-  font-size: 54px;
-  max-width: 420px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-#chest {
-  position: absolute;
-  right: 114px;
-  top: 4px;
-  width: 300px;
-  height: 255px;
-  filter: drop-shadow(0 15px 16px #000);
-}
-#menu {
-  left: 100px;
-}
-#contents {
-  position: absolute;
-  left: 186px;
-  width: 624px;
-  top: 259px;
-}
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.bar h2 {
-  font-size: 27px;
-  color: var(--text);
-}
-#progress {
-  font: 700 26px var(--mono);
-  color: var(--gold);
-  margin-left: 9px;
-}
-#scan {
-  width: 190px;
-  height: 56px;
-  font-size: 23px;
-  letter-spacing: 1px;
-  margin-left: auto;
-}
-#meter {
-  height: 3px;
-  background: #503820;
-  margin: 12px 0 14px;
-}
-#meter i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, #c37e38, #ffdd89);
-  transition: width 0.3s;
-}
-#lootView {
-  margin: auto;
-  max-height: 624px;
-  overflow: auto;
-}
-#lootGrid {
-  min-height: 0;
-}
-#currency {
-  margin-top: 21px;
-  padding-top: 17px;
-  border-top: 1px solid #755533;
-}
-#coins {
-  margin-right: auto;
-  font-size: 32px;
-}
-#currency button {
-  min-width: 123px;
-  font-size: 22px;
-  height: 50px;
-}
 #lootGrid .tile img {
   --fit: 0.78;
 }
 #lootGrid .tile b {
-  font-size: 23px;
+  font-size: 16px;
 }
 #lootGrid .large strong {
-  font-size: 18px;
+  font-size: 13px;
 }
 #lootGrid .grade {
   font-size: clamp(12px, 17cqmin, 21px);
@@ -135,44 +24,14 @@
 }
 .unknown .ico {
   position: absolute;
-  width: 39px;
-  height: 39px;
+  width: 27px;
+  height: 27px;
   color: #c3a880;
   filter: drop-shadow(0 2px 3px #000);
 }
 .unknown:hover .ico,
 .busy .ico {
   color: #fff2c6;
-}
-.busy .ico {
-  animation: sweep 0.8s ease-in-out infinite;
-}
-.busy:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(transparent 32%, #ffb13133 48%, #ffcf75 50%, transparent 51%);
-  animation: scan 0.8s linear infinite;
-}
-@keyframes sweep {
-  0%,
-  100% {
-    transform: translate(-8px, 4px);
-  }
-  50% {
-    transform: translate(8px, -4px);
-  }
-}
-@keyframes scan {
-  from {
-    transform: translateY(-60%);
-  }
-  to {
-    transform: translateY(60%);
-  }
-}
-.reveal {
-  animation: reveal 0.45s ease-out;
 }
 @keyframes reveal {
   from {
@@ -200,26 +59,6 @@
   width: 100%;
   height: 100%;
 }
-#form .pool {
-  display: grid;
-  gap: 9px;
-  max-height: 340px;
-  overflow: auto;
-}
-#form .pool img {
-  width: 46px;
-  height: 46px;
-}
-#form .pool input {
-  width: 96px;
-  margin-left: auto;
-}
-#form .pool label {
-  gap: 12px;
-}
-#form .pool label:focus-within {
-  outline: none;
-}
 #toast {
   bottom: 14px;
 }
@@ -231,4 +70,270 @@
     animation: none;
     transition: none;
   }
+}
+body {
+  background: #0e0b0c;
+}
+#stage {
+  background: transparent;
+}
+#customer {
+  background: #0e0b0c;
+}
+#loot {
+  position: relative;
+  background: #0e0b0c;
+}
+#menu {
+  left: 148px;
+}
+#lock[aria-pressed='true'] {
+  color: var(--gold);
+}
+#scene {
+  height: 480px;
+  top: auto;
+  bottom: 0;
+  cursor: default;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#19151344, #19151344), var(--floor);
+  mask-image:
+    linear-gradient(transparent, #000 14% 78%, transparent),
+    linear-gradient(90deg, transparent 2%, #000 10% 89%, transparent 98%);
+}
+#stage {
+  --floor:
+    linear-gradient(#0004 2px, transparent 2px) 0 0/144px 144px,
+    linear-gradient(90deg, #0004 2px, transparent 2px) 0 0/144px 144px,
+    radial-gradient(ellipse at 50% 35%, #756958, #35322d 80%);
+}
+#crate {
+  width: 150px;
+  height: 150px;
+  filter: drop-shadow(0 10px 7px #000b);
+}
+#contents {
+  position: absolute;
+  top: 114px;
+  left: 127px;
+  width: 780px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+#title {
+  font-size: 54px;
+  color: #efcda0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lootView {
+  margin: 16px auto 0;
+  overflow: auto;
+}
+#contents .bevel,
+#supply .bevel {
+  width: 174px;
+  height: 49px;
+  font-size: 21px;
+  letter-spacing: 1px;
+  flex: none;
+}
+#currency {
+  margin-top: 16px;
+}
+#currency button {
+  width: 144px;
+  height: 44px;
+}
+#currency #take {
+  width: 95px;
+}
+#coins {
+  margin-right: auto;
+  font-size: 27px;
+}
+.unknown.busy .ico {
+  width: 20px;
+  height: 20px;
+  color: #ffe698;
+}
+.busy:before,
+.busy:after {
+  content: '';
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  width: 46px;
+  animation: decode 0.8s linear infinite;
+}
+.busy:before {
+  background: repeating-conic-gradient(#ffc466 0 12deg, transparent 12deg 20deg);
+  mask: radial-gradient(closest-side, transparent 80%, black 82%);
+  filter: drop-shadow(0 0 4px orange);
+}
+.busy:after {
+  width: 33px;
+  border: 2px solid #fff0bb;
+  border-inline-color: transparent;
+  animation-direction: reverse;
+  animation-duration: 0.55s;
+}
+@keyframes decode {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.reveal {
+  animation: reveal 0.45s ease-out;
+}
+#stage.gm {
+  background: var(--floor);
+}
+.gm #loot {
+  background: linear-gradient(#0e0b0c 56%, transparent 63%);
+}
+.gm #scene {
+  background: none;
+}
+.gm #currency button,
+.gm #menu :is([data-do='actor'], [data-do='sort']) {
+  display: none;
+}
+#supply,
+#catalogue {
+  position: absolute;
+  top: 60px;
+  bottom: 60px;
+  background: #120d0af7;
+  border: 1px solid #866442;
+  padding: 32px;
+  box-shadow: 0 10px 35px #0007;
+}
+#supply {
+  left: 1038px;
+  width: 558px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#supply h2 {
+  font-size: 36px;
+}
+#supply h3 {
+  font-size: 24px;
+  color: #e4bb86;
+}
+#tables,
+#entries,
+#goods {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+#tables button,
+#entries label,
+#goods button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 16px;
+  font-size: 21px;
+  padding: 4px 12px;
+  background: #241912;
+}
+#tables button {
+  height: 66px;
+  border: 1px solid #805d3b;
+  clip-path: var(--clip);
+  background: linear-gradient(110deg, #382614, #0f0b09);
+}
+#tables button[aria-pressed='true'] {
+  border-color: #ffce68;
+  color: #ffda86;
+  background: linear-gradient(110deg, #6f4619, #231509);
+}
+#tables small {
+  margin-left: auto;
+}
+#entries,
+#goods {
+  overflow: auto;
+  flex: 1;
+}
+#entries img,
+#tables img,
+#goods img {
+  width: 51px;
+  height: 51px;
+}
+#entries input,
+#supplies input,
+#query {
+  width: 84px;
+  margin-left: auto;
+  text-align: center;
+  font-size: 21px;
+  background: #080605;
+  border: 1px solid #85603a;
+  padding: 5px;
+}
+#supplies {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  border-top: 1px solid #8d6739;
+  padding-top: 18px;
+}
+#supplies label {
+  display: flex;
+  align-items: center;
+  font-size: 23px;
+  margin-bottom: 14px;
+}
+#supplies input {
+  width: 138px;
+}
+#supplies .bevel {
+  width: 100%;
+  height: 62px;
+  font-size: 25px;
+}
+#catalogToggle {
+  font-size: 20px;
+  height: 46px;
+}
+#catalogue {
+  right: 22px;
+  width: 390px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#query {
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+}
+#catalogue small {
+  font-size: 18px;
+  color: var(--dim);
+}
+#goods button {
+  cursor: grab;
+}
+#goods button:hover,
+#tables button:hover {
+  background: #563619;
+}
+#lootGrid.dropping,
+#entries.dropping {
+  outline: 3px solid var(--gold);
+  outline-offset: -3px;
 }

@@ -1,25 +1,25 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'),
-  storage = 'lc.loot.demo.v1';
+  storage = 'lc.loot.demo.v2';
 const rarity = ['', 'common', 'fine', 'epic', 'artistic', 'mythic'];
 const fmt = (n) => n.toLocaleString('en-US');
 const player = () => state.players[state.who];
 const locate = (side, id) => (side === 'loot' ? state.items : player().items).find((p) => p.id === id);
 function sample() {
   const items = pieces([
-    ['fire', 0, 0],
-    ['heal', 4, 0, 3],
-    ['robe', 0, 1],
-    ['gun', 2, 1],
+    ['fire', 5, 0],
+    ['heal', 9, 0, 3],
+    ['robe', 10, 0],
+    ['gun', 7, 1],
     ['wire', 4, 1, 5],
     ['med', 4, 2, 2],
-    ['watch', 2, 3],
-    ['ammo', 3, 3, 14],
-    ['stim', 4, 3],
-    ['knife', 0, 4],
-    ['cell', 2, 4, 4],
-    ['gear', 4, 4, 2],
+    ['watch', 6, 1],
+    ['ammo', 9, 1, 14],
+    ['stim', 9, 2],
+    ['knife', 10, 3],
+    ['cell', 5, 1, 4],
+    ['gear', 5, 2, 2],
   ]);
   const pool = { band: 6, ammo: 5, watch: 2, gun: 1, fire: 1, wire: 4, cell: 4, heal: 2 };
   for (const p of items) p.known = ['fire', 'ammo', 'med', 'wire', 'watch'].includes(p.key);
@@ -28,9 +28,13 @@ function sample() {
     players: sampleMarket().players,
     who: 0,
     coins: 1280,
-    pool,
+    tables: [
+      { name: '工坊零件', key: 'gear', pool },
+      { name: '应急补给', key: 'kit', pool: { med: 6, band: 5, water: 5, jerky: 3, pills: 3, stim: 1, kit: 1 } },
+      { name: '收尾人装备', key: 'gun', pool: { knife: 6, hat: 4, gun: 3, glove: 3, robe: 2, blade: 1, bag: 1 } },
+    ],
     title: '旧工坊储物箱',
-    cols: 5,
+    cols: 12,
     rows: 5,
   };
 }
@@ -39,6 +43,8 @@ try {
   state = JSON.parse(localStorage.getItem(storage));
 } catch {}
 state ??= sample();
+let gm = false,
+  tableIndex = 0;
 let selectedId,
   scale,
   toastTimer,
@@ -62,11 +68,11 @@ function tile(p, rows, cols) {
   const style = `${coords(p, rows, cols)};--grade:${[0, 1, 2, 4, 3, 2][d.tier]};--iw:${iw}%;--ih:${ih}%;--angle:${angle}deg;--cy:${big ? '55%' : '50%'}`;
   const art = `<img src="${ART[p.key]}" alt="" draggable="false">`;
   const tag = `data-id="${p.id}" style="${style}"`;
-  if (p.known === false)
+  if (!gm && p.known === false)
     return `<button class="tile cg-item-tile unknown" ${tag} title="双击搜索" aria-label="未搜索，双击搜索">${art}${icon('search')}</button>`;
   const flags = `${big ? 'large' : 'small-item'} ${p.w * p.h === 1 ? 'single' : ''} ${p.worn ? 'worn' : ''}`;
   const label = `${d.name} ×${p.q} · ${TIERS[d.tier]}`;
-  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" ${tag} aria-label="${label}" title="${label}${p.known ? ' · 双击拾取，右键分堆' : ''}">
+  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" ${tag} aria-label="${label}" title="${label}${gm && p.known != null ? ' · 双击编辑' : p.known ? ' · 双击拾取，右键分堆' : ''}">
   ${tileFrame(p.w, p.h)}${art}${marks(d.tier)}<strong>${d.name}</strong>
   ${p.q > 1 ? `<b>${p.q}</b>` : d.type === 6 ? icon('box') : ''}</button>`;
 }
@@ -143,9 +149,9 @@ function draw() {
   $('take').disabled = !state.coins;
   $('split').disabled = state.coins < state.players.length;
   // 小箱保持格子尺寸，大箱可滚动，不让高列数挤掉图标。
-  const cell = Math.max(72, 624 / Math.max(5, state.cols, state.rows));
-  $('lootView').style.width = Math.min(624, cell * state.cols) + 'px';
-  $('lootView').style.height = Math.min(624, cell * state.rows) + 'px';
+  const cell = Math.min(78, Math.max(62, 780 / state.cols));
+  $('lootView').style.width = Math.min(780, cell * state.cols) + 'px';
+  $('lootView').style.height = Math.min(365, cell * state.rows) + 'px';
   grid('loot', state.items, state.cols, state.rows);
   $('lootGrid').style.width = cell * state.cols + 'px';
   grid('bag', player().items, COLS, rowsFor(player().items));
@@ -157,8 +163,7 @@ const lootTile = (p) => $('lootGrid').querySelector('[data-id="' + p.id + '"]');
 function progress() {
   const left = state.items.filter((p) => !p.known).length;
   const total = state.items.length + (state.taken || 0);
-  $('progress').textContent = `${total - left} / ${total}`;
-  $('meter').firstElementChild.style.width = (total ? (100 * (total - left)) / total : 0) + '%';
+  $('scan').title = '已搜索 ' + (total - left) + ' / ' + total;
   $('scan').disabled = !left;
   $('scan').innerHTML =
     icon(continuous ? 'close' : left ? 'search' : 'tick') +
@@ -236,6 +241,7 @@ function position(items, p, at, turn = false) {
   return { ...spot, rotated: (!!p.rotated !== turn) !== !!spot.rotated };
 }
 function pickup(p, partial = false, at, turn = false) {
+  if (gm) return editLoot(p);
   if (!p.known) return search(p);
   modal(
     '拾取战利品',
@@ -303,32 +309,172 @@ function settings() {
   $('form').elements.title.value = state.title;
 }
 function refill() {
+  stop();
+  gm = !gm;
+  $('customer').hidden = gm;
+  $('supply').hidden = !gm;
+  $('scan').hidden = gm;
+  $('config').hidden = !gm;
+  stage.classList.toggle('gm', gm);
+  $('mode').textContent = gm ? '退出补货' : '补货模式';
+  $('lock').title = gm ? '锁定并退出补货' : '解锁补货';
+  $('lock').setAttribute('aria-pressed', gm);
+  $('lock').innerHTML = icon(gm ? 'unlock' : 'lock');
+  directory(false);
+  if (gm) showTable();
+  draw();
+}
+function showTable() {
+  $('tables').innerHTML = state.tables
+    .map(
+      ({ name, pool, key }, i) =>
+        `<button aria-pressed="${i === tableIndex}" data-index="${i}"><img src="${ART[key]}" alt="">${name}<small>${Object.keys(pool).length} 项</small></button>`,
+    )
+    .join('');
+  const { name, pool } = state.tables[tableIndex];
+  $('poolTitle').textContent = name;
+  $('entries').innerHTML = Object.entries(pool)
+    .map(
+      ([k, v]) =>
+        `<label><img src="${ART[k]}" alt="">${info(k).name}<input form="roll" required type="number" name="${k}" min="0" max="100" value="${v}" title="填 0 禁止抽取"></label>`,
+    )
+    .join('');
+  $('entries').scrollTop = 0;
+}
+$('tables').onclick = (e) => {
+  const row = e.target.closest('[data-index]');
+  if (!row) return;
+  tableIndex = Number(row.dataset.index);
+  showTable();
+};
+$('entries').oninput = (e) => {
+  const field = e.target;
+  if (!field.validity.valid) return;
+  state.tables[tableIndex].pool[field.name] = field.valueAsNumber;
+  persist();
+};
+$('roll').onsubmit = (e) => {
+  e.preventDefault();
+  if (!gm) return;
+  const pool = Object.entries(state.tables[tableIndex].pool);
+  let added = 0;
+  for (let i = 0; i < $('roll').querySelector('input').valueAsNumber; i++) {
+    const candidates = pool.filter(
+      ([key, weight]) => weight > 0 && autoPlace(state.items, info(key).w, info(key).h, state.cols, state.rows),
+    );
+    if (!candidates.length) break;
+    let n = Math.random() * candidates.reduce((sum, [, w]) => sum + w, 0);
+    const [key] = candidates.find(([, weight]) => (n -= weight) < 0);
+    addItem(key);
+    added++;
+  }
+  if (added) commit();
+  notice(
+    added
+      ? '已补充 ' + added + ' 件战利品'
+      : pool.some(([, w]) => w)
+        ? '箱内空间不足'
+        : '请至少保留一种非零权重的物品',
+  );
+};
+$('fund').onsubmit = (e) => {
+  e.preventDefault();
+  if (!gm) return;
+  const n = $('fund').querySelector('input').valueAsNumber;
+  if (state.coins + n > 99999999) return notice('眼的总数超出上限');
+  state.coins += n;
+  commit();
+  notice('已补充 ' + fmt(n) + ' 眼');
+};
+function addItem(key, at) {
+  const [p] = pieces([[key, 0, 0]]);
+  const spot =
+    at && canPlace(state.items, at.x, at.y, p.w, p.h, state.cols, state.rows)
+      ? at
+      : autoPlace(state.items, p.w, p.h, state.cols, state.rows);
+  if (!spot) return false;
+  state.items.push({ ...p, ...spot, known: false });
+  return true;
+}
+function directory(open) {
+  $('catalogue').hidden = !open;
+  $('catalogToggle').setAttribute('aria-expanded', open);
+  $('catalogToggle').textContent = open ? '收起目录' : '物品目录';
+  if (open) {
+    renderGoods();
+    $('query').focus();
+  }
+}
+function renderGoods() {
+  const term = $('query').value.trim().toLowerCase();
+  $('goods').innerHTML =
+    Object.keys(CATALOG)
+      .filter((k) => info(k).name.toLowerCase().includes(term))
+      .map(
+        (k) =>
+          `<button draggable="true" data-key="${k}" title="拖放或双击添加"><img draggable="false" src="${ART[k]}" alt="">${info(k).name}</button>`,
+      )
+      .join('') || '没有匹配的物品';
+}
+$('query').oninput = renderGoods;
+$('catalogToggle').onclick = () => directory($('catalogue').hidden);
+$('hideCatalog').onclick = () => directory(false);
+$('goods').ondblclick = (e) => {
+  const k = e.target.closest('[data-key]')?.dataset.key;
+  if (k && gm) stock(k);
+};
+function stock(key, at) {
+  if (!addItem(key, at)) return notice('箱内空间不足');
+  commit();
+  lootTile(state.items.at(-1)).scrollIntoView({ block: 'nearest' });
+  notice('已添加 ' + info(key).name);
+}
+$('goods').ondragstart = (e) => {
+  const key = e.target.closest('[data-key]')?.dataset.key;
+  if (key) e.dataTransfer.setData('text/plain', 'loot-demo:' + key);
+};
+for (const zone of [$('lootGrid'), $('entries')]) {
+  zone.ondragover = (e) => {
+    if (gm) {
+      e.preventDefault();
+      zone.classList.add('dropping');
+    }
+  };
+  zone.ondragleave = (e) => {
+    if (!zone.contains(e.relatedTarget)) zone.classList.remove('dropping');
+  };
+  zone.ondrop = (e) => {
+    e.preventDefault();
+    zone.classList.remove('dropping');
+    const key = e.dataTransfer.getData('text/plain').match(/^loot-demo:(\w+)$/)?.[1];
+    if (!gm || !Object.hasOwn(CATALOG, key)) return;
+    if (zone === $('entries')) {
+      const pool = state.tables[tableIndex].pool;
+      pool[key] = Math.min(100, (pool[key] || 0) + 1);
+      persist();
+      showTable();
+      $('entries')
+        .querySelector('[name="' + key + '"]')
+        .scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const rect = zone.getBoundingClientRect();
+    stock(key, {
+      x: Math.floor(((e.clientX - rect.left) * state.cols) / rect.width),
+      y: Math.floor(((e.clientY - rect.top) * state.rows) / rect.height),
+    });
+  };
+}
+function editLoot(p) {
   modal(
-    '补充战利品',
-    number('抽取次数', 'count', 3, 1, 50) +
-      '<small>右侧数字为抽取权重，填 0 排除该物品。新物品需要重新搜索。</small><div class="pool">' +
-      Object.entries(state.pool)
-        .map(
-          ([k, v]) =>
-            `<label><img src="${ART[k]}" alt="">${info(k).name}<input type="number" class="field" name="${k}" min="0" max="100" required value="${v}"></label>`,
-        )
-        .join('') +
-      '</div>',
-    '随机补充',
+    '编辑战利品',
+    details(p) +
+      (info(p.key).stack ? number('数量', 'qty', p.q, 0, 9999) : '') +
+      '<label>移出宝箱<input name="remove" type="checkbox"></label>',
+    '保存',
     (data) => {
-      const pool = Object.keys(state.pool).flatMap((k) => Array(Number(data.get(k))).fill(k));
-      if (!pool.length) throw Error('请至少保留一种物品');
-      let added = 0;
-      for (let i = 0; i < Number(data.get('count')); i++) {
-        const available = pool.filter((k) => autoPlace(state.items, info(k).w, info(k).h, state.cols, state.rows));
-        if (!available.length) break;
-        const [p] = pieces([[available[Math.floor(Math.random() * available.length)], 0, 0]]);
-        Object.assign(p, autoPlace(state.items, p.w, p.h, state.cols, state.rows), { known: false });
-        state.items.push(p);
-        added++;
-      }
-      for (const k of Object.keys(state.pool)) state.pool[k] = Number(data.get(k));
-      notice(added ? '已补充 ' + added + ' 件' : '没有可用空间');
+      p.q = Number(data.get('qty') ?? 1);
+      if (!p.q || data.has('remove')) state.items.splice(state.items.indexOf(p), 1);
     },
   );
 }
@@ -378,6 +524,7 @@ const actions = {
   },
 };
 function closeSheet() {
+  if (gm) refill();
   stop();
   $('menu').hidden = true;
   $('sheet').hidden = true;
@@ -419,7 +566,7 @@ $('lootGrid').oncontextmenu = (e) => {
   const node = e.target.closest('[data-id]');
   if (!node) return;
   const p = itemOf(node);
-  if (p.known) pickup(p, true);
+  if (gm || p.known) pickup(p, true);
   else notice('请先双击搜索');
 };
 function cancel() {
@@ -428,9 +575,9 @@ function cancel() {
 }
 stage.onpointerdown = (e) => {
   const node = e.target.closest('[data-id]');
-  if (!node || e.button !== 0 || !$('veil').hidden) return;
+  if (gm || !node || e.button !== 0 || !$('veil').hidden) return;
   const p = itemOf(node);
-  if (p.known === false) return;
+  if (!gm && p.known === false) return;
   drag = { p, node, x: e.clientX, y: e.clientY, turn: false };
 };
 function ghost() {
@@ -491,6 +638,8 @@ window.onkeydown = (e) => {
     if (drag) cancel();
     else if (!$('veil').hidden) dismiss();
     else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (!$('catalogue').hidden) directory(false);
+    else if (gm) refill();
     else if (current) stop();
     else closeSheet();
   } else if (drag?.ghost && e.key.toLowerCase() === 'r' && !e.repeat) {
@@ -499,7 +648,8 @@ window.onkeydown = (e) => {
   }
 };
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
-$('chest').src = ART.treasure;
+$('crate').src = ART.case;
+$('lock').innerHTML = icon('lock');
 window.onresize = fit;
 fit();
 draw();

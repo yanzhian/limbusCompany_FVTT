@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { inventoryFiles } from '../camp-preview/inventory-assets.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const dest = resolve(process.argv[2] || 'loot-offline');
-const src = join(dest, 'Loot-v1-source');
+const src = join(dest, 'Loot-v2-source');
 mkdirSync(src, { recursive: true });
 const load = (file) => readFileSync(join(here, file), 'utf8');
 const save = (file, data) => writeFileSync(join(src, file), data);
@@ -48,4 +48,4 @@ for (const name of [
     () => 'url("data:image/' + type + ';base64,' + data.toString('base64') + '")',
   );
 }
-writeFileSync(join(dest, 'Loot-v1.html'), html);
+writeFileSync(join(dest, 'Loot-v2.html'), html);
