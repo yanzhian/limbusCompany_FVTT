@@ -3,7 +3,7 @@
 function campOpening(stage, crest, layer) {
   const mark = layer.querySelector('.mark');
   mark.append(crest.querySelector('svg').cloneNode(true));
-  const duration = Number(layer.dataset.duration);
+  const duration = Number(layer.dataset.duration) * 2; // 营地按角色卡开场的半速播放。
   let animations = [];
 
   function finish() {
@@ -35,13 +35,14 @@ function campOpening(stage, crest, layer) {
       duration: slow ? duration * 4 : duration, fill: 'both',
     }));
 
+    const peak = center+' scale(3)';
     const grow = 'cubic-bezier(.27,.45,.32,1)';
     const reveal = { offset: .44, easing: 'cubic-bezier(.46,0,.2,1)' };
     animate(mark, [
       { transform: center+' scale(.08)', opacity: 0, easing: grow },
-      { offset: .24, transform: center, opacity: 1 },
-      { ...reveal, transform: center },
-      { transform: 'translate(0,0)' },
+      { offset: .24, transform: peak, opacity: 1 },
+      { ...reveal, transform: peak },
+      { transform: 'translate(0,0) scale(1)' },
     ]);
     animate(mark.querySelector('.halo'), [
       { opacity: 1 }, { offset: .69, opacity: 1 }, { opacity: 0 },

@@ -7,7 +7,7 @@ import { OPEN_MS } from '../../module/sheets/fullscreen-motion.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const base = resolve(here,'../..');
 const dest = resolve(process.argv[2] || 'camp-offline');
-const version = 'Camp-v8';
+const version = 'Camp-v9';
 const src = join(dest,version+'-source');
 mkdirSync(src,{recursive:true});
 const load = name => read(join(here,name),'utf8');
