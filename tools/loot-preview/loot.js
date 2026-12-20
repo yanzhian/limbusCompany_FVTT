@@ -1,11 +1,12 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'),
-  storage = 'lc.loot.demo.v2';
+  storage = 'lc.loot.demo.v3';
 const rarity = ['', 'common', 'fine', 'epic', 'artistic', 'mythic'];
 const fmt = (n) => n.toLocaleString('en-US');
 const player = () => state.players[state.who];
-const locate = (side, id) => (side === 'loot' ? state.items : player().items).find((p) => p.id === id);
+const locate = (side, id) =>
+  (side === 'loot' ? state.items : side === 'box' ? box().inside : player().items).find((p) => p.id === id);
 function sample() {
   const items = pieces([
     ['fire', 5, 0],
@@ -69,10 +70,10 @@ function tile(p, rows, cols) {
   const art = `<img src="${ART[p.key]}" alt="" draggable="false">`;
   const tag = `data-id="${p.id}" style="${style}"`;
   if (!gm && p.known === false)
-    return `<button class="tile cg-item-tile unknown" ${tag} title="双击搜索" aria-label="未搜索，双击搜索">${art}${icon('search')}</button>`;
+    return `<button class="tile cg-item-tile unknown" ${tag} title="双击搜索" aria-label="未搜索，双击搜索">${art}</button>`;
   const flags = `${big ? 'large' : 'small-item'} ${p.w * p.h === 1 ? 'single' : ''} ${p.worn ? 'worn' : ''}`;
   const label = `${d.name} ×${p.q} · ${TIERS[d.tier]}`;
-  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" ${tag} aria-label="${label}" title="${label}${gm && p.known != null ? ' · 双击编辑' : p.known ? ' · 双击拾取，右键分堆' : ''}">
+  return `<button class="tile cg-item-tile rarity-${rarity[d.tier]} ${flags}" ${tag} aria-label="${label}" title="${label}${gm && p.known != null ? ' · 双击编辑' : p.known ? ' · Ctrl 单击拾取，双击查看' : ''}">
   ${tileFrame(p.w, p.h)}${art}${marks(d.tier)}<strong>${d.name}</strong>
   ${p.q > 1 ? `<b>${p.q}</b>` : d.type === 6 ? icon('box') : ''}</button>`;
 }
@@ -140,7 +141,7 @@ function showSelection(p) {
     <aside>${
       d.type <= 3
         ? `<button data-do="use">使用</button><button data-do="wear">${p.worn ? '卸下' : '装备'}</button>`
-        : `${d.type === 4 ? '<button data-do="use">使用</button>' : ''}<button data-do="detail">详情</button>`
+        : `${d.type === 6 ? '<button data-do="openBox">打开背包</button>' : d.type === 4 ? '<button data-do="use">使用</button>' : ''}<button data-do="detail">详情</button>`
     }</aside>`;
 }
 function draw() {
@@ -157,6 +158,9 @@ function draw() {
   grid('bag', player().items, COLS, rowsFor(player().items));
   profile();
   equipment();
+  paintBox();
+  const selected = state.items.find((p) => p.id === lootId);
+  if (selected) lootTile(selected)?.setAttribute('aria-pressed', 'true');
   progress();
 }
 const lootTile = (p) => $('lootGrid').querySelector('[data-id="' + p.id + '"]');
@@ -206,6 +210,9 @@ function dismiss() {
   $('sheet').inert = false;
   $('form').onsubmit = null;
 }
+function showChatDialog(title, content) {
+  modal(title, content, '关闭', () => {});
+}
 function modal(title, html, label, apply) {
   stop();
   $('menu').hidden = true;
@@ -231,42 +238,112 @@ function details(p) {
   const d = info(p.key);
   return `<div class="detail"><span class="thumb"><img alt="" src="${ART[p.key]}"></span><div><h3>${d.name}</h3><p>${TYPES[d.type]}　${TIERS[d.tier]}　${p.w} × ${p.h}</p><p>数量　${p.q}</p></div></div>`;
 }
-function position(items, p, at, turn = false) {
+// 右侧容器只引用当前角色的背包。旧示例用坐标数组存储内容，首次打开时转换为带 ID 的物品。
+let boxId, lootId;
+const box = () => player().items.find((p) => p.id === boxId);
+const configOf = (p) => CATALOG[p.key][6];
+const pane = document.createElement('section');
+pane.id = 'boxPane';
+pane.innerHTML =
+  '<div class="bar"><h2 id="boxTitle"></h2><button class="action" data-do="back">装备栏</button></div><div id="boxView" class="viewport"><div id="boxGrid" data-side="box"></div></div><div class="bar"><span id="boxCount"></span><small>Ctrl + 单击取出</small></div>';
+$('pockets').append(pane);
+function openBox(p) {
+  if (!p || !player().items.includes(p) || !configOf(p)) return;
+  if (Array.isArray(p.inside[0])) p.inside = pieces(p.inside);
+  selectedId = boxId = p.id;
+  commit();
+}
+function paintBox() {
+  const b = box();
+  $('gear').parentElement.hidden = !!b;
+  pane.hidden = !b;
+  if (!b) return;
+  const [cols, rows] = configOf(b).size;
+  $('boxTitle').textContent = info(b.key).name;
+  $('boxCount').textContent = totalCells(b.inside) + ' / ' + cols * rows + ' 格';
+  $('boxView').style.width = Math.min(380, (365 * cols) / rows) + 'px';
+  grid('box', b.inside, cols, rows);
+}
+function placement(p, b, at, turn = false) {
+  const list = (b ? b.inside : player().items).filter((i) => i !== p);
+  const [cols, rows] = b ? configOf(b).size : [COLS, 200];
+  if (b) {
+    const type = info(p.key).type;
+    const types = ['', 'equipment', 'equipment', 'equipment', 'consumable', 'material', 'container', 'recipebook'];
+    const category = Object.keys(GROUPS).find((k) => GROUPS[k].split(' ').includes(p.key)) || TYPES[type];
+    const gate = canContainerAccept(
+      { name: info(b.key).name, system: configOf(b) },
+      { type: types[type], system: { category } },
+    );
+    if (!gate.ok) return null;
+  }
   const w = turn ? p.h : p.w,
     h = turn ? p.w : p.h;
-  const list = items.filter((i) => i !== p);
-  if (at && canPlace(list, at.x, at.y, w, h, COLS, 200)) return { ...at, w, h, rotated: !!p.rotated !== turn };
-  const spot = autoPlace(list, w, h, COLS, 200);
-  if (!spot) throw Error('背包空间不足');
-  return { ...spot, rotated: (!!p.rotated !== turn) !== !!spot.rotated };
+  const rotated = !!p.rotated !== turn;
+  if (at && canPlace(list, at.x, at.y, w, h, cols, rows)) return { ...at, w, h, rotated };
+  const spot = autoPlace(list, w, h, cols, rows);
+  return spot && { ...spot, rotated: rotated !== !!spot.rotated };
 }
-function pickup(p, partial = false, at, turn = false) {
-  if (gm) return editLoot(p);
-  if (!p.known) return search(p);
+function moveInside(p, toBox, at, turn) {
+  const b = box();
+  if (!b || p === b) return;
+  if (p.worn && toBox) return notice('请先卸下这件装备');
+  const src = b.inside.includes(p) ? b.inside : player().items;
+  const dst = toBox ? b.inside : player().items;
+  const spot = placement(p, toBox ? b : null, at, turn);
+  if (!spot || (src === dst && at && (spot.x !== at.x || spot.y !== at.y)))
+    return notice('空间不足或容器不接受该物品');
+  if (src !== dst) {
+    src.splice(src.indexOf(p), 1);
+    dst.push(p);
+  }
+  Object.assign(p, spot);
+  selectedId = p.id;
+  commit();
+}
+function pickup(p, preferred, at, turn = false, quick = false) {
+  if (gm || !p.known || !state.items.includes(p)) return;
+  let dest = preferred;
+  let spot = placement(p, dest, at, turn);
+  if (!spot && dest) {
+    dest = null;
+    spot = placement(p, null, null, turn);
+  }
+  if (!spot) return notice('物品栏空间不足');
+  const name = dest ? info(dest.key).name : '物品栏';
+  const take = (qty) => {
+    const copy = { ...p, ...spot, id: makeId(), q: qty };
+    delete copy.known;
+    (dest ? dest.inside : player().items).push(copy);
+    selectedId = copy.id;
+    p.q -= qty;
+    if (!p.q) {
+      state.items.splice(state.items.indexOf(p), 1);
+      state.taken = (state.taken || 0) + 1;
+    }
+    requestAnimationFrame(() =>
+      $(dest ? 'boxGrid' : 'bagGrid')
+        .querySelector('[data-id="' + copy.id + '"]')
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
+    notice(info(p.key).name + ' ×' + qty + ' → ' + name);
+  };
+  if (quick) {
+    take(p.q);
+    commit();
+    return;
+  }
   modal(
     '拾取战利品',
     details(p) +
-      (p.q > 1 ? number('拾取数量', 'qty', partial ? 1 : p.q, 1, p.q) : '') +
-      `<p>放入　${player().name} 的背包</p>`,
+      (p.q > 1 ? number('拾取数量', 'qty', p.q, 1, p.q) : '') +
+      '<p>放入　' +
+      player().name +
+      ' · ' +
+      name +
+      '</p>',
     '确认拾取',
-    (data) => {
-      const qty = Number(data.get('qty') ?? 1);
-      const copy = { ...p, ...position(player().items, p, at, turn), id: makeId(), q: qty };
-      delete copy.known;
-      player().items.push(copy);
-      selectedId = copy.id;
-      p.q -= qty;
-      if (!p.q) {
-        state.items.splice(state.items.indexOf(p), 1);
-        state.taken = (state.taken || 0) + 1;
-      }
-      requestAnimationFrame(() =>
-        $('bagGrid')
-          .querySelector('[data-id="' + copy.id + '"]')
-          ?.scrollIntoView({ block: 'nearest' }),
-      );
-      notice('已拾取 ' + info(p.key).name + ' ×' + qty);
-    },
+    (data) => take(Number(data.get('qty') ?? 1)),
   );
 }
 $('take').onclick = () =>
@@ -468,17 +545,20 @@ for (const zone of [$('lootGrid'), $('entries')]) {
 function editLoot(p) {
   modal(
     '编辑战利品',
-    details(p) +
-      (info(p.key).stack ? number('数量', 'qty', p.q, 0, 9999) : '') +
-      '<label>移出宝箱<input name="remove" type="checkbox"></label>',
+    details(p) + (info(p.key).stack ? number('数量', 'qty', p.q, 1, 9999) : ''),
     '保存',
     (data) => {
-      p.q = Number(data.get('qty') ?? 1);
-      if (!p.q || data.has('remove')) state.items.splice(state.items.indexOf(p), 1);
+      if (gm) p.q = Number(data.get('qty') ?? 1);
     },
   );
 }
 const actions = {
+  chat: previewChat,
+  openBox: () => openBox(selectedItem()),
+  back: () => {
+    boxId = null;
+    draw();
+  },
   dismiss,
   settings,
   refill,
@@ -489,14 +569,14 @@ const actions = {
       '切换',
       (data) => {
         state.who = Number(data.get('player'));
-        selectedId = null;
+        boxId = lootId = selectedId = null;
         $('bagView').scrollTop = 0;
       },
     ),
   reset: () =>
     modal('重置演示', '<p>恢复初始宝箱、队伍背包与货币？</p>', '重置', () => {
       state = sample();
-      selectedId = null;
+      boxId = lootId = selectedId = null;
     }),
   sort: () => {
     player().items = arrange(player().items);
@@ -554,20 +634,52 @@ stage.onclick = (e) => {
   const node = e.target.closest('[data-id]');
   if (!node) return;
   const p = itemOf(node);
-  if (node.closest('#pockets')) showSelection(p);
-  else if (e.detail === 0) pickup(p);
+  if (!p) return;
+  const side = node.closest('[data-side]').dataset.side;
+  if (!gm && (e.ctrlKey || e.metaKey)) {
+    if (side === 'loot') pickup(p, box(), null, false, true);
+    else if (box()) moveInside(p, side === 'bag');
+    return;
+  }
+  if (side === 'loot') {
+    lootId = p.id;
+    for (const t of $('lootGrid').querySelectorAll('[data-id]')) t.setAttribute('aria-pressed', t === node);
+  } else showSelection(p);
 };
-$('lootGrid').ondblclick = (e) => {
+function openItem(p) {
+  if (!p) return;
+  if (gm) return editLoot(p);
+  if (p.known === false) return search(p);
+  if (configOf(p) && player().items.includes(p)) return openBox(p);
+  viewItem(p);
+}
+function viewItem(p) {
+  if (gm) return editLoot(p);
+  modal('物品详情', details(p), '关闭', () => {});
+}
+$('sheet').ondblclick = (e) => {
   const node = e.target.closest('[data-id]');
-  if (node) pickup(itemOf(node));
+  if (node && !e.ctrlKey && !e.metaKey) openItem(itemOf(node));
 };
-$('lootGrid').oncontextmenu = (e) => {
-  e.preventDefault();
+$('sheet').oncontextmenu = (e) => {
   const node = e.target.closest('[data-id]');
   if (!node) return;
+  e.preventDefault();
   const p = itemOf(node);
-  if (gm || p.known) pickup(p, true);
-  else notice('请先双击搜索');
+  if (!p || (!gm && p.known === false)) return;
+  const options = [
+    ['查看/编辑', () => viewItem(p)],
+    ['发送聊天框', () => postItem(p)],
+  ];
+  if (gm)
+    options.push([
+      '删除',
+      () =>
+        modal('删除战利品', details(p), '确认删除', () => {
+          if (gm) state.items = state.items.filter((item) => item !== p);
+        }),
+    ]);
+  previewMenu(e, info(p.key).name, options);
 };
 function cancel() {
   drag?.ghost?.remove();
@@ -613,14 +725,25 @@ window.onpointerup = (e) => {
         y: Math.floor(((e.clientY - rect.y) * rowsFor(player().items)) / rect.height),
       }
     : null;
+  const inner = target?.closest('#boxGrid');
+  const boxRect = inner?.getBoundingClientRect();
+  const dest = inner ? box() : null;
+  const cell = inner
+    ? {
+        x: Math.floor(((e.clientX - boxRect.x) * configOf(dest).size[0]) / boxRect.width),
+        y: Math.floor(((e.clientY - boxRect.y) * configOf(dest).size[1]) / boxRect.height),
+      }
+    : at;
   if (p.known) {
-    if (target?.closest('#customer')) pickup(p, false, at, turn);
+    if (target?.closest('#customer')) pickup(p, dest, cell, turn);
     return;
   }
   try {
+    if (inner || (bag && box()?.inside.includes(p))) return moveInside(p, !!inner, cell, turn);
     if (slot) equip(player().items, p, Number(slot.dataset.slot));
     else if (bag) {
-      const spot = position(player().items, p, at, turn);
+      const spot = placement(p, null, at, turn);
+      if (!spot) return notice('该位置放不下');
       if (node.dataset.slot != null) unequip(p);
       else if (spot.x === at.x && spot.y === at.y && spot.rotated === (!!p.rotated !== turn))
         Object.assign(p, spot);
@@ -640,6 +763,7 @@ window.onkeydown = (e) => {
     else if (!$('menu').hidden) $('menu').hidden = true;
     else if (!$('catalogue').hidden) directory(false);
     else if (gm) refill();
+    else if (box()) actions.back();
     else if (current) stop();
     else closeSheet();
   } else if (drag?.ghost && e.key.toLowerCase() === 'r' && !e.repeat) {

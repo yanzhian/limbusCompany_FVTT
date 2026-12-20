@@ -1,3 +1,4 @@
+import { bindItemMenu } from "./item-menu.mjs";
 import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
 import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";
 import { gridView, previewMove } from "./fullscreen-camp.mjs";
@@ -104,7 +105,8 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
     const cash = player?.system.currency ?? 0;
     this._grids = { shop: merchantGrid(merchant), bag: player && campGrid(merchant, player, "bag") };
     if (v.selection && !this._resolve(v.selection)) v.selection = null;
-    if (closed || v.restocking) v.selection = this._quote = null;
+    if (closed && !v.restocking) v.selection = this._quote = null;
+    if (v.restocking) this._quote = null;
     if (this._quote) {
       const check = this._resolve(this._quote);
       if (!check || check.unit !== this._quote.unit || check.max < this._quote.qty) {
@@ -301,20 +303,28 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
         const btn = e.target.closest("[data-act]");
         if (btn) return void this._action(btn.dataset.act).catch(warn);
         const tile = e.target.closest("[data-item-uuid]");
-        if (tile && !v.restocking && !tile.classList.contains("muted")) this._select(tile);
+        if (tile && !tile.classList.contains("muted")) this._select(tile);
       },
       { signal },
     );
+    const menu = bindItemMenu(el.stage, signal);
     for (const tile of root.querySelectorAll("[data-item-uuid]")) {
-      tile.ondblclick = () => {
+      const item = () => itemAt(this._grids[tile.dataset.side].actor, tile.dataset.itemUuid);
+      const open = () => {
         if (tile.classList.contains("muted")) return;
-        if (v.restocking) return this._edit(tile.dataset.itemUuid);
-        this._prompt({ side: tile.dataset.side, uuid: tile.dataset.itemUuid });
+        this._closeTitleCard();
+        item()?.sheet.render(true, { focus: true });
       };
+      tile.ondblclick = open;
       tile.oncontextmenu = (e) => {
         e.preventDefault();
-        if (v.restocking) this._edit(tile.dataset.itemUuid);
-        else itemAt(this._grids[tile.dataset.side].actor, tile.dataset.itemUuid)?.sheet.render(true);
+        if (tile.classList.contains("muted") || !item()) return;
+        this._closeTitleCard();
+        el.menu.hidden = true;
+        menu(e, item().name, [
+          ["查看/编辑", open],
+          ["发送聊天框", () => item()?.sendToChat().catch(warn)],
+        ]);
       };
       tile.onmouseenter = (e) => {
         if (!GridDnD.dragging && !tile.classList.contains("muted")) this._onTileHover(e);
@@ -396,6 +406,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       t.setAttribute("aria-pressed", t.dataset.itemUuid === v.selection?.uuid);
     }
     const current = this._resolve(v.selection);
+    if (el.editStock) el.editStock.disabled = !current?.buy;
     if (el.deal) {
       el.deal.disabled = !current || !this._grids.bag || this.actor.system.closed;
       el.deal.title = current ? (current.buy ? "购买" : "出售") + " · " + current.item.name : "请先选择物品";
@@ -799,6 +810,7 @@ export class LimbusFullscreenMerchantSheet extends LimbusMerchantSheet {
       return actor.update({ "system.bagLayout": bagLayout(sortedLayout(campGrid(this.actor, actor, "bag"))) });
     }
     if (!game.user.isGM) return;
+    if (action === "editStock" && v.selection?.side === "shop") return this._edit(v.selection.uuid);
     if (action === "stock") {
       v.restocking = !v.restocking;
       v.selection = null;

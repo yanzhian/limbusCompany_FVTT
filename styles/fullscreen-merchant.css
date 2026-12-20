@@ -217,3 +217,13 @@
   [data-ui="balance"]{border-top:1px solid var(--line);padding-top:17px}
   @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 }
+
+/* 物品右键菜单 */
+.lc-merchant-window .lc-merchant .lc-item-menu {
+  pointer-events:auto;
+  position:absolute;z-index:65;width:242px;padding:9px;background:#140e09;
+  border:1px solid #b18450;color:#f1d3a8;box-shadow:0 8px 24px #000b;
+  strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:7px 13px;color:#ffc76a;font-size:19px}
+  button{display:flex;width:100%;justify-content:start;font-size:21px;padding:10px 13px;border-top:1px solid #694a2b}
+  button:hover{background:#563518}
+}

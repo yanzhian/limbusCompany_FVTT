@@ -41,3 +41,13 @@ export const inventoryFiles = {
 };
 export const campCss = shared.slice(0,gridStart)+'}';
 export const imageCount = Object.keys(pictures).length;
+
+// 商人与战利品使用同一套物品菜单。
+const menuModule = read(join(base,'module/sheets/item-menu.mjs'),'utf8').replace('export function','function');
+const menuStyle = read(join(base,'styles/fullscreen-merchant.css'),'utf8').split('/* 物品右键菜单 */')[1];
+if (!menuStyle) throw Error('缺少物品菜单样式');
+export const previewMenuFiles = {
+  'item-menu.js': menuModule + '\n' + load('preview-menu.js'),
+  'item-menu.css': menuStyle.replace('.lc-merchant-window .lc-merchant', '#stage')+
+    '\n#form:has(.detail){overflow:auto}',
+};

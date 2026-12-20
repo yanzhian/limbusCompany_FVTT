@@ -6,6 +6,7 @@
 <title>商店</title>
 <link rel="stylesheet" href="inventory-grid.css">
 <link rel="stylesheet" href="merchant.css">
+<link rel="stylesheet" href="item-menu.css">
 </head>
 <body class="lc-camp">
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -32,6 +33,7 @@
           <svg viewBox="0 0 48 48" fill="currentColor"><path d="M3 25C5 6 26 2 39 15l5-6-1 20-20-5 7-4Q15 13 3 25M45 23C43 42 22 46 9 33l-5 6 1-20 20 5-7 4q15 7 27-5"/></svg>
         </button>
         <nav id="menu" hidden>
+          <button data-do="chat">聊天框</button>
           <button data-do="actor"><i data-icon="user"></i>切换玩家</button>
           <button data-do="history"><i data-icon="history"></i>交易记录</button>
           <button data-do="sort"><i data-icon="sort"></i>整理背包</button>
@@ -55,6 +57,7 @@
       <div class="seal">
         <button id="deal" class="bevel" disabled>成交</button>
         <button id="catalog" class="bevel" data-do="directory" aria-expanded="false" hidden>物品目录</button>
+        <button id="editStock" data-do="editStock" hidden>编辑商品</button>
         <button id="finish" data-do="restock" hidden>退出补货</button>
       </div>
       <section id="shelf">
@@ -104,6 +107,7 @@
 <script src="engine.js"></script>
 <script src="icons.js"></script>
 <script src="images.js"></script>
+<script src="item-menu.js"></script>
 <script src="market.js"></script>
 <script src="merchant.js"></script>
 </body>

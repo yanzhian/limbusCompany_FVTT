@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="inventory-grid.css">
 <link rel="stylesheet" href="merchant.css">
 <link rel="stylesheet" href="loot.css">
+<link rel="stylesheet" href="item-menu.css">
 </head>
 <body class="lc-camp">
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -24,6 +25,7 @@
         <button id="lock" class="square" data-do="refill" title="解锁补货"></button>
         <button id="more" class="square" title="更多">⋮</button>
         <nav id="menu" hidden>
+          <button data-do="chat">聊天框</button>
           <button data-do="actor">切换玩家</button>
           <button data-do="sort">整理背包</button>
           <button data-do="settings">战利品设置</button>
@@ -76,6 +78,7 @@
 <script src="engine.js"></script>
 <script src="icons.js"></script>
 <script src="images.js"></script>
+<script src="item-menu.js"></script>
 <script src="market.js"></script>
 <script src="loot.js"></script>
 </body></html>

@@ -205,7 +205,8 @@ function use(){
 }
 function refreshQuote(){
   const p=lastQuote&&locate(lastQuote.side,lastQuote.id);
-  if(restocking||!p||vendor().closed)lastQuote=null;
+  if(!p||(!restocking&&vendor().closed))lastQuote=null;
+  $('editStock').disabled=!lastQuote;
   $('deal').disabled=!lastQuote;
   $('deal').title=lastQuote?(lastQuote.side==='shop'?'购买':'出售')+' · '+info(p.key).name:'请先选择要交易的物品';
   for(const el of $('shopGrid').querySelectorAll('[data-id]')){
@@ -222,7 +223,7 @@ function draw(){
   $('restock').setAttribute('aria-pressed',restocking);
   $('restock').lastElementChild.textContent=restocking?'退出补货':'补货模式';
   $('customer').hidden=$('deal').hidden=restocking;
-  $('catalog').hidden=$('finish').hidden=$('manage').hidden=!restocking;
+  $('editStock').hidden=$('catalog').hidden=$('finish').hidden=$('manage').hidden=!restocking;
   if(!restocking)directory(false);
   $('shopCash').textContent=fmt(v.funds);
   paint('shop');filterShelf();
@@ -238,6 +239,9 @@ function boot(){
   window.addEventListener('resize',fit);
 }
 
+function showChatDialog(title,content){
+  modal(title,content+confirmBtn('关闭'),()=>{});
+}
 function modal(title,content,save){
   pendingTrade=null;
   hideTip();
@@ -411,9 +415,8 @@ function details(side,p){
 }
 
 function inspect(side,p){
-  if(side==='shop'&&restocking)return offerEdit(p);
   modal('物品详情',`<div class="detail">${thumb(p.key)}<div>${details(side,p)}</div></div>
-    ${vendor().closed?'':confirmBtn(side==='shop'?'购买':'出售')}`,()=>openTrade(side,p));
+    ${confirmBtn('关闭')}`,()=>{});
 }
 function openTrade(side,p,spot,initial=1){
   if(restocking||!p)return;
@@ -534,6 +537,7 @@ $('deal').onclick=()=>{
   }
 };
 const actions={
+  chat:previewChat,editStock:()=>offerEdit(locate('shop',lastQuote?.id)),
   restock:toggleRestock,directory:()=>directory($('directory').hidden),
   actor,config,reset,dismiss,use,history:historyPanel,manage:()=>offerEdit(),
   wear:()=>wear(selectedItem(),selectedItem().worn?null:undefined),
@@ -554,7 +558,6 @@ stage.addEventListener('click',e=>{
   if(!$('veil').hidden)return;
   const ref=refAt(e.target);
   if(!ref)return;
-  if(restocking)return;
   if(ref.side==='bag')showSelection(ref.p);
   lastQuote={side:ref.side,id:ref.p.id,qty:1};
   refreshQuote();
@@ -563,8 +566,7 @@ stage.addEventListener('dblclick',e=>{
   if(suppressClick||!$('veil').hidden)return;
   const ref=refAt(e.target);
   if(!ref)return;
-  if(restocking)offerEdit(ref.p);
-  else openTrade(ref.side,ref.p);
+  inspect(ref.side,ref.p);
 });
 
 function refAt(el){
@@ -582,7 +584,12 @@ stage.addEventListener('contextmenu',e=>{
   e.preventDefault();
   if(gesture)return cancel();
   const ref=refAt(e.target);
-  if(ref)inspect(ref.side,ref.p);
+  if(!ref)return;
+  hideTip();menu(false);
+  previewMenu(e,info(ref.p.key).name,[
+    ['查看/编辑',()=>inspect(ref.side,ref.p)],
+    ['发送聊天框',()=>postItem(ref.p)]
+  ]);
 });
 stage.addEventListener('pointerover',e=>{
   if(gesture||e.pointerType==='touch')return;

@@ -241,7 +241,7 @@ body:has(.restocking){background:linear-gradient(#0d09088a,#0d090873),var(--desk
 .restocking #status,#menu button[aria-pressed=true]{color:var(--gold)}
 .restocking #shopGrid .cg-item-tile{cursor:grab}
 #catalog{font-size:29px}
-#finish{font-size:21px;color:#d2ab7a;border-bottom:1px solid var(--line);padding:6px}
+#editStock,#finish{font-size:21px;color:#d2ab7a;border-bottom:1px solid var(--line);padding:6px}
 #directory{position:absolute;top:84px;left:146px;width:744px;height:423px;z-index:2;display:grid;
   grid-template-rows:60px minmax(0,1fr) 42px;background:#110c09fa;border:2px solid #84623c;box-shadow:0 12px 56px #000a;padding:0 16px}
 #directory header{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line)}

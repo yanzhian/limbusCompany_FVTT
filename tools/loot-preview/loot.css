@@ -22,17 +22,6 @@
 #lootGrid .busy {
   border-color: #f9c574;
 }
-.unknown .ico {
-  position: absolute;
-  width: 27px;
-  height: 27px;
-  color: #c3a880;
-  filter: drop-shadow(0 2px 3px #000);
-}
-.unknown:hover .ico,
-.busy .ico {
-  color: #fff2c6;
-}
 @keyframes reveal {
   from {
     filter: sepia(1) brightness(2.8);
@@ -157,11 +146,6 @@ body {
 #coins {
   margin-right: auto;
   font-size: 27px;
-}
-.unknown.busy .ico {
-  width: 20px;
-  height: 20px;
-  color: #ffe698;
 }
 .busy:before,
 .busy:after {
@@ -336,4 +320,36 @@ body {
 #entries.dropping {
   outline: 3px solid var(--gold);
   outline-offset: -3px;
+}
+#boxPane {
+  width: 384px;
+}
+#boxPane .bar {
+  margin-bottom: 16px;
+  color: var(--dim);
+  font-size: 21px;
+}
+#boxPane .action {
+  font-size: 18px;
+}
+#boxView {
+  margin: 0 auto 16px;
+}
+#boxGrid {
+  height: auto;
+}
+#boxGrid .tile img {
+  --fit: 0.81;
+}
+#boxGrid .tile b {
+  font-size: 18px;
+}
+#boxGrid .grade {
+  font-size: 17px;
+}
+#boxPane small {
+  font-size: 17px;
+}
+#lootGrid .unknown[aria-pressed='true'] {
+  border-color: #ffcc00;
 }
