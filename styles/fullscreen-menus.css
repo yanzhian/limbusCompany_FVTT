@@ -363,7 +363,7 @@
     font-size: .85em;
   }
   .origin-title { justify-content: space-between; gap: .2em 1em; }
-  .origin-title h1 { font-size: min(2.35rem,4.6vh); line-height: 1.2; }
+  .origin-title h1 { font-size: min(2.35rem,4.6vh); line-height: 1.5; }
   .origin-title small { color: var(--gold); }
   .origin-info .copy, .reward-scroll {
     min-height: 0;
