@@ -169,8 +169,15 @@ test("旧模板没有开场节点时仍在每次打开营地播放一次，刷�
     this.rendered = true;
   });
   sheet.bringToTop = () => {};
-  const play = t.mock.method(sheet, "_playCampOpening", async () => {});
-  await sheet._render(true);
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const play = t.mock.method(sheet, "_playCampOpening", () => pending);
+  // 窗口等待 _render 返回才显示，开场不能占住这个 Promise。
+  const shown = sheet._render(true);
+  const first = await Promise.race([shown.then(() => "shown"), new Promise(resolve => setImmediate(() => resolve("blocked")))]);
+  finish();
+  assert.equal(first, "shown");
+  assert.equal(play.mock.callCount(), 1);
   await sheet._render(false);
   await sheet._render(true);
   assert.equal(play.mock.callCount(), 1);

@@ -3,6 +3,8 @@ export { renderContextMenu };
 import { campGrid, canSplit, splitStack, inventoryAction } from "../helpers/camp-inventory.mjs";
 import { icon, tileArt } from "./camp-art.mjs";
 import { merchantGrid, shelfUpdate } from "../helpers/merchant-inventory.mjs";
+import { GridDnD } from "../helpers/grid-dnd.mjs";
+import { canContainerAccept } from "../helpers/container-rules.mjs";
 
 const warn = (error) => ui.notifications.warn(error.message);
 function promptSplit(item, run) {
@@ -68,10 +70,17 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
     return;
   }
   const find = (owner, uuid) => owner?.items.get(uuid?.split(".").pop());
+  const removePane = () => {
+    const pane = panel.querySelector(".lc-inline-box");
+    if (!pane) return;
+    GridDnD.unregister(pane.querySelector(".lc-box-grid"));
+    pane.remove();
+  };
   const close = () => {
     sheet._inventoryBox = null;
+    sheet._boxScroll = null;
     panel.classList.remove("lc-box-open");
-    panel.querySelector(".lc-inline-box")?.remove();
+    removePane();
   };
   const current = () => {
     const uuid = sheet._inventoryBox;
@@ -91,9 +100,70 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       if (root.isConnected) paint();
     }
   };
-  const transfer = (item, from, to) => {
-    if (item.parent === actor) return update(actor, { action: "move", from, to, uuid: item.uuid });
+  const transfer = (item, from, to, target, rotated) => {
+    if (item?.parent !== actor || !actor?.isOwner || item.uuid === to) return;
+    return update(actor, { action: "move", from, to, uuid: item.uuid, target, rotated });
   };
+
+  function bindDrag(pane, cells, grid) {
+    const { box, cols, rows, list, lockedSet } = grid;
+    const bag = root.querySelector('.bag-cg,[data-ui="bag-grid"],[data-grid="bag"]');
+    const ready = () => actor.isOwner && !sheet._boxBusy && current() === box && cells.isConnected;
+    const move = (payload, from, to, hover, turn) => {
+      if (!ready()) return;
+      const item = find(actor, payload.uuid);
+      if (item?.uuid !== payload.uuid) return;
+      void transfer(item, from, to, { x: hover.x, y: hover.y }, !!payload.rotated !== turn);
+    };
+    cells.classList.add("cg-wrap");
+    GridDnD.register(cells, {
+      key: "container:" + box.uuid, cols, rows, scaledGrid: !!shop,
+      placements: () => list, lockedSet: () => lockedSet, editable: ready,
+      // 只接同一界面的玩家背包。货架、战利品仍由来源窗口询价或发起拾取。
+      droppable: (_, source) => ready() && (source === cells || source === bag),
+      canDropOn: target => target === cells || target === bag,
+      allowTileDrop: false,
+      accepts: ({ uuid }, source) => source === cells ||
+        (uuid !== box.uuid && canContainerAccept(box, find(actor, uuid)).ok),
+      payloadFor: tile => {
+        const placementIdx = Number(tile.dataset.placementIdx);
+        const p = list[placementIdx];
+        return p && { ...p, type: "Item", placementIdx };
+      },
+      onReceive: (payload, hover, turn, source) => {
+        move(payload, source === cells ? box.uuid : "bag", box.uuid, hover, turn);
+        return true;
+      },
+      onRelease: (payload, hover, turn, event) => {
+        if (hover?.ok && hover.root === bag && !hover.tileEl) {
+          move(payload, box.uuid, "bag", hover, turn);
+        } else if (!hover && ready() && !bag?.getClientRects().length) {
+          const target = document.elementFromPoint(event.clientX, event.clientY);
+          if (root.contains(target) && target?.closest(".item-list-panel"))
+            void transfer(find(actor, payload.uuid), box.uuid, "bag");
+        }
+        return true;
+      },
+    });
+
+    // 列表模式使用浏览器原生拖放，落在格子上时仍按该格校验位置。
+    pane.addEventListener("dragover", e => e.preventDefault());
+    pane.addEventListener("drop", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!ready()) return;
+      let data;
+      try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
+      if (data?.type !== "Item" || typeof data.uuid !== "string") return;
+      const item = find(actor, data.uuid);
+      if (!item || item.uuid !== data.uuid || item.uuid === box.uuid) return;
+      const cell = e.target.closest(".lc-box-grid > span");
+      if (!cell && cells.contains(e.target)) return;
+      const target = cell ? { x: Number(cell.dataset.x), y: Number(cell.dataset.y) } : undefined;
+      void transfer(item, "bag", box.uuid, target);
+    });
+  }
+
   function paint() {
     const box = current();
     if (!box) return close();
@@ -114,7 +184,7 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
     info.querySelector("img").src = box.img;
     info.querySelector("strong").textContent = box.name;
     info.querySelector("span").textContent = grid.cols + " × " + grid.rows;
-    info.title = box.name + (own ? " · Ctrl + 单击存入或取出" : "");
+    info.title = box.name + (own ? " · 拖动存取，R 旋转，Ctrl + 单击快速存取" : "");
     pane.querySelector(".lc-box-back").onclick = close;
     const sort = pane.querySelector(".lc-box-sort");
     if (own || (box.parent === shop && game.user.isGM && shop.isOwner)) {
@@ -126,19 +196,25 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
     }
     const cells = pane.querySelector(".lc-box-grid");
     cells.style.setProperty("--cols", grid.cols);
+    cells.style.setProperty("--rows", grid.rows);
     for (let n = 0; n < grid.rows * grid.cols; n++) {
       const cell = document.createElement("span");
       const x = n % grid.cols,
         y = Math.floor(n / grid.cols);
+      Object.assign(cell.dataset, { x, y });
       cell.style.gridArea = y + 1 + " / " + (x + 1);
       if (grid.lockedSet.has(x + "," + y)) cell.className = "locked";
       cells.append(cell);
     }
-    for (const p of grid.list) {
+    for (const [idx, p] of grid.list.entries()) {
       const item = find(grid.actor, p.uuid);
       if (!item || item.uuid !== p.uuid) continue;
       const tile = document.createElement("button");
       tile.type = "button";
+      if (own) {
+        tile.className = "cg-item-tile lc-box-item";
+        tile.dataset.placementIdx = idx;
+      }
       tile.title = item.name;
       tile.style.gridArea = [p.y + 1, p.x + 1, "span " + p.h, "span " + p.w].join(" / ");
       const img = document.createElement("img");
@@ -178,9 +254,15 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
         });
       cells.append(tile);
     }
-    panel.querySelector(".lc-inline-box")?.remove();
+    removePane();
     panel.classList.add("lc-box-open");
     panel.append(pane);
+    if (own) bindDrag(pane, cells, grid);
+    const scroll = pane.querySelector(".lc-box-scroll");
+    if (sheet._boxScroll?.uuid === box.uuid) scroll.scrollTo(sheet._boxScroll.x, sheet._boxScroll.y);
+    scroll.onscroll = () => {
+      if (scroll.isConnected) sheet._boxScroll = { uuid: box.uuid, x: scroll.scrollLeft, y: scroll.scrollTop };
+    };
   }
   function open(item) {
     sheet._onItemHoverEnd?.(true);

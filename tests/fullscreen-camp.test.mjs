@@ -114,6 +114,28 @@ test("装备区整理只改当前容器，避开禁用格及锁定物品", async
   assert.equal(char.system.bagLayout, bag);
 });
 
+test("物品栏与装备区容器双向拖放保留坐标和旋转，不能拖入自身、内部容器或锁格", async () => {
+  const { char, add, at } = fixture();
+  const parent = add(char, "背包", "container", { allowTypes: "材料 / 容器", lockedCells: [{ x: 2, y: 1 }] });
+  const child = add(char, "小袋", "container", { allowTypes: "容器" });
+  const cloth = add(char, "布卷", "material", { capacity: { w: 2, h: 1 } });
+  parent.system.contents = [at(child, 0, 0)];
+  const move = (item, from, to, x, y, rotated = false) =>
+    inventoryAction(char, char, { action: "move", uuid: item.uuid, from, to, target: { x, y }, rotated });
+  for (const dest of [parent, child])
+    await assert.rejects(move(parent, "bag", dest.uuid, 0, 1), /自身/);
+  await assert.rejects(move(cloth, "bag", parent.uuid, 1, 1), /空间不足/);
+  await move(cloth, "bag", parent.uuid, 1, 0, true);
+  assert.deepEqual(parent.system.contents[1], { ...at(cloth, 1, 0), h: 2, rotated: true });
+  assert.deepEqual(campGrid(char, char, "bag").list.map(p => p.uuid), [parent.uuid]);
+  await assert.rejects(move(cloth, parent.uuid, "bag", 0, 0), /空间不足/);
+  await move(cloth, parent.uuid, "bag", 3, 6);
+  assert.deepEqual(parent.system.contents, [at(child, 0, 0)]);
+  assert.deepEqual(char.system.bagLayout.find(p => p.itemId === cloth.id),
+    { itemId: cloth.id, x: 3, y: 6, rotated: false });
+  assert.equal(char.items.size, 3);
+});
+
 test("存取使用真实 UUID 与旋转落点，拒绝过期操作和重叠", async () => {
   const { camp, char, act, add, at } = fixture();
   const item = add(char, "长剑", "equipment", { capacity: { w: 2, h: 1 } });

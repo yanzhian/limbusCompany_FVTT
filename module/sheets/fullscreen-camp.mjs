@@ -154,13 +154,14 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   async _render(force, options = {}) {
     if (this._closingCamp) return;
     this._nextCamp = { force: force || this._nextCamp?.force, options: { ...this._nextCamp?.options, ...options } };
+    if (this._intro) return; // 开场结束后只重绘最新一次请求。
     if (this._drawingCamp) return this._drawingCamp;
     this._drawingCamp = this._flushCamp();
     try { await this._drawingCamp; } finally { this._drawingCamp = null; }
   }
 
   async _flushCamp() {
-    while (this._nextCamp && !this._closingCamp) {
+    while (this._nextCamp && !this._closingCamp && !this._intro) {
       if (this.rendered && (GridDnD.dragging || this._crafting)) {
         await new Promise(resolve => requestAnimationFrame(resolve));
         continue;
@@ -188,8 +189,8 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       // 用窗口生命周期判定首次打开，避免 V1 预取数据或替换表单时跳过开场。
       if (!this._campOpened) {
         this._campOpened = true;
-        await this._playCampOpening();
-        if (this._closingCamp) return;
+        // 不让开场占住 V1 的渲染承诺。窗口先完成显示，再从下一帧播放。
+        void this._playCampOpening();
       }
       const input = saved && this._el[saved[0]];
       if (input && saved[1] != null) {
@@ -203,17 +204,21 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     const { stage, crest } = this._el;
     if (!crest || this._intro || this._closingCamp) return;
     const { signal } = this._events;
-    // 动画层随本次打开创建，不依赖服务端缓存的 Handlebars 模板中是否包含它。
+    // 篝火和金线直接挂在视口上，避开窗口及其内容层的显隐、裁切和层叠上下文。
+    const overlay = document.createElement("div");
+    overlay.className = "lc-camp lc-camp-intro";
+    overlay.setAttribute("aria-hidden", "true");
     const layer = document.createElement("div");
     layer.dataset.ui = "opening";
     layer.hidden = true;
-    layer.setAttribute("aria-hidden", "true");
     layer.innerHTML = '<div class="seam"></div><div class="seam"></div><div class="mark"><div class="halo"></div></div>';
-    this._root.append(layer);
+    overlay.append(layer);
+    document.body.append(overlay);
     stage.classList.add("entering");
     stage.inert = true;
+    let intro;
     try {
-      const intro = this._intro = campOpening(stage, crest, layer, OPEN_MS);
+      intro = this._intro = campOpening(stage, crest, layer, OPEN_MS);
       // V1 可能先绑定表单再挂载窗口。等到篝火有真实尺寸再测量，关闭时解除等待。
       await new Promise(resolve => {
         let frame, attempts = 0;
@@ -233,11 +238,15 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     } catch (error) {
       console.warn("limbusCompany_FVTT | 营地开场未完成", error);
     } finally {
-      this._intro?.finish();
-      this._intro = null;
+      intro?.finish();
+      if (this._intro === intro) this._intro = null;
       stage.classList.remove("entering");
       stage.inert = false;
-      layer.remove();
+      overlay.remove();
+      if (!signal.aborted && this._nextCamp && !this._closingCamp) {
+        const { force, options } = this._nextCamp;
+        this.render(force, options);
+      }
     }
   }
 

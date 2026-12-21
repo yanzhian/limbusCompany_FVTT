@@ -139,7 +139,8 @@ function _onPointerDown(ev) {
   if (ev.button !== 0) return;                      // 只接左键，右键留给上下文菜单
   const tile = ev.target.closest?.(".cg-item-tile");
   if (!tile) return;
-  if (ev.target.closest("button")) return;          // 图块上的小按钮不触发拖动
+  const button = ev.target.closest("button");
+  if (button && button !== tile) return;            // 图块自身可为按钮，内部操作按钮不触发拖动
 
   const root    = ev.currentTarget;
   const adapter = _grids.get(root);
@@ -221,6 +222,8 @@ function _moveGhost(clientX, clientY) {
 /** 刷新落点预览（绿可放 / 红不可放） */
 function _updateHover(clientX, clientY) {
   _clearPreview();
+  _drag.lastX = clientX;
+  _drag.lastY = clientY;
 
   const hit = _gridAt(clientX, clientY);
   if (!hit) { _drag.hover = null; return; }
@@ -230,15 +233,15 @@ function _updateHover(clientX, clientY) {
   // （商人货架就是这种：玩家拖不动货架上的商品，但必须能把自己的东西丢进去出售）。
   // 提供 droppable 的适配器由它说了算，没提供的沿用旧行为。
   const canDrop = adapter.droppable
-    ? !!adapter.droppable(_drag.payload)
+    ? !!adapter.droppable(_drag.payload, _drag.root)
     : adapter.editable?.() !== false;
-  if (!canDrop) { _drag.hover = null; return; }
+  if (!canDrop || _drag.adapter.canDropOn?.(root) === false) { _drag.hover = null; return; }
 
   // 容器图块：整块视为一个"存进去"的投放点（自动寻位由接收端负责），
   // 不参与格子碰撞——否则永远压在容器自己身上，判成红色放不进去。
   const overTile = document.elementFromPoint(clientX, clientY)
     ?.closest?.(adapter.stackAccepts ? ".cg-item-tile" : ".cg-item-tile.cg-tile-container");
-  if (overTile && overTile !== _drag.tile && _drag.payload.uuid &&
+  if (overTile && overTile !== _drag.tile && _drag.payload.uuid && _drag.adapter.allowTileDrop !== false &&
       (overTile.classList.contains("cg-tile-container") || adapter.stackAccepts?.(overTile, _drag.payload))) {
     // 目标容器收不收这件物品（类型/分类限制）由各 Sheet 回答；
     // 不实现这个钩子就当作收——判定仍会在落库那一步兜底。
@@ -255,7 +258,8 @@ function _updateHover(clientX, clientY) {
   const y = cellPos.y - _drag.offY;
   const sameGrid   = adapter.key === _drag.adapter.key;
   const excludeIdx = sameGrid ? (_drag.payload.placementIdx ?? -1) : -1;
-  const ok = canPlace(adapter.placements?.() ?? [], x, y, _drag.w, _drag.h,
+  const ok = adapter.accepts?.(_drag.payload, _drag.root) !== false &&
+             canPlace(adapter.placements?.() ?? [], x, y, _drag.w, _drag.h,
                       adapter.cols, adapter.rows,
                       { excludeIdx, lockedSet: adapter.lockedSet?.() ?? null });
 
@@ -314,6 +318,8 @@ function _onDragKey(ev) {
     g.style.height = `${_drag.ghostH}px`;
     _drag.anchorX  = _drag.ghostW / (_drag.w * 2);
     _drag.anchorY  = _drag.ghostH / (_drag.h * 2);
+    _moveGhost(_drag.lastX, _drag.lastY);
+    _updateHover(_drag.lastX, _drag.lastY);
   }
 }
 
@@ -325,6 +331,9 @@ function _onPointerUp(ev) {
   _endDrag();
 
   if (phase === "pending") return;                  // 没超过阈值：算点击，交给别的监听
+
+  // 当前卡片的内嵌容器优先处理已验过来源和占位的投放，避免触发交易或装备逻辑。
+  if (hover?.ok && hover.adapter.onReceive?.(drag.payload, hover, drag.rotated, drag.root)) return;
 
   // 松手时不在任何网格上：可能是丢向装备槽 / 技能槽 / 物品列表这些**网格之外**
   // 的投放点。表格模式用的是原生 HTML5 拖放，那些地方早有 drop 处理器；

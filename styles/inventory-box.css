@@ -39,9 +39,10 @@
   overflow:auto; min-height:0; overscroll-behavior:contain;
   scrollbar-color:#966939 #21160c; scrollbar-width:thin;
 }
-.lc-box-grid {
-  display:grid; grid-template-columns:repeat(var(--cols),var(--cell)); grid-auto-rows:var(--cell);
-  gap:var(--bag-gap,0px); width:max-content;
+.lc-inline-box .lc-box-grid {
+  display:grid; grid-template-columns:repeat(var(--cols),var(--cell));
+  grid-template-rows:repeat(var(--rows),var(--cell)); grid-auto-columns:0; grid-auto-rows:0;
+  gap:var(--bag-gap,0px); width:max-content; max-width:none; padding:0; overflow:hidden;
 }
 .lc-box-grid > span {box-sizing:border-box;background:#593b22;border:1px solid #20140c}
 .lc-box-grid > span.locked {background:repeating-linear-gradient(45deg,#160e07 0 5px,#251b13 5px 10px)}
@@ -60,3 +61,15 @@
 }
 .lc-box-grid > button > b {position:absolute;bottom:0;right:.16em;font-weight:700;text-shadow:1px 1px 3px #000}
 .lc-box-grid > button > i {position:absolute;top:1px;left:.16em;font:bold .85em Georgia;text-shadow:0 1px 3px #000}
+.lc-box-open .lc-inline-box .lc-box-grid > .lc-box-item {cursor:grab;touch-action:none;user-select:none}
+.lc-box-grid .cg-dragging {visibility:hidden}
+.lc-box-grid .cg-drop-preview {
+  box-sizing:border-box; z-index:20; pointer-events:none;
+  background:#5de96245; border:2px solid #8ecf80;
+}
+.lc-box-grid .cg-drop-preview.cg-bad {border-color:#ff6357;background:#e4453866}
+.lc-box-item.cg-drag-ghost {pointer-events:none;position:fixed;min-height:0;min-width:0}
+.lc-box-item.cg-drag-ghost > :not(img) {display:none}
+.lc-box-item.cg-drag-ghost > img {
+  position:absolute;left:50%;top:50%;max-width:none;max-height:none;object-fit:contain;border:0;
+}
