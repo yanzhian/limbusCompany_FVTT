@@ -87,3 +87,28 @@ test("全屏学习仅预览副本，校验点数和阶段，双击只扣一次�
   app._only = true;
   assert.equal((await app.getData()).candidates.length, 0);
 });
+
+test("背景按副标题检索，分类和标签分别显示，等级奖励按等级排序并回退到快照", async () => {
+  const bg = {
+    type: "background", name: "剑契组", uuid: "blade", folder: { name: "帮派" },
+    system: {
+      subtitle: "剑契组-杀手-工坊装备-鬼怪之火", tags: "工坊装备 / L公司//剑契组",
+      startingItems: [{ uuid: "sword" }],
+      levelRewards: [
+        { level: 10, items: [{ uuid: "missing", itemData: { name: "长袍", img: "coat.webp" } }] },
+        { level: 5, items: [{ uuid: "sword" }] },
+      ],
+    },
+  };
+  game.items = [bg, { type: "equipment", uuid: "sword", name: "剑", img: "sword.webp" }];
+  globalThis.fromUuid = async uuid => game.items.find(it => it.uuid === uuid);
+  const app = new FullscreenBackground({ system: {} });
+  app.bgSearch = "鬼怪之火";
+  const ctx = await app.getData();
+  assert.equal(ctx.bgList[0].category, "帮派");
+  assert.equal(ctx.profile.subtitle, bg.system.subtitle);
+  assert.deepEqual(ctx.profile.tags, ["工坊装备", "L公司", "剑契组"]);
+  assert.deepEqual(ctx.levelRewards.map(r => [r.level, r.items[0].img]), [[5, "sword.webp"], [10, "coat.webp"]]);
+  assert.deepEqual(bg.system.levelRewards.map(r => r.level), [10, 5]);
+  assert.equal(ctx.startingItems.length, 1);
+});

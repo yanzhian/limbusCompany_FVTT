@@ -3,6 +3,18 @@ import { ensureMenuStyles } from "./fullscreen-styles.mjs";
 
 const resolve = uuid => uuid ? fromUuid(uuid).catch(() => null) : null;
 
+// 等级奖励只用于浏览，最后一步仍由原向导发放初始物品。
+function previewItems(refs = []) {
+  return Promise.all(refs.map(async ref => {
+    const item = await resolve(ref.uuid);
+    return {
+      uuid: ref.uuid,
+      name: item?.name || ref.itemData?.name || "未知物品",
+      img: item?.img || ref.itemData?.img || "icons/svg/item-bag.svg",
+    };
+  }));
+}
+
 export class FullscreenBackground extends BackgroundWizard {
   static get defaultOptions() {
     return {
@@ -36,11 +48,18 @@ export class FullscreenBackground extends BackgroundWizard {
       const bg = await resolve(this.selectedBgUuid);
       ctx.canNext = bg?.type === "background";
       if (ctx.canNext) {
-        ctx.profile = { ...row, description: bg.system.description };
-        ctx.startingItems = await Promise.all((bg.system.startingItems ?? []).map(async ref => {
-          const item = await resolve(ref.uuid) ?? ref.itemData;
-          return { uuid: ref.uuid, name: item?.name ?? "未知物品", img: item?.img ?? "icons/svg/item-bag.svg" };
-        }));
+        const { subtitle, tags, description, startingItems, levelRewards } = bg.system;
+        ctx.profile = {
+          ...row, name: bg.name, subtitle, description,
+          tags: (tags ?? "").split("/").map(tag => tag.trim()).filter(Boolean),
+        };
+        const levels = (levelRewards ?? []).filter(reward => reward.items?.length)
+          .sort((a, b) => a.level - b.level);
+        const [initial, ...groups] = await Promise.all([
+          previewItems(startingItems), ...levels.map(reward => previewItems(reward.items)),
+        ]);
+        ctx.startingItems = initial;
+        ctx.levelRewards = levels.map(({ level }, i) => ({ level, items: groups[i] }));
       }
     }
     if (ctx.step === 2) {

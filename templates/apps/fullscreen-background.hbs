@@ -20,19 +20,35 @@
         <div class="list">
           {{#each bgList}}
           <button class="row bgw-list-item {{#if (eq uuid ../selectedBgUuid)}}active{{/if}}" data-bg-uuid="{{uuid}}">
-            <img src="{{img}}" alt="">{{name}}<small>{{category}}</small>
+            <img src="{{img}}" alt=""><span class="origin-label">{{#if subtitle}}{{subtitle}}{{else}}{{name}}{{/if}}</span><small>{{category}}</small>
           </button>
           {{else}}<p>没有匹配的背景</p>{{/each}}
         </div>
       </aside>
-      <article>
+      <article class="origin-detail">
         {{#with profile}}
         <section class="profile">
           <button class="seal bgw-list-item" data-bg-uuid="{{uuid}}" title="查看背景物品"><img class="bgw-list-icon" src="{{img}}" alt="{{name}}"></button>
-          <div><small>{{category}}　{{subtitle}}</small><h1>{{name}}</h1><div class="copy">{{{description}}}</div></div>
+          <div class="origin-info">
+            {{#if tags}}<div class="origin-tags">{{#each tags}}<span>{{this}}</span>{{/each}}</div>{{/if}}
+            <div class="origin-title"><h1>{{name}}</h1><small>{{subtitle}}</small></div>
+            <div class="copy" tabindex="0" aria-label="背景简介">{{{description}}}</div>
+          </div>
         </section>
         {{else}}<p>未找到可用的背景，请检查搜索条件与合集权限。</p>{{/with}}
-        {{#if profile}}{{> startingGear}}{{/if}}
+        {{#if profile}}
+        <section class="origin-rewards">
+          <h3>等级物品</h3>
+          <div class="reward-scroll" tabindex="0" aria-label="等级物品">
+            <small>初始物品</small>
+            {{> gearIcons items=startingItems}}
+            {{#each levelRewards}}
+            <small>等级 {{level}}</small>
+            {{> gearIcons items=items}}
+            {{/each}}
+          </div>
+        </section>
+        {{/if}}
       </article>
     </div>
     {{/if}}
@@ -72,7 +88,8 @@
       <h2>确认背景　<b>{{bgName}}</b></h2>
       <h3>角色属性</h3><p>{{#each summary}}{{label}} <b>{{value}}</b>　　 {{/each}}</p>
       <h3>恐慌卡</h3><p>士气低落　<b>{{cards.[0].name}}</b>　　 陷入恐慌　<b>{{cards.[1].name}}</b></p>
-      {{> startingGear}}
+      <h3>初始物品</h3>
+      {{> gearIcons items=startingItems}}
       {{#unless canNext}}<p>背景或恐慌卡已失效，请返回重新选择。</p>{{/unless}}
     </article>
     {{/if}}
@@ -85,10 +102,12 @@
     {{else}}<button class="frame primary bgw-next" {{#unless canNext}}disabled{{/unless}}>下一步　›</button>{{/if}}
   </footer>
 </div>
-{{#*inline "startingGear"}}
-<h3>初始物品</h3>
+{{#*inline "gearIcons"}}
 <div class="gear">
-  {{#each startingItems}}<div class="bgw-item-chip" data-item-uuid="{{uuid}}"><img src="{{img}}" alt="">{{name}}</div>
-  {{else}}<p>无初始物品</p>{{/each}}
+  {{#each items}}
+  <div class="bgw-item-chip" data-item-uuid="{{uuid}}" title="{{name}}">
+    <img src="{{img}}" alt="{{name}}">
+  </div>
+  {{else}}<small>无初始物品</small>{{/each}}
 </div>
 {{/inline}}
