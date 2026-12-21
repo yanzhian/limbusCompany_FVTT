@@ -103,6 +103,28 @@ export function recipeView(recipe) {
     query: [recipe.name, recipe.outputName, ...ingDetails.map(i => i.name)].join(" ").toLowerCase() };
 }
 
+// V1 的 _render 返回时窗口可能仍在隐藏。连续两次可见的帧回调之间，浏览器才有机会画出营地底色。
+export function waitForCampPaint(root, crest, signal) {
+  return new Promise(resolve => {
+    let frame, wasVisible = false;
+    const done = () => {
+      cancelAnimationFrame(frame);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const check = () => {
+      const visible = root.isConnected && !document.hidden && crest.offsetWidth > 0 &&
+        root.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      if (visible && wasVisible) return done();
+      wasVisible = visible;
+      frame = requestAnimationFrame(check);
+    };
+    if (signal.aborted) return resolve();
+    signal.addEventListener("abort", done, { once: true });
+    frame = requestAnimationFrame(check);
+  });
+}
+
 export class LimbusFullscreenCampSheet extends LimbusCampSheet {
   static get defaultOptions() {
     return { ...super.defaultOptions, classes: ["actor", "sheet", "lc-camp-window"], template: TEMPLATE,
@@ -189,7 +211,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
       // 用窗口生命周期判定首次打开，避免 V1 预取数据或替换表单时跳过开场。
       if (!this._campOpened) {
         this._campOpened = true;
-        // 不让开场占住 V1 的渲染承诺。窗口先完成显示，再从下一帧播放。
+        // 先让窗口完成渲染，再从下一帧播放。
         void this._playCampOpening();
       }
       const input = saved && this._el[saved[0]];
@@ -200,7 +222,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     }
   }
 
-  async _playCampOpening(manual = false) {
+  async _playCampOpening() {
     const { stage, crest } = this._el;
     if (!crest || this._intro || this._closingCamp) return;
     const { signal } = this._events;
@@ -213,28 +235,16 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     layer.hidden = true;
     layer.innerHTML = '<div class="seam"></div><div class="seam"></div><div class="mark"><div class="halo"></div></div>';
     overlay.append(layer);
-    document.body.append(overlay);
     stage.classList.add("entering");
     stage.inert = true;
     let intro;
     try {
       intro = this._intro = campOpening(stage, crest, layer, OPEN_MS);
-      // V1 可能先绑定表单再挂载窗口。等到篝火有真实尺寸再测量，关闭时解除等待。
-      await new Promise(resolve => {
-        let frame, attempts = 0;
-        const done = () => {
-          cancelAnimationFrame(frame);
-          signal.removeEventListener("abort", done);
-          resolve();
-        };
-        const ready = () => {
-          if ((stage.isConnected && crest.offsetWidth) || ++attempts >= 30) return done();
-          frame = requestAnimationFrame(ready);
-        };
-        signal.addEventListener("abort", done, { once: true });
-        frame = requestAnimationFrame(ready);
-      });
-      if (!signal.aborted && stage.isConnected) await intro.play({ manual });
+      await waitForCampPaint(this._root, crest, signal);
+      if (signal.aborted || !stage.isConnected) return;
+      document.body.append(overlay);
+      // 玩家主动打开营地和点击篝火都播放完整开场，避免桌面端的减少动态效果直接跳过。
+      await intro.play({ manual: true });
     } catch (error) {
       console.warn("limbusCompany_FVTT | 营地开场未完成", error);
     } finally {
@@ -454,7 +464,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
     if (d.dest) { v.dest = d.dest; return this._filterRecipes(); }
     if (d.find) return this._clearFilters(v.search === d.find ? "" : d.find);
     switch (d.act) {
-      case "replay": return this._playCampOpening(true);
+      case "replay": return this._playCampOpening();
       case "bench": return this._switch({ craft: !v.craft, box: "" });
       case "back": return this._switch({ box: "" });
       case "compare": return this._switch({ simple: !v.simple });

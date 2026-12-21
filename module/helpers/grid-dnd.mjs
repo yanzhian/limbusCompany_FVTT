@@ -197,6 +197,11 @@ function _beginDrag() {
   // 不带这个类的话名称、数量这些子元素会丢掉全部样式（只剩图片）
   ghost.classList.add("cg-drag-ghost", "limbuscompany");
   ghost.classList.remove("cg-hidden");
+  // 脱离卡片后，按钮会重新套用 Foundry 的过渡样式。拖影必须在指针事件当帧定位。
+  ghost.style.setProperty("transition", "none", "important");
+  ghost.style.setProperty("animation", "none", "important");
+  ghost.style.left = ghost.style.top = "0";
+  ghost.style.willChange = "transform";
   ghost.style.width  = `${rect.width}px`;
   ghost.style.height = `${rect.height}px`;
   document.body.appendChild(ghost);
@@ -204,9 +209,9 @@ function _beginDrag() {
   _drag.ghost  = ghost;
   _drag.ghostW = rect.width;
   _drag.ghostH = rect.height;
-  // 幽灵以"抓住的那一格"为锚点，跟手
-  _drag.anchorX = rect.width  * ((_drag.offX + 0.5) / _drag.w);
-  _drag.anchorY = rect.height * ((_drag.offY + 0.5) / _drag.h);
+  // 落点按格计算，拖影保留按下时的实际抓取点。
+  _drag.anchorX = _drag.startX - rect.left;
+  _drag.anchorY = _drag.startY - rect.top;
 
   tile.classList.add("cg-dragging");
   document.body.classList.add("cg-dragging-active");
@@ -215,8 +220,7 @@ function _beginDrag() {
 function _moveGhost(clientX, clientY) {
   const g = _drag.ghost;
   if (!g) return;
-  g.style.left = `${clientX - _drag.anchorX}px`;
-  g.style.top  = `${clientY - _drag.anchorY}px`;
+  g.style.transform = `translate3d(${clientX - _drag.anchorX}px,${clientY - _drag.anchorY}px,0)`;
 }
 
 /** 刷新落点预览（绿可放 / 红不可放） */

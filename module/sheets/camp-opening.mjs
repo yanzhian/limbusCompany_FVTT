@@ -1,79 +1,72 @@
 export function campOpening(stage, crest, layer, baseDuration) {
   const mark = layer.querySelector('.mark');
-  mark.append(crest.querySelector('svg').cloneNode(true));
-  const duration = baseDuration * 2; // 营地按角色卡开场的半速播放。
-  let animations = [];
-  const reveal = { offset: .44, easing: 'cubic-bezier(.46,0,.2,1)' };
+  const halo = mark.querySelector('.halo');
+  const seams = [...layer.querySelectorAll('.seam')];
+  const svg = crest.querySelector('svg');
+  mark.append(svg.cloneNode(true));
+  let frame, complete, dx, dy;
+  const clamp = t => Math.max(0, Math.min(1, t));
+  const ease = t => t * t * (3 - 2 * t);
 
-  function finish() {
-    for (const animation of animations) animation.cancel();
-    animations = [];
-    stage.classList.remove('entering');
-    stage.inert = false;
-    layer.hidden = true;
-  }
-
-  function logoFrames() {
-    // 实际落点包含舞台缩放。独立图层让篝火穿过横线时不受舞台裁切。
-    const { left, top, width, height } = crest.querySelector('svg').getBoundingClientRect();
+  function align() {
+    const { left, top, width, height } = svg.getBoundingClientRect();
     Object.assign(mark.style, {
       left: left+'px', top: top+'px', width: width+'px', height: height+'px',
       color: getComputedStyle(crest).color,
     });
-    const center = 'translate(' + ((innerWidth-width)/2-left) + 'px,' + ((innerHeight-height)/2-top) + 'px)';
-    const peak = center+' scale(3)';
-    const grow = 'cubic-bezier(.27,.45,.32,1)';
-    return [
-      { transform: center+' scale(.08)', opacity: 0, easing: grow },
-      { offset: .24, transform: peak, opacity: 1 },
-      { ...reveal, transform: peak },
-      { transform: 'translate(0,0) scale(1)' },
-    ];
+    dx = (innerWidth - width) / 2 - left;
+    dy = (innerHeight - height) / 2 - top;
   }
 
-  function align() {
-    // 保留已播放的进度，窗口的 resize 通知只更新篝火的起终点。
-    const logo = animations.find(a => a.effect.target === mark);
-    if (logo) logo.effect.setKeyframes(logoFrames());
+  function finish() {
+    cancelAnimationFrame(frame);
+    stage.style.removeProperty('clip-path');
+    stage.classList.remove('entering');
+    stage.inert = false;
+    layer.hidden = true;
+    complete?.();
+    complete = null;
+  }
+
+  // 与玩家卡一样直接逐帧绘制。整个开场共用一条时间轴，不依赖窗口的动画队列。
+  function paint(t) {
+    const grow = 1 - (1 - clamp(t / .24)) ** 3;
+    const width = ease(clamp((t - .24) / .20));
+    const open = ease(clamp((t - .44) / .56));
+    const remaining = 1 - open;
+    const scale = 1 + (.08 + 2.92 * grow - 1) * remaining;
+    mark.style.transform = `translate3d(${dx * remaining}px,${dy * remaining}px,0) scale(${scale})`;
+    mark.style.opacity = grow;
+    halo.style.opacity = clamp((1 - t) / .31);
+    stage.style.setProperty('clip-path', `inset(${50 * remaining}% 0)`, 'important');
+    for (const [i, line] of seams.entries()) {
+      line.style.transform = `translateY(${(i ? 50 : -50) * open}vh) scaleX(${width})`;
+      line.style.opacity = clamp((1 - t) / .25);
+    }
   }
 
   function play({ manual = false, slow = false } = {}) {
-    if (animations.length) return;
-    if (!stage.animate || (!manual && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-      finish();
-      return;
-    }
+    if (complete) return;
+    if (!manual && matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+    const duration = baseDuration * (slow ? 8 : 2);
     stage.inert = true;
     stage.classList.add('entering');
     layer.hidden = false;
-
-    const animate = (el, frames) => animations.push(el.animate(frames, {
-      duration: slow ? duration * 4 : duration, fill: 'both',
-    }));
-
-    animate(mark, logoFrames());
-    animate(mark.querySelector('.halo'), [
-      { opacity: 1 }, { offset: .69, opacity: 1 }, { opacity: 0 },
-    ]);
-
-    // 两道边线起初重合。展开时与裁切边缘共用起点和缓动曲线，仓库本身保持原尺寸。
-    const closed = 'inset(50% 0px)';
-    animate(stage, [
-      { clipPath: closed }, { ...reveal, clipPath: closed }, { clipPath: 'inset(0% 0px)' },
-    ]);
-    layer.querySelectorAll('.seam').forEach((line, i) => {
-      const start = 'translateY(0) scaleX(0)';
-      animate(line, [
-        { transform: start, opacity: 1 },
-        { offset: .24, transform: start, easing: 'cubic-bezier(.52,0,.4,1)' },
-        { ...reveal, transform: 'translateY(0) scaleX(1)' },
-        { offset: .75, opacity: 1 },
-        { transform: 'translateY('+(i ? 50 : -50)+'vh) scaleX(1)', opacity: 0 },
-      ]);
+    align();
+    paint(0);
+    let elapsed = 0, last;
+    return new Promise(resolve => {
+      complete = resolve;
+      const tick = now => {
+        // 打开大仓库时，图片解码或窗口挂载可能阻塞首帧，不能把等待时间算成已播放。
+        elapsed += Math.min(64, now - (last ?? now));
+        last = now;
+        if (elapsed >= duration || !stage.isConnected) return finish();
+        paint(elapsed / duration);
+        frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
     });
-    const run = animations;
-    const done = () => { if (run === animations) finish(); };
-    return Promise.all(run.map(a => a.finished)).then(done, done);
   }
 
   return { play, align, finish, get active() { return stage.inert; } };

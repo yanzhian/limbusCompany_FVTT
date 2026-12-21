@@ -187,51 +187,90 @@ test("旧模板没有开场节点时仍在每次打开营地播放一次，刷�
   await sheet.close();
 });
 
-test("营地开场放大三倍，篝火归位与金线上下展开同步，中断后解除裁切", async t => {
-  const { campOpening } = await import("../module/sheets/camp-opening.mjs");
-  const { OPEN_MS } = await import("../module/sheets/fullscreen-motion.mjs");
+function animationClock(t) {
+  const callbacks = new Map();
+  let id = 0, now = 0;
+  const previous = globalThis.document;
   Object.assign(globalThis, {
+    document: { hidden: false },
     innerWidth: 1600, innerHeight: 900,
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: true }),
     getComputedStyle: () => ({ color: "#905627" }),
+    requestAnimationFrame: fn => { callbacks.set(++id, fn); return id; },
+    cancelAnimationFrame: handle => callbacks.delete(handle),
   });
   t.after(() => {
-    for (const key of ["innerWidth", "innerHeight", "matchMedia", "getComputedStyle"]) delete globalThis[key];
+    globalThis.document = previous;
+    for (const key of ["innerWidth", "innerHeight", "matchMedia", "getComputedStyle",
+      "requestAnimationFrame", "cancelAnimationFrame"]) delete globalThis[key];
   });
-  const runs = [];
-  function animate(frames, options) {
-    let cancel;
-    const finished = new Promise((_, reject) => { cancel = () => reject(new Error("关闭窗口")); });
-    const animation = { frames, options, finished, cancel,
-      effect: { target: this, setKeyframes(next) { animation.frames = next; } } };
-    runs.push(animation);
-    return animation;
-  }
+  return (frames = 1, step = 20) => {
+    for (let i = 0; i < frames; i++) {
+      now += step;
+      const current = [...callbacks.values()];
+      callbacks.clear();
+      for (const callback of current) callback(now);
+    }
+    return callbacks.size;
+  };
+}
+
+test("营地已挂载但窗口仍隐藏时不计入开场时间，画出底色后再播放，关闭可取消等待", async t => {
+  const { waitForCampPaint } = await import("../module/sheets/fullscreen-camp.mjs");
+  const tick = animationClock(t);
+  const controller = new AbortController();
+  let visible = false;
+  const root = { isConnected: true, checkVisibility: () => visible };
+  const wait = () => waitForCampPaint(root, { offsetWidth: 69 }, controller.signal);
+  const ready = wait();
+  assert.equal(tick(120), 1);
+  visible = true;
+  assert.equal(tick(), 1);
+  assert.equal(tick(), 0);
+  await ready;
+  visible = false;
+  const cancelled = wait();
+  controller.abort();
+  assert.equal(tick(), 0);
+  await cancelled;
+});
+
+test("打开营地主动播放三倍篝火，缩放与裁切同步，窗口变化不重播，关闭立即解除裁切", async t => {
+  const { campOpening } = await import("../module/sheets/camp-opening.mjs");
+  const { OPEN_MS } = await import("../module/sheets/fullscreen-motion.mjs");
+  const tick = animationClock(t);
   const svg = { cloneNode() {}, getBoundingClientRect: () => ({ left: 60, top: 5, width: 70, height: 70 }) };
-  const mark = { animate, append() {}, style: {}, querySelector: () => ({ animate }) };
-  const layer = { querySelector: () => mark, querySelectorAll: () => [{ animate }, { animate }] };
-  const stage = { animate, classList: new Set() };
+  const mark = { append() {}, style: {}, querySelector: () => ({ style: {} }) };
+  const seams = [{ style: {} }, { style: {} }];
+  const layer = { querySelector: () => mark, querySelectorAll: () => seams };
+  const stage = { isConnected: true, classList: new Set(),
+    style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } } };
   stage.classList.remove = stage.classList.delete;
   const intro = campOpening(stage, { querySelector: () => svg }, layer, OPEN_MS);
-  const playing = intro.play();
-  assert.ok(stage.inert && stage.classList.has("entering"));
-  assert.equal(runs.length, 5);
-  assert.ok(runs.every(a => a.options.duration === 1200));
-  const [logo, , clip, top, bottom] = runs.map(a => a.frames);
-  assert.equal(logo[1].transform, "translate(705px,410px) scale(3)");
-  assert.equal(logo.at(-1).transform, "translate(0,0) scale(1)");
-  for (const start of [clip[1], top[2], bottom[2]]) {
-    assert.equal(start.offset, logo[2].offset);
-    assert.equal(start.easing, logo[2].easing);
-  }
-  // 尺寸通知只校准落点，不取消动画或另起时间轴。
-  intro.align();
+  const playing = intro.play({ manual: true });
+  tick(20);
   assert.ok(stage.inert && !layer.hidden);
+  assert.equal(mark.style.transform, "translate3d(705px,410px,0) scale(3)");
+  assert.equal(stage.style["clip-path"], "inset(50% 0)");
   globalThis.innerWidth = 1920;
   intro.align();
-  assert.equal(runs.length, 5);
-  assert.equal(runs[0].frames[1].transform, "translate(865px,410px) scale(3)");
-  intro.finish();
+  tick();
+  assert.equal(mark.style.transform, "translate3d(865px,410px,0) scale(3)");
+  tick(20);
+  const inset = parseFloat(stage.style["clip-path"].slice(6));
+  assert.ok(inset > 0 && inset < 50);
+  for (const [i, line] of seams.entries()) {
+    const shift = parseFloat(line.style.transform.slice(11));
+    assert.equal(shift, (i ? 1 : -1) * (50 - inset));
+  }
+  assert.equal(tick(19), 1);
+  assert.equal(tick(), 0);
   await playing;
   assert.ok(!stage.inert && !stage.classList.has("entering") && layer.hidden);
+  const replay = intro.play({ manual: true });
+  tick(2, 1800);
+  assert.ok(stage.inert);
+  intro.finish();
+  await replay;
+  assert.ok(!stage.inert && !stage.style["clip-path"] && layer.hidden);
 });
