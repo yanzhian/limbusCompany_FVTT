@@ -1,7 +1,7 @@
 /**
  * token-ring-hud.mjs — Token 脚下的生命环 + HUD
  *
- * 原型见 scratchpad-hp-ring.html，这里是它的 Foundry 实装。
+ * 原型见 tools/token-ring-preview，这里是它的 Foundry 实装。
  *
  * **只对战斗追踪器里的参战单位、且战斗已开始时显示**——平时满屏的环与
  * BUFF 是噪音，没参战的路人也不该顶着血环。
@@ -71,21 +71,18 @@ export class TokenRingHUD {
     // 长度单位＝「一格 100px 时的像素」，实际按 grid.size/100 缩放。
     // 环是平躺在地面上的**正多边形**，用真实透视投影压成扁的：
     // 半径与线宽都是地面平面内的尺寸，投影后近处自然变粗、远处变细。
-    sides: 7, radius: 39, thickness: 19, tilt: 69, persp: 520,
-    startDeg: 193, ccw: true,
-    arcStart: 5, arcEnd: 50,
+    sides: 7, radius: 40, thickness: 16, tilt: 71, persp: 520,
+    startDeg: 192.85714285714286, ccw: true,
+    arcStart: 5, arcEnd: 52.142857142857146,
     showThres: true,
     // 各元素相对 Token 中心的偏移（基准网格下的 px）；ring 是环自己的位置
-    pos: { ring: { x: -3, y: 42 },
-           hp: { x: -39, y: 29 }, san: { x: 33, y: 30 }, buff: { x: 3, y: 85 } },
-    // 颜色
-    trackColor: 0xffffff, trackAlpha: 0.13,
-    fillColor:  0xe03a3a, fillLowColor: 0xff2d2d, lowAt: 0.3,
-    thresColor: 0xffffff, thresDoneColor: 0x7a6b8c,
-    // HUD 尺寸（同样是基准网格下的 px）
-    hpFont: 23, sanSize: 28, sanFont: 15,
-    // BUFF 行
-    buffIcon: 30, buffGap: 7, buffPerRow: 6,
+    pos: {
+      ring: { x: 0, y: 45 }, hp: { x: -40, y: 36 },
+      san: { x: 40, y: 34.5 }, buff: { x: 0, y: 77 },
+    },
+    lowAt: 0.3,
+    hpFont: 16, sanSize: 24, sanFont: 14,
+    buffIcon: 22, buffGap: 6, buffPerRow: 6,
   };
 
   static _enabled = true;
@@ -125,20 +122,14 @@ export class TokenRingHUD {
     TokenRingHUD.refreshAll();
   }
 
-  /**
-   * 层级：默认排在**自己这个 Token 之下**（sort - 1），于是上方单位的环与
-   * BUFF 会被下方单位的立绘盖住；选中或悬停时抬到最高，需要看清就点一下。
-   *
-   * 覆盖层挂在 canvas.primary（立绘所在的组）里才可能被别的立绘遮住——
-   * 挂在 Token 自己身上等于挂进 interface 层，那一层永远画在所有立绘之上。
-   */
+  // 常态紧贴本体前方；选中、悬停时仍优先显示。
   static _applySort(token) {
     const box = token?._limbusRing;
     if (!box || box.destroyed) return;
     const doc = token.document;
     const on  = token.controlled || token.hover;
     box.elevation = doc?.elevation ?? 0;
-    box.sort      = on ? 1e6 : (doc?.sort ?? 0) - 1;
+    box.sort      = on ? 1e6 : (token.mesh?.sort ?? doc?.sort ?? 0) + 0.5;
     if (canvas?.primary) canvas.primary.sortDirty = true;
   }
 
@@ -256,15 +247,6 @@ export class TokenRingHUD {
     return [...O, ...I.reverse()].map(p => TokenRingHUD._project(p, scale));
   }
 
-  static _fillPoly(g, poly, color, alpha = 1) {
-    if (poly.length < 3) return;
-    g.beginFill(color, alpha);
-    g.moveTo(poly[0].x, poly[0].y);
-    for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-    g.closePath();
-    g.endFill();
-  }
-
   /* ─── 绘制 ────────────────────────────────────────────────────────────── */
 
   static draw(token) {
@@ -289,7 +271,7 @@ export class TokenRingHUD {
       if (canvas?.primary) { box._inPrimary = true; canvas.primary.addChild(box); }
       else                 { box._inPrimary = false; token.addChild(box); }
     }
-    box.removeChildren().forEach(ch => ch.destroy({ children: true }));
+    box.scale.set(scale);
     // 不要反向旋转：Foundry 里 Token 的朝向作用在 token.mesh 上，
     // 这个容器本身从不旋转——反向转反而会让整套 HUD 跟着角色朝向甩。
     box.rotation = 0;
@@ -299,97 +281,64 @@ export class TokenRingHUD {
     box.visible = token.visible !== false;
     TokenRingHUD._applySort(token);
 
-    TokenRingHUD._drawRing(box, actor, scale);
-    TokenRingHUD._drawHp(box, actor, scale);
-    TokenRingHUD._drawSan(box, actor, scale);
-    TokenRingHUD._drawBuffs(box, actor, scale);
+    const sys = actor.system;
+    const state = {
+      hp: Math.round(sys.hp?.value ?? 0),
+      max: sys.hp?.max ?? 1,
+      san: Math.round(sys.sanity?.value ?? 50),
+    };
+    const thresholds = (sys.chaosThresholds ?? []).map(t => ({
+      percent: Math.max(0, Math.min(100, t.percent ?? 0)), triggered: !!t.triggered,
+    })).sort((a,b) => b.percent - a.percent);
+    const buffs = (sys.buffs ?? []).filter(b => b?.type).map(b => ({
+      path: TokenRingHUD._buffIconPath(b), stacks: b.stacks ?? 0, intensity: b.intensity ?? 0,
+    }));
+    // refreshToken 在拖动中逐帧触发。位置、缩放、排序独立于内容，不重建纹理。
+    const key = JSON.stringify([state, thresholds, buffs]);
+    if (box._hudKey === key) return;
+    box._hudKey = null;
+    box.removeChildren().forEach(child => child.destroy({ children: true }));
+    TokenRingHUD._paint(box, state, thresholds, buffs);
+    box._hudKey = key;
   }
 
-  static _drawRing(box, actor, scale) {
+  // 一张透明画布叠在状态图标上，数字与环共用纹理；不销毁 PIXI 的共享状态图标。
+  static _paint(box, state, thresholds, buffs) {
     const c = TokenRingHUD.CFG;
-    const mid = TokenRingHUD._polyAt(c.radius, scale);
-    const { segs, total } = TokenRingHUD._measure(mid);
-    if (!(total > 0)) return;
+    const step = c.buffIcon + c.buffGap;
+    const res = 4;
+    const rows = Math.ceil(buffs.length / c.buffPerRow);
+    const half = Math.max(66, Math.min(buffs.length, c.buffPerRow) * step / 2 + 10);
+    const top = 14;
+    const surface = document.createElement("canvas");
+    surface.width = 2 * half * res;
+    surface.height = (rows ? c.pos.buff.y + (rows - 1) * step + 16 - top : 72 - top) * res;
+    const ctx = surface.getContext("2d");
+    ctx.scale(res, res);
+    ctx.translate(half, -top);
+    const paint = ringPainter(ctx, res);
+    paint.ring(state, thresholds);
+    paint.vitals(state);
 
-    const a = total * Math.min(c.arcStart, c.arcEnd) / 100;
-    const b = total * Math.max(c.arcStart, c.arcEnd) / 100;
-    const S = b - a;
-
-    const hp    = actor.system?.hp?.value ?? 0;
-    const hpMax = Math.max(1, actor.system?.hp?.max ?? 1);
-    const pct   = Math.max(0, Math.min(1, hp / hpMax));
-
-    const ring = c.pos.ring ?? { x: 0, y: 0 };
-    const g = new PIXI.Graphics();
-    g.position.set(ring.x * scale, ring.y * scale);
-    // 轨道：整段
-    TokenRingHUD._fillPoly(g, TokenRingHUD._ribbon(a, b, scale), c.trackColor, c.trackAlpha);
-    // 填充：锚在段尾，空缺从段首长出
-    if (pct > 0) {
-      TokenRingHUD._fillPoly(g, TokenRingHUD._ribbon(a + S * (1 - pct), b, scale),
-        pct <= c.lowAt ? c.fillLowColor : c.fillColor);
-    }
-    box.addChild(g);
-
-    if (!c.showThres) return;
-    // 混乱阈值刻度：横跨环带的一小段线，同样先在地面算再投影
-    const half = c.thickness * scale / 2 + 4 * scale;
-    const marks = new PIXI.Graphics();
-    marks.position.set(ring.x * scale, ring.y * scale);
-    for (const t of (actor.system?.chaosThresholds ?? [])) {
-      const w = TokenRingHUD._walk(mid, segs, a + S * (1 - (t.percent ?? 0) / 100));
-      const A = TokenRingHUD._project({ x: w.x + w.nx * half, y: w.y + w.ny * half }, scale);
-      const B = TokenRingHUD._project({ x: w.x - w.nx * half, y: w.y - w.ny * half }, scale);
-      marks.lineStyle({ width: Math.max(1, 2 * scale),
-        color: t.triggered ? c.thresDoneColor : c.thresColor,
-        alpha: t.triggered ? 0.5 : 0.85 });
-      marks.moveTo(A.x, A.y);
-      marks.lineTo(B.x, B.y);
-    }
-    box.addChild(marks);
-  }
-
-  static _text(str, style) {
-    const t = new PIXI.Text(str, new PIXI.TextStyle(style));
-    t.anchor.set(0.5);
-    t.resolution = 2;
-    return t;
-  }
-
-  static _drawHp(box, actor, scale) {
-    const c = TokenRingHUD.CFG;
-    const t = TokenRingHUD._text(String(Math.round(actor.system?.hp?.value ?? 0)), {
-      fontFamily: "Impact, Arial Black, sans-serif",
-      fontSize: c.hpFont * scale, fontWeight: "bold", fill: 0xff5a3c,
-      stroke: 0x000000, strokeThickness: 3 * scale,
-      dropShadow: true, dropShadowColor: 0xff3c28,
-      dropShadowBlur: 6 * scale, dropShadowDistance: 0, dropShadowAlpha: 0.6,
+    buffs.forEach(({path, stacks, intensity}, i) => {
+      const row = Math.floor(i / c.buffPerRow);
+      const count = Math.min(c.buffPerRow, buffs.length - row * c.buffPerRow);
+      const x = c.pos.buff.x + (i % c.buffPerRow - (count - 1) / 2) * step;
+      const y = c.pos.buff.y + row * step;
+      const icon = PIXI.Sprite.from(path);
+      icon.anchor.set(0.5);
+      icon.width = icon.height = c.buffIcon;
+      icon.position.set(x, y);
+      box.addChild(icon);
+      if (intensity > 0) paint.badge(intensity, x, y, -1);
+      if (stacks > 0) paint.badge(stacks, x, y, 1);
     });
-    t.position.set(c.pos.hp.x * scale, c.pos.hp.y * scale);
-    box.addChild(t);
-  }
-
-  static _drawSan(box, actor, scale) {
-    const c = TokenRingHUD.CFG;
-    const san = actor.system?.sanity?.value ?? 50;
-    const col = sanityColors(san);
-    const r = c.sanSize * scale / 2;
-    const g = new PIXI.Graphics();
-    // 底色随理智在 红(5) → 灰(50) → 蓝(95) 之间渐变，与快捷 HUD 的理智球一致
-    g.lineStyle({ width: Math.max(1, 2 * scale), color: col.border, alpha: 1 });
-    g.beginFill(col.bg, 0.92);
-    g.drawCircle(0, 0, r);
-    g.endFill();
-    g.position.set(c.pos.san.x * scale, c.pos.san.y * scale);
-    box.addChild(g);
-
-    const t = TokenRingHUD._text(String(Math.round(san)), {
-      fontFamily: "system-ui, sans-serif",
-      fontSize: c.sanFont * scale, fontWeight: "bold", fill: 0xffffff,
-      stroke: 0x000000, strokeThickness: 2 * scale,
-    });
-    t.position.set(g.position.x, g.position.y);
-    box.addChild(t);
+    const texture = PIXI.Texture.from(surface);
+    const sprite = new PIXI.Sprite(texture);
+    sprite.position.set(-half, top);
+    sprite.scale.set(1 / res);
+    sprite.once("destroyed", () => texture.destroy(true));
+    box.addChild(sprite);
   }
 
   static _buffIconPath(buff) {
@@ -397,54 +346,6 @@ export class TokenRingHUD {
     if (BUFF_ICON_MAP[buff?.type]) return BUFF_ICON_BASE + BUFF_ICON_MAP[buff.type];
     const name = buff?.name || buff?.type;
     return name ? `${BUFF_ICON_BASE}Custom_buffs/${name}.webp` : "";
-  }
-
-  static _drawBuffs(box, actor, scale) {
-    const c = TokenRingHUD.CFG;
-    const buffs = (actor.system?.buffs ?? []).filter(b => b?.type);
-    if (!buffs.length) return;
-
-    const size = c.buffIcon * scale;
-    const gap  = c.buffGap * scale;
-    const per  = c.buffPerRow;
-    const originX = c.pos.buff.x * scale;
-    const originY = c.pos.buff.y * scale;
-
-    for (let i = 0; i < buffs.length; i++) {
-      const row = Math.floor(i / per);
-      const inRow = Math.min(per, buffs.length - row * per);   // 该行实际个数
-      const col = i % per;
-      // 不足一行（或最后一行）居中：整行宽度按实际个数算，再左移一半
-      const rowW = inRow * size + (inRow - 1) * gap;
-      const x = originX - rowW / 2 + col * (size + gap) + size / 2;
-      // 第一行钉在 pos.buff.y，多出来的行**往下**排——不再整块纵向居中，
-      // 否则加一排会把已经摆好的第一行顶上去
-      const y = originY + row * (size + gap);
-
-      const path = TokenRingHUD._buffIconPath(buffs[i]);
-      if (!path) continue;
-      const sp = PIXI.Sprite.from(path);
-      sp.anchor.set(0.5);
-      sp.width = size; sp.height = size;
-      sp.position.set(x, y);
-      box.addChild(sp);
-
-      // 角标：右下＝层数、左下＝强度（等级）。两个都只在 >0 时画，
-      // 免得没有强度概念的 BUFF（守护/易损那类）多出一个 0
-      const badge = (txt, dx, fill) => {
-        const n = TokenRingHUD._text(txt, {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: 12 * scale, fontWeight: "bold", fill,
-          stroke: 0x000000, strokeThickness: 3 * scale,
-        });
-        n.position.set(x + dx, y + size / 2 - 3 * scale);
-        box.addChild(n);
-      };
-      const st = buffs[i].stacks ?? 0;
-      const it = buffs[i].intensity ?? 0;
-      if (st > 0) badge(String(st), size / 2 - 3 * scale, 0xffffff);
-      if (it > 0) badge(String(it), -size / 2 + 3 * scale, 0xffd066);
-    }
   }
 
   static _destroy(token) {
@@ -456,4 +357,233 @@ export class TokenRingHUD {
     }
     delete token._limbusRing;
   }
+}
+
+// 紧排的折角数字采用矢量路径，避免系统字体不同导致数字错位。
+let glyphs;
+function digitPaths() {
+  return glyphs ??= [
+    "M1 0H6L7 1V15L6 16H1L0 15V1ZM2.6 2.6V13.4H4.4V2.6Z",
+    "M0 2L4 0H5.5V16H2.5V4H0Z",
+    "M0 1L1 0H6L7 1V7L2.7 10V13.4H7V16H0V9L4.3 6V2.6H2.7V5H0Z",
+    "M0 0H6L7 1V7L6 8L7 9V15L6 16H0V13.4H4.3V9.3H1V6.7H4.3V2.6H0Z",
+    "M1 0H3.6L2.5 9H4.3V4H7V16H4.3V11.6H0Z",
+    "M0 0H7V2.6H2.7V6H6L7 7V15L6 16H1L0 15V12H2.7V13.4H4.3V8.6H0Z",
+    "M0 1L1 0H6L7 1V4.7H4.3V2.6H2.7V6.4H6L7 7.4V15L6 16H1L0 15ZM2.7 9V13.4H4.3V9Z",
+    "M0 0H7V3L3.5 16H.6L4.2 2.6H0Z",
+    "M0 1L1 0H6L7 1V7L6 8L7 9V15L6 16H1L0 15V9L1 8L0 7ZM2.7 2.6V6.7H4.3V2.6ZM2.7 9.3V13.4H4.3V9.3Z",
+    "M0 1L1 0H6L7 1V15L6 16H1L0 15V11H2.7V13.4H4.3V9.6H1L0 8.6ZM2.7 2.6V7H4.3V2.6Z",
+    "M0 7H7V9.6H0Z",
+  ].map((d) => new Path2D(d));
+}
+
+// 预览和实机共用同一套矢量路径与纹理，坐标始终相对于 100px 基准格。
+function ringPainter(g, unit) {
+  const H = TokenRingHUD, c = H.CFG;
+  function path(points, close = true) {
+    g.beginPath();
+    points.forEach(({ x, y }, i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    if (close) g.closePath();
+  }
+  const poly = (arr, col) => {
+    path(arr.map(([x, y]) => ({ x, y })));
+    g.fillStyle = col;
+    g.fill();
+  };
+  const circle = (x, y, r, col) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.arc(x, y, r, 0, 2 * Math.PI);
+    g.fill();
+  };
+  function line(x, y, X, Y, col, w) {
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(X, Y);
+    g.lineWidth = w;
+    g.strokeStyle = col;
+    g.stroke();
+  }
+  function gradient(a, b, colors) {
+    const grad = g.createLinearGradient(0, a, 0, b);
+    colors.forEach((v, i) => grad.addColorStop(i / (colors.length - 1), v));
+    return grad;
+  }
+  function random(seed) {
+    let s = seed;
+    return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+  }
+  function halo(x, y, r, col) {
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, col);
+    grad.addColorStop(1, "transparent");
+    circle(x, y, r, grad);
+  }
+  function ring(state, thresholds) {
+    const pct = Math.max(0, Math.min(1, state.hp / Math.max(1, state.max)));
+    const pts = H._polyAt(c.radius, 1),
+      { segs, total } = H._measure(pts);
+    const a = (total * c.arcStart) / 100,
+      b = (total * c.arcEnd) / 100;
+    g.save();
+    g.translate(c.pos.ring.x, c.pos.ring.y);
+    const outline = H._ribbon(a, b, 1);
+    path(outline);
+    g.strokeStyle = "#0b0606";
+    g.lineWidth = 2;
+    g.stroke();
+    g.fillStyle = "#291114";
+    g.fill();
+    const low = pct <= c.lowAt;
+    if (pct > 0) {
+      g.save();
+      path(H._ribbon(b - (b - a) * pct, b, 1));
+      g.clip();
+      g.fillStyle = gradient(0, 22, [
+        "#48140d",
+        low ? "#ba1412" : "#d64117",
+        "#6b170f",
+        "#ef4918",
+      ]);
+      g.fillRect(-70, -40, 140, 80);
+      const rnd = random(128);
+      for (let i = 0; i < 750; i++) {
+        const x = rnd() * 110 - 55,
+          y = rnd() * 28;
+        line(
+          x,
+          y,
+          x + 3 * rnd(),
+          y - rnd(),
+          i % 3 ? "#1505078f" : "#ffa34570",
+          rnd() * 0.7,
+        );
+      }
+      halo(-24, 10, 16, "#ff8e20cc");
+      g.restore();
+    }
+    path(outline);
+    g.strokeStyle = "#ff7e3b88";
+    g.lineWidth = 0.42;
+    g.stroke();
+    if (!c.showThres) return g.restore();
+    for (const [i, {percent: threshold, triggered: done}] of thresholds.entries()) {
+      const w = H._walk(pts, segs, b - ((b - a) * threshold) / 100);
+      const mark = (d) => H._project({ x: w.x + w.nx * d, y: w.y + w.ny * d }, 1);
+      const outer = mark(c.thickness / 2),
+        inside = mark(-c.thickness / 2);
+      const tint = done ? "#766472" : ["#ffdc64", "#ff736a", "#59f5f4"][Math.min(i, 2)];
+      const bright = done ? tint : i >= 2 ? "#deffff" : "#fff8db";
+      line(inside.x, inside.y, outer.x, outer.y, tint, 2);
+      line(inside.x, inside.y, outer.x, outer.y, bright, 0.85);
+      const x = outer.x,
+        y = outer.y + 2,
+        sign = x < -0.01 ? -1 : 1;
+      if (!done) halo(x, y, 9, tint);
+      poly(
+        [
+          [x, y - 1.6],
+          [x + sign * 8, y + 0.55],
+          [x + sign * 0.4, y + 1.5],
+        ],
+        bright,
+      );
+    }
+    g.restore();
+  }
+  function digits(n, x, y, h, fill, stroke, glow) {
+    const str = String(n),
+      k = h / 16;
+    g.save();
+    g.translate(x, y);
+    g.scale(k, k);
+    g.translate(-(str.length * 8 - 1) / 2, -8);
+    g.lineJoin = "round";
+    g.lineWidth = 2;
+    g.strokeStyle = stroke;
+    g.fillStyle = fill;
+    for (let pass = 0; pass < 2; pass++) {
+      g.save();
+      if (!pass) {
+        g.shadowColor = glow;
+        g.shadowBlur = 2.3 * unit;
+      }
+      for (const ch of str) {
+        const shape = digitPaths()[ch === "-" ? 10 : Number(ch)];
+        if (pass) g.fill(shape, "evenodd");
+        else g.stroke(shape);
+        g.translate(8, 0);
+      }
+      g.restore();
+    }
+    g.restore();
+  }
+  function sanity(state) {
+    const { x, y } = c.pos.san,
+      r = c.sanSize / 2;
+    g.save();
+    g.translate(x, y);
+    circle(0, 0, r + 1.2, "#160d08");
+    circle(
+      0,
+      0,
+      r + 0.65,
+      gradient(-r, r, ["#fff7cb", "#6c4e38", "#d8b66e", "#634833"]),
+    );
+    circle(0, 0, r, "#221b19");
+    const color =
+      state.san === 0
+        ? "#716f73"
+        : "#" + sanityColors(state.san).bg.toString(16).padStart(6, "0");
+    circle(0, 0, r - 0.8, color);
+    circle(0, 0, r - 0.8, gradient(-r, r, ["#000a", "#ffffff0d", "#210f1777"]));
+    const rnd = random(17);
+    for (let i = 0; i < 320; i++) {
+      const a = rnd() * 6.283,
+        d = Math.sqrt(rnd()) * (r - 1);
+      circle(
+        Math.cos(a) * d,
+        Math.sin(a) * d,
+        rnd() * 0.4,
+        i % 2 ? "#fff7dd4a" : "#110d1157",
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      g.rotate(Math.PI / 6);
+      line(0, -r, 0, -r + 1.3, "#f3dbb878", 0.35);
+    }
+    const red = state.san < 0;
+    digits(
+      state.san,
+      0,
+      0,
+      Math.min(c.sanFont, 36 / String(state.san).length),
+      red ? "#ff9c8c" : "#a5b9ff",
+      "#232333",
+      red ? "#cc4831" : "#7286ee",
+    );
+    g.restore();
+  }
+
+  function vitals(state) {
+    digits(
+      state.hp,
+      c.pos.hp.x,
+      c.pos.hp.y,
+      Math.min(c.hpFont, 56 / String(state.hp).length),
+      "#ef4b20",
+      "#260f08",
+      "#ff542875",
+    );
+    sanity(state);
+  }
+  function badge(value, x, y, side) {
+    const n = Math.round(value);
+    const length = String(n).length;
+    const height = Math.min(12, 21 / length);
+    // 数字贴齐图标两侧，多位数向内延伸，避免与相邻状态连读。
+    const dx = 12 - length * height / 4;
+    digits(n, x + side * dx, y + 6, height, side < 0 ? "#fff0c7" : "#fff0d4", "#2a211c", "#fff2b466");
+  }
+  return { ring, vitals, badge, poly, circle, line, gradient, random, halo };
 }

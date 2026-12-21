@@ -45,10 +45,11 @@ body.clean .tools:not(:hover){opacity:0}
 <div class="bar"><label class="upload">导入 Token<input type="file" id="file" accept="image/png,image/webp,image/jpeg"></label><button id="reset">恢复默认</button></div>
 <h2>战斗数值</h2>
 <div id="stats"></div>
+<label><span>混乱阈值</span><select id="marks"><option>50%</option><option>60% / 30%</option><option>80% / 50% / 20%</option></select></label>
 <label><span>状态行</span><select id="buff"><option>单个状态 · 1 / 0</option><option>四个状态</option><option>七个状态 · 换行</option><option>隐藏</option></select></label>
 <h2>场景与投影</h2>
 <div id="view"></div>
-<label><input id="front" type="checkbox">生命环前置，模拟选中 Token</label>
+<label><input id="front" type="checkbox">生命环前置</label>
 <h2>位置校准</h2>
 <label><span>调整对象</span><select id="part"><option value="ring">生命环</option><option value="hp">生命数字</option><option value="san">理智徽章</option><option value="buff">状态行</option></select></label>
 <div class="bar"><label>X <input id="x" type="number" step="0.5"></label><label>Y <input id="y" type="number" step="0.5"></label></div>
