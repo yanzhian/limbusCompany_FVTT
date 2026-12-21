@@ -860,7 +860,7 @@ export class LimbusLootSheet extends ActorSheet {
     const sheet = this;
     new Dialog({
       title: "拿走眼",
-      content: `<div class="limbuscompany" style="padding:6px 0">
+      content: `<div class="limbuscompany" data-loot-prompt="${this.options.classes.includes("lc-loot-window") ? "take" : ""}" style="padding:6px 0">
         <label style="display:flex;align-items:center;gap:8px">
           拿走数量：
           <input type="number" id="loot-take-curr" value="${total}" min="1" max="${total}" style="width:80px">
@@ -916,10 +916,10 @@ export class LimbusLootSheet extends ActorSheet {
 
     const confirmed = await Dialog.confirm({
       title: "一键平分眼",
-      content: `<div class="limbuscompany" style="padding:4px 0">
+      content: `<div class="limbuscompany" data-loot-prompt="${this.options.classes.includes("lc-loot-window") ? "share" : ""}" style="padding:4px 0">
         <p>将 <strong>${total}</strong> 眼平分给队伍1的 <strong>${team1Actors.length}</strong> 位成员？</p>
         <p>每人获得 <strong>${each}</strong> 眼${remainder > 0 ? `，余 <strong>${remainder}</strong> 眼留在战利品中` : "，均分完毕"}。</p>
-        <p style="font-size:.78rem;color:#7a6a58">队伍1：${team1Actors.map(a => a.name).join("、")}</p>
+        <p style="font-size:.78rem;color:#7a6a58">队伍1：${team1Actors.map(a => foundry.utils.escapeHTML(a.name)).join("、")}</p>
       </div>`,
     });
     if (!confirmed) return;

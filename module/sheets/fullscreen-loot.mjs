@@ -482,10 +482,12 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       const { gridSize, currency } = this.actor.system;
       return this._dialog(
         "战利品设置",
-        `<label>名称<input name="name" value="${esc(this.actor.name)}"></label>
-        <label>眼<input name="currency" type="number" min="0" value="${currency}"></label>
-        <label>列<input name="width" type="number" min="1" max="20" value="${gridSize.width}"></label>
-        <label>行<input name="height" type="number" min="1" max="20" value="${gridSize.height}"></label>`,
+        `<div data-loot-prompt="settings">
+          <label>名称：<input name="name" type="text" value="${esc(this.actor.name)}"></label>
+          <label>眼：<input name="currency" type="number" min="0" value="${currency}"></label>
+          <label>列：<input name="width" type="number" min="1" max="20" value="${gridSize.width}"></label>
+          <label>行：<input name="height" type="number" min="1" max="20" value="${gridSize.height}"></label>
+        </div>`,
         (data) => {
           const width = Number(data.get("width")),
             height = Number(data.get("height")),

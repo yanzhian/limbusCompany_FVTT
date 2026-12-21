@@ -141,23 +141,38 @@
       {{/unless}}
     </main>
     {{#if quote}}
-    <div data-ui="veil"><section role="dialog" aria-modal="true">
-      <div class="dialogHead"><h2>{{quote.action}}确认</h2><button type="button" data-act="dismiss" data-icon="close" title="关闭弹窗"></button></div>
-      <div data-ui="form">
-        <div class="detail"><span class="thumb"><img src="{{quote.img}}" alt=""></span>
-          <div><h3>{{quote.name}}</h3><p>{{quote.kind}}　{{quote.available}} {{quote.max}}</p><p>单价{{#if quote.buy}}{{#if sale.enabled}}（{{sale.rate}} 折）{{/if}}{{/if}}　<span class="money">{{quote.unit}}</span></p></div>
+    <div data-ui="veil">
+      <section role="dialog" aria-modal="true" aria-label="确认{{quote.action}}">
+        <button type="button" class="quote-close" data-act="dismiss" aria-label="关闭弹窗">✕</button>
+        <h2>确认{{quote.action}}</h2>
+        <div data-ui="form">
+          <div class="detail">
+            <span class="thumb"><img src="{{quote.img}}" alt=""></span>
+            <div>
+              <h3>{{quote.name}}</h3>
+              <p>{{quote.kind}}　{{quote.available}} {{quote.max}}</p>
+              <span class="money" title="单价">{{quote.unit}}</span>
+              {{#if quote.buy}}{{#if sale.enabled}}<small>{{sale.rate}} 折</small>{{/if}}{{/if}}
+            </div>
+          </div>
+          <div class="step">
+            <button type="button" data-ui="minus" aria-label="减少数量">−</button>
+            <input data-ui="qty" type="number" aria-label="交易数量" min="1" max="{{quote.max}}" value="{{quote.qty}}">
+            <button type="button" data-ui="plus" aria-label="增加数量">+</button>
+          </div>
+          <div data-ui="balance" aria-live="polite">
+            <span>{{quote.total}} <span class="money" data-ui="total"></span></span>
+            <span>交易后持有 <span class="money" data-ui="after"></span></span>
+          </div>
+          {{#if quote.worn}}<small class="warn">成交后将自动卸下这件装备。</small>{{/if}}
+          <small data-ui="reason" class="warn" role="status" hidden></small>
         </div>
-        {{#if quote.worn}}<small class="warn">成交后将自动卸下这件装备。</small>{{/if}}
-        <div class="summary">交易数量<div class="step">
-          <button type="button" data-ui="minus" data-icon="minus" aria-label="减少数量"></button>
-          <input data-ui="qty" type="number" aria-label="交易数量" min="1" max="{{quote.max}}" value="{{quote.qty}}">
-          <button type="button" data-ui="plus" data-icon="plus" aria-label="增加数量"></button>
-        </div></div>
-        <div data-ui="balance" class="summary"><strong>{{quote.total}} <span class="money" data-ui="total"></span></strong><span>交易后持有　<span class="money" data-ui="after"></span></span></div>
-        <small data-ui="reason" class="warn" hidden></small>
-        <div class="actions"><button type="button" data-act="dismiss">取消</button><button type="button" class="action" data-ui="confirm">确认{{quote.action}}</button></div>
-      </div>
-    </section></div>
+        <div class="actions">
+          <button type="button" data-act="dismiss">× 取消</button>
+          <button type="button" data-ui="confirm">√ 确认</button>
+        </div>
+      </section>
+    </div>
     {{/if}}
   </div>
 </form>
