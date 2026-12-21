@@ -291,6 +291,7 @@ export class TokenRingHUD {
       percent: Math.max(0, Math.min(100, t.percent ?? 0)), triggered: !!t.triggered,
     })).sort((a,b) => b.percent - a.percent);
     const buffs = (sys.buffs ?? []).filter(b => b?.type).map(b => ({
+      pending: b.whenAdded === "下回合",
       path: TokenRingHUD._buffIconPath(b), stacks: b.stacks ?? 0, intensity: b.intensity ?? 0,
     }));
     // refreshToken 在拖动中逐帧触发。位置、缩放、排序独立于内容，不重建纹理。
@@ -320,18 +321,22 @@ export class TokenRingHUD {
     paint.ring(state, thresholds);
     paint.vitals(state);
 
-    buffs.forEach(({path, stacks, intensity}, i) => {
+    buffs.forEach(({path, stacks, intensity, pending}, i) => {
       const row = Math.floor(i / c.buffPerRow);
       const count = Math.min(c.buffPerRow, buffs.length - row * c.buffPerRow);
       const x = c.pos.buff.x + (i % c.buffPerRow - (count - 1) / 2) * step;
       const y = c.pos.buff.y + row * step;
       const icon = PIXI.Sprite.from(path);
+      icon.alpha = pending ? 0.5 : 1;
       icon.anchor.set(0.5);
       icon.width = icon.height = c.buffIcon;
       icon.position.set(x, y);
       box.addChild(icon);
+      ctx.save();
+      ctx.globalAlpha = icon.alpha;
       if (intensity > 0) paint.badge(intensity, x, y, -1);
       if (stacks > 0) paint.badge(stacks, x, y, 1);
+      ctx.restore();
     });
     const texture = PIXI.Texture.from(surface);
     const sprite = new PIXI.Sprite(texture);

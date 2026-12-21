@@ -496,6 +496,7 @@
     text-shadow:0 1px 2px #060300;
     cursor: help;
   }
+  [data-buff-turn="下回合"] { opacity: 0.5; }
   .lc-effects [data-buff-type="shield"] { color:#65ceff; }
   .lc-effects > [data-buff-name]:is(:hover,:focus-visible) {
     background: radial-gradient(ellipse,#ffc25940,transparent 72%);

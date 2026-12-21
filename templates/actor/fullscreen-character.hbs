@@ -45,7 +45,7 @@
       <aside class="lc-popup" data-ui="status" hidden>
         <header>战斗状态<button type="button" data-dismiss>×</button></header>
         {{#each buffs}}
-        <div class="lc-buff" data-buff-id="{{id}}">
+        <div class="lc-buff" data-buff-id="{{id}}" data-buff-turn="{{whenAdded}}">
           <span>{{name}} {{whenAdded}}</span>
           <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="stacks" title="层数" value="{{stacks}}" disabled>
           <input type="number" class="buff-inline-input editable-field" data-buff-id="{{id}}" data-field="intensity" title="强度" value="{{intensity}}" disabled>
@@ -77,7 +77,7 @@
       <div class="lc-effect-strip" style="--effect-count:{{buffs.length}}">
         <aside class="lc-effects" aria-label="战斗状态栏">
           {{#each buffs}}
-          <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" data-buff-type="{{type}}"
+          <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" data-buff-type="{{type}}" data-buff-turn="{{whenAdded}}"
                aria-label="{{name}}，{{whenAdded}}，层数 {{stacks}}，强度 {{intensity}}">
             <img src="{{icon}}" alt="">
             <small class="lc-stacks" style="--digits:{{stackDigits}}">{{stacks}}</small>

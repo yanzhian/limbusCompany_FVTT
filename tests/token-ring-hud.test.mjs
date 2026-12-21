@@ -49,6 +49,14 @@ test("生命环跟随参战 Token，移动复用纹理，混乱状态变化时�
   system.chaosThresholds[0].triggered = true;
   HUD.draw(token);
   assert.equal(paint.mock.calls[1].arguments[2][2].triggered, true);
+  // 同图标、同层数，仅切换生效回合也必须刷新。
+  assert.equal(buffs[0].pending, false);
+  for (const turn of ["下回合", "本回合"]) {
+    system.buffs[0].whenAdded = turn;
+    HUD.draw(token);
+    assert.equal(paint.mock.calls.at(-1).arguments[3][0].pending, turn === "下回合");
+  }
+  assert.equal(paint.mock.callCount(), 4);
   game.combat.started = false;
   HUD.draw(token);
   assert.ok(box.destroyed);
