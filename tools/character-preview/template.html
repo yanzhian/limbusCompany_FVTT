@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>玩家角色卡 · 添加背景与学习等级</title>
+  <!-- styles -->
+  <body>
+    <header>
+      <div class="mark">✦</div>
+      <h1>玩家角色卡</h1>
+      <nav>
+        <button data-do="mode" data-i="0">添加背景</button>
+        <button data-do="mode" data-i="1">学习等级</button>
+      </nav>
+      <small>离线预览</small
+      ><button class="frame" data-do="reset" title="重置当前菜单">
+        ↺ 重置
+      </button>
+    </header>
+    <main></main>
+    <footer></footer>
+    <output role="status" hidden></output>
+    <dialog>
+      <form method="dialog">
+        <h2>调整学习点数</h2>
+        <input
+          aria-label="学习点数"
+          type="number"
+          min="0"
+          max="9999"
+          required
+        />
+        <div>
+          <button value="cancel" formnovalidate>取消</button
+          ><button class="frame" value="save">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <!-- script -->
+  </body>
+</html>
