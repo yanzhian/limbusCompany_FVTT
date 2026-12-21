@@ -62,7 +62,7 @@
         <header>编辑角色资料<button type="button" data-dismiss>×</button></header>
         <div class="lc-edit-fields">
           {{#each fields}}
-          <label>{{label}}<input type="{{type}}" data-field="{{key}}" value="{{value}}"></label>
+          <label>{{label}}<input type="{{type}}" data-field="{{key}}" value="{{value}}" {{#if (eq key "system.sanity.value")}}min="-45" max="45"{{/if}}></label>
           {{/each}}
           {{#each sinResistances}}
           <label>{{label}}抗性<select data-field="{{field}}">
@@ -154,7 +154,7 @@
           </div>
         </div>
         <div class="lc-sanity" data-panel="editor">
-          <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" alt="">理智值</b><strong>{{system.sanity.value}}</strong></div>
+          <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" alt="">理智值</b><strong style="--san-color:{{sanityColor}}">{{system.sanity.value}}</strong></div>
         </div>
       </div>
 

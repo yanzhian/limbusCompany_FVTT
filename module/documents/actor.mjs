@@ -6,6 +6,7 @@
  *   - LimbusActor    : Actor 文档类（封装游戏逻辑方法）
  */
 
+import { SANITY, clampSanity } from "../helpers/sanity.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, isTremorFamilyType, TREMOR_DEPENDENT_TYPES } from "../helpers/custom-buffs.mjs";
 import { conversionCostPatch, moveConversionPatch, skillSlotCost, skillSlotId } from "../helpers/skill-stellar.mjs";
 
@@ -65,9 +66,10 @@ export class CharacterData extends foundry.abstract.TypeDataModel {
         rollTotal: new fields.NumberField({ required: true, integer: true, min: 1, initial: 10 }),
       }),
 
-      // ── 理智值（范围 5–95，默认 50） ───────────────────────────────────
+      // ── 理智值（范围 -45 到 45，默认 0） ───────────────────────────────────
       sanity: new fields.SchemaField({
-        value: new fields.NumberField({ required: true, integer: true, min: 5, max: 95, initial: 50 }),
+        value: new fields.NumberField({ required: true, integer: true, min: SANITY.min, max: SANITY.max, initial: SANITY.base }),
+        signed: new fields.BooleanField({ required: true, initial: true }),
       }),
 
       // ── 速度（派生自敏捷，存储实际值供显示） ──────────────────────────
@@ -504,6 +506,25 @@ export class LootData extends foundry.abstract.TypeDataModel {
 
 export class LimbusActor extends Actor {
 
+  // 先于 NumberField 清洗迁移，防止旧 50、95 都被截到 45。
+  // 只处理完整旧角色，避免把局部更新中的正数再次减 50。
+  static migrateData(source = {}) {
+    const sanity = source.system?.sanity;
+    if (source.type === "character" && source._id && source.system?.hp &&
+        sanity?.value != null && sanity.signed == null) {
+      if (sanity.value >= 5) sanity.value = clampSanity(sanity.value - 50);
+      sanity.signed = true;
+    }
+    return super.migrateData(source);
+  }
+
+  // Foundry 的懒迁移只更新内存。首次修改理智时将标记与数值一同写回。
+  async _preUpdate(changed, options, user) {
+    const sanity = changed.system?.sanity;
+    if (this.type === "character" && sanity?.value != null) sanity.signed = true;
+    return super._preUpdate(changed, options, user);
+  }
+
   /**
    * Item Piles v3 creates pile actors without a 'type' field.
    * cleanData() runs before validation, so we can safely default it here.
@@ -547,7 +568,7 @@ export class LimbusActor extends Actor {
     systemData.def.total = systemData.def.base + systemData.def.extra;
 
     // 检查恐慌状态
-    systemData.isInPanic = systemData.sanity.value <= 5;
+    systemData.isInPanic = systemData.sanity.value <= SANITY.min;
 
     // 统计已装备的基础技能数量
     systemData.equippedBasicSkillCount = (systemData.skills.basic ?? []).filter(Boolean).length;
@@ -1009,7 +1030,7 @@ export class LimbusActor extends Actor {
 
     return this.update({
       "system.hp.value":            sys.hp.max,
-      "system.sanity.value":        50,
+      "system.sanity.value":        SANITY.base,
       "system.ap.value":            3,
       "system.chaosThresholds":     defaultThresholds,
     });
@@ -1298,18 +1319,18 @@ export class LimbusActor extends Actor {
 
   /**
    * 设置理智值并检查恐慌状态。
-   * ≤30：士气低落（一场遭遇战只触发一次效果，无需鉴定）。
-   * ≤10：由 updateCombat 回合结束钩子驱动坚定/恐慌鉴定（见 performPanicCheck）。
+   * ≤-20：士气低落（一场遭遇战只触发一次效果，无需鉴定）。
+   * ≤-40：由 updateCombat 回合结束钩子驱动坚定/恐慌鉴定（见 performPanicCheck）。
    * @param {number} value
    */
   async setSanity(value) {
-    const clamped = Math.min(95, Math.max(5, value));
+    const clamped = clampSanity(value);
     await this._safeUpdateSelf({ "system.sanity.value": clamped });
 
     // 士气低落：一场遭遇战只触发一次（无论跨阈值多少次），不重新鉴定。
     // 士气低落不是 BUFF，不写入 system.buffs，也就不会出现在状态栏上——
-    // 只是理智≤30 时的一次性效果触发（恐慌卡 activities）+ 聊天提示。
-    if (clamped <= 30) {
+    // 只是理智≤-20 时的一次性效果触发（恐慌卡 activities）+ 聊天提示。
+    if (clamped <= SANITY.lowMorale) {
       const firedKey = "lowMoraleFiredEncounter";
       const alreadyFired = this.getFlag("limbusCompany_FVTT", firedKey) ?? false;
       if (!alreadyFired) {
@@ -1325,7 +1346,7 @@ export class LimbusActor extends Actor {
   }
 
   /**
-   * 陷入恐慌鉴定（回合结束时，理智 ≤10 自动调用一次）：
+   * 陷入恐慌鉴定（回合结束时，理智 ≤-40 自动调用一次）：
    * 投掷 1 枚 1d10，结果 ≤ 智力 → 坚定+1，否则 → 恐慌+1。
    * 任一计数达到 3 时立即触发对应效果并重置理智（不清空计数——
    * 计数清空交由 clearPanicCountersIfTriggered 在下一回合开始时执行）。
@@ -1379,10 +1400,11 @@ export class LimbusActor extends Actor {
     await ClashManager.withPanicAgg(() => this._resolvePanicOutcome(side));
   }
 
-  /** 恐慌/坚定计数达到 3：触发对应效果 + 重置理智（30 恐慌 / 70 坚定）。 */
+  /** 恐慌/坚定计数达到 3：触发对应效果 + 重置理智（-20 恐慌 / 20 坚定）。 */
   async _resolvePanicOutcome(side) {
     const isFear = side === "fear";
-    await this.setSanity(isFear ? 30 : 70);
+    const reset = isFear ? -20 : 20;
+    await this.setSanity(reset);
     const { ClashManager } = await import("../helpers/clash.mjs");
     await ClashManager.recordPanic(
       this, isFear ? "触发恐慌" : "触发坚定", side,
@@ -1390,7 +1412,7 @@ export class LimbusActor extends Actor {
         fear:    this.system.panicCounters?.fear ?? 0,
         resolve: this.system.panicCounters?.resolve ?? 0,
       },
-      `理智 → ${isFear ? 30 : 70}`
+      `理智 → ${reset}`
     );
     await this.triggerPanicActivities("panic", isFear ? "恐慌触发时" : "坚定触发时");
   }

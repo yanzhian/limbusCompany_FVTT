@@ -1,3 +1,4 @@
+import { SANITY, clampSanity, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
 import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-ui.mjs";
 /**
  * actor-sheet.mjs — 角色卡界面
@@ -96,8 +97,9 @@ export class LimbusActorSheet extends ActorSheet {
     // 护盾条宽度 = min(shieldStacks, max) / max * 100，右移 = hpPercent
     context.shieldWidth   = Math.min(shieldStacks, effectiveMax) / effectiveMax * 100;
     context.shieldOffset  = context.hpPercent; // 护盾条从HP末端开始
-    context.sanityPercent = ((system.sanity.value - 5) / 90) * 100;
-    context.isInPanic     = system.sanity.value <= 5;
+    context.sanityPercent = sanityPercent(system.sanity.value);
+    context.sanityColor = sanityColors(system.sanity.value).bg;
+    context.isInPanic     = system.sanity.value <= SANITY.min;
 
     // ── 属性列表 ──────────────────────────────────────────────────────────
     context.attributes = cfg.ATTRIBUTES.map(key => ({
@@ -718,7 +720,7 @@ export class LimbusActorSheet extends ActorSheet {
       });
     });
     html.find(".sanity-reset").on("click", () => {
-      this.actor.update({ "system.sanity.value": 50 });
+      this.actor.update({ "system.sanity.value": SANITY.base });
     });
 
     // ── 物品行操作 ────────────────────────────────────────────────────────
@@ -2144,8 +2146,8 @@ export class LimbusActorSheet extends ActorSheet {
 
       // ── 沉沦：理智 -强度，层数 -1 ────────────────────────────────────────
       case "sinking": {
-        const oldSan = actor.system.sanity?.value ?? 50;
-        const newSan = Math.max(5, oldSan - intensity);
+        const oldSan = actor.system.sanity?.value ?? SANITY.base;
+        const newSan = clampSanity(oldSan - intensity);
         await actor.setSanity(oldSan - intensity);
         await actor.reduceBuffStacks("sinking");
         await ChatMessage.create({

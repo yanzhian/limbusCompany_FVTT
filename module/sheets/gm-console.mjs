@@ -225,7 +225,7 @@ export class GMConsole extends Application {
       const updates = {};
 
       if (o.hp)     updates["system.hp.value"]        = sys.hp.max;
-      if (o.sanity) updates["system.sanity.value"]     = 50;
+      if (o.sanity) updates["system.sanity.value"]     = 0;
       if (o.ap)     updates["system.ap.value"]         = 3;
       if (o.chaos) {
         updates["system.chaosThresholds"] =

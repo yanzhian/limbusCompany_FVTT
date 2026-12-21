@@ -2703,7 +2703,7 @@ body.game .limbuscompany.app img {
 .limbuscompany .hp-fill,
 .limbuscompany .resource-bar-fill.hp-fill     { background: linear-gradient(90deg, #C62828, #E53935) !important; }
 .limbuscompany .sanity-fill,
-.limbuscompany .resource-bar-fill.sanity-fill { background: linear-gradient(90deg, #1565C0, #64B5F6) !important; }
+.limbuscompany .resource-bar-fill.sanity-fill { background: var(--san-color, #716f73) !important; }
 .limbuscompany .sanity-panic .sanity-fill,
 .limbuscompany .sanity-panic .resource-bar-fill.sanity-fill { background: var(--red-danger) !important; }
 
@@ -6568,7 +6568,7 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   width:           calc(var(--hex-size) * 0.26);
   height:          calc(var(--hex-size) * 0.26);
   border-radius:   50%;
-  /* 底色/描边由模板按理智值内联写入（见 _sanityColors），此处仅作兜底 */
+  /* 底色/描边由模板按理智值内联写入（见 sanityColors），此处仅作兜底 */
   background:      #6A6A6A;
   border:          2px solid #414141;
   box-sizing:      border-box;

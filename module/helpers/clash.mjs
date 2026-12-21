@@ -3,6 +3,7 @@
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { SANITY, clampSanity } from "./sanity.mjs";
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
 import { ClashTotalFX }   from "./clash-total-fx.mjs";
 import { ClashKnockback } from "./knockback.mjs";
@@ -16,7 +17,7 @@ import {
 
 export class ClashManager {
   static _egoSanityAfterCost(current, cost) {
-    return Math.max(5, current - cost);
+    return clampSanity(current - cost);
   }
 
 
@@ -1299,7 +1300,7 @@ export class ClashManager {
       const prevWins  = (winner.getFlag?.("limbusCompany_FVTT", "clashWinsThisRound") ?? 0);
       await winner.setFlag?.("limbusCompany_FVTT", "clashWinsThisRound", prevWins + 1);
       const gain      = Math.round(10 * Math.pow(1.2, prevWins));
-      const oldSanity = winner.system?.sanity?.value ?? 50;
+      const oldSanity = winner.system?.sanity?.value ?? SANITY.base;
       await winner.setSanity?.(oldSanity + gain);
       const roundNote = prevWins > 0 ? `，本轮第 ${prevWins + 1} 次拼点胜利` : "";
       gainNote = `<span style="color:#6EE06E">⬆ ${winner.name} 理智 +${gain}${roundNote}</span>`;
@@ -1310,7 +1311,7 @@ export class ClashManager {
       const losLv   = loser.system?.level    ?? 0;
       const extra   = Math.max(0, losLv - winLv);
       const loss    = 10 + extra;
-      const oldSanity = loser.system?.sanity?.value ?? 50;
+      const oldSanity = loser.system?.sanity?.value ?? SANITY.base;
       await loser.setSanity?.(oldSanity - loss);
       const lvNote = extra > 0 ? `，等级差 +${extra}（${losLv}-${winLv}）` : "";
       lossNote = `<span style="color:#E84444">⬇ ${loser.name} 理智 -${loss}（基础 10${lvNote}）</span>`;
@@ -1700,7 +1701,7 @@ export class ClashManager {
             const sys = tgt.system;
             let have = 0;
             if      (cost.attrType === "hp")     have = sys.hp?.value     ?? 0;
-            else if (cost.attrType === "sanity")  have = sys.sanity?.value ?? 0;
+            else if (cost.attrType === "sanity")  have = (sys.sanity?.value ?? SANITY.base) - SANITY.min;
             else if (cost.attrType === "ap")      have = sys.ap?.value     ?? 0;
             if (have < need) { forcedFail = true; break; }
           }
@@ -1885,7 +1886,7 @@ export class ClashManager {
             if (cost.attrType === "hp") {
               await tgt.update({ "system.hp.value": Math.max(0, (sys.hp?.value ?? 0) - need) });
             } else if (cost.attrType === "sanity") {
-              await tgt.update({ "system.sanity.value": Math.max(5, Math.min(95, (sys.sanity?.value ?? 50) - need)) });
+              await tgt.update({ "system.sanity.value": clampSanity((sys.sanity?.value ?? SANITY.base) - need) });
             } else if (cost.attrType === "ap") {
               await tgt.update({ "system.ap.value": Math.max(0, (sys.ap?.value ?? 0) - need) });
             }
@@ -2052,15 +2053,15 @@ export class ClashManager {
           case "sanityAdj": {
             const { mode, value: rawVal } = await ClashManager._evalSignedValue(eff.value, eff.intensity);
             const val    = _scaleVal(rawVal, mode);
-            const cur    = effTgt.system?.sanity?.value ?? 50;
+            const cur    = effTgt.system?.sanity?.value ?? SANITY.base;
             const target = mode === "absolute" ? val : cur + val;
             if (typeof effTgt.setSanity === "function" && effTgt.canUserModify?.(game.user, "update")) {
               await effTgt.setSanity(target);
             } else {
-              await ClashManager._safeDocUpdate(effTgt, { "system.sanity.value": Math.max(5, Math.min(95, target)) });
+              await ClashManager._safeDocUpdate(effTgt, { "system.sanity.value": clampSanity(target) });
             }
             descStr = mode === "absolute"
-              ? `【${effTgt.name}】理智 调整为 ${Math.max(5, Math.min(95, target))}`
+              ? `【${effTgt.name}】理智 调整为 ${clampSanity(target)}`
               : `【${effTgt.name}】理智 ${val >= 0 ? "+" : ""}${val}`;
             break;
           }
@@ -2248,19 +2249,19 @@ export class ClashManager {
               totalDmg = actualStacks * intensity;
               dmgNote  = `，受到 ${totalDmg} 点伤害（${actualStacks}×${intensity}）`;
             } else if (buffType === "sinking" && intensity > 0) {
-              // 【沉沦】：为目标造成 强度等级的理智伤害；理智因此跌至下限 5 时，
+              // 【沉沦】：为目标造成 强度等级的理智伤害；理智因此跌至下限 -45 时，
               // 额外造成 强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算，非 HP_DMG_BUFFS 通用公式）
               const sanityDmg = actualStacks * intensity;
               if (typeof effTgt.setSanity === "function") {
-                await effTgt.setSanity((effTgt.system?.sanity?.value ?? 50) - sanityDmg);
+                await effTgt.setSanity((effTgt.system?.sanity?.value ?? SANITY.base) - sanityDmg);
               } else {
-                const curSanity = effTgt.system?.sanity?.value ?? 50;
+                const curSanity = effTgt.system?.sanity?.value ?? SANITY.base;
                 await ClashManager._safeDocUpdate(effTgt, {
-                  "system.sanity.value": Math.max(5, Math.min(95, curSanity - sanityDmg)),
+                  "system.sanity.value": clampSanity(curSanity - sanityDmg),
                 });
               }
               dmgNote = `，理智 -${sanityDmg}`;
-              if ((effTgt.system?.sanity?.value ?? 50) === 5) {
+              if ((effTgt.system?.sanity?.value ?? SANITY.base) === SANITY.min) {
                 const gloomMult = ClashManager._parseResistance(effTgt.system?.egoResistances?.gloom ?? "x1.0");
                 const gloomDmg  = Math.max(0, Math.round(intensity * gloomMult));
                 if (gloomDmg > 0) {
@@ -2928,7 +2929,7 @@ export class ClashManager {
           <strong>${amount}</strong>${suffix}<span style="font-size:.7rem;color:#9A8462;">(${cur})</span>
         </span>`;
       }).join("");
-      const sanCur  = actor.system?.sanity?.value ?? 50;
+      const sanCur  = actor.system?.sanity?.value ?? SANITY.base;
       const sanPart = effectiveSanityCost > 0
           ? `<span style="color:#C89E70;margin-left:4px;">
                理智 ${sanCur} → ${ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost)}
@@ -2970,7 +2971,7 @@ export class ClashManager {
         const bonus    = parseInt(bonusStr) || 0;
         const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
 
-        // ── EGO 检查罪孽资源，结算理智时保留至少 5 点──
+        // ── EGO 检查罪孽资源，扣除理智不低于 -45──
         if (isEgo) {
           const sanityCost      = sys.sanityCost ?? 0;
           const effectiveSinCost = sys.sinCost ?? [];
@@ -2981,7 +2982,7 @@ export class ClashManager {
             resolve(false);
             return;
           }
-          const sanCur = actor.system?.sanity?.value ?? 50;
+          const sanCur = actor.system?.sanity?.value ?? SANITY.base;
           // 扣除罪孽资源
           await SinResourceHUD.consumeSins(effectiveSinCost);
           // 扣除理智（恐慌时跳过）
@@ -3551,7 +3552,7 @@ export class ClashManager {
                   resolve(false);
                   return;
                 }
-                const sanCur = defActor.system?.sanity?.value ?? 50;
+                const sanCur = defActor.system?.sanity?.value ?? SANITY.base;
                 await SinResourceHUD.consumeSins(effectiveSinCost);
                 if (effectiveSanityCost > 0) {
                   await defActor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
@@ -6407,11 +6408,11 @@ export class ClashManager {
     await ClashManager._dispatchAllyHpDamage(actor, oldHp - newHp, attacker);
 
     // 沉沦：更新理智值（setSanity 内部会检查恐慌状态）；
-    // 若理智因此跌至下限 5，额外造成【沉沦】强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算）
+    // 若理智因此跌至下限 -45，额外造成【沉沦】强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算）
     let sinkingGloomDmg = 0;
     if (sanityDmg > 0 && typeof actor.setSanity === "function") {
-      await actor.setSanity((actor.system.sanity?.value ?? 50) - sanityDmg);
-      if ((actor.system.sanity?.value ?? 50) === 5) {
+      await actor.setSanity((actor.system.sanity?.value ?? SANITY.base) - sanityDmg);
+      if ((actor.system.sanity?.value ?? SANITY.base) === SANITY.min) {
         const gloomMult = ClashManager._parseResistance(actor.system?.egoResistances?.gloom ?? "x1.0");
         sinkingGloomDmg = Math.max(0, Math.round((sinkingBuff?.intensity ?? 0) * gloomMult));
         if (sinkingGloomDmg > 0) {
@@ -7547,7 +7548,7 @@ export class ClashManager {
       const pct = parseFloat(str) / 100;
       let max = 0;
       if (attrType === "hp")     max = actor.system?.hp?.max     ?? 100;
-      if (attrType === "sanity") max = 95;
+      if (attrType === "sanity") max = SANITY.max;
       if (attrType === "ap")     max = actor.system?.ap?.max     ?? 3;
       return Math.round(pct * max);
     }

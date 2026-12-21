@@ -1,3 +1,4 @@
+import { sanityColors } from "../helpers/sanity.mjs";
 import { chaosMarks, shieldMeter, itemKind, itemTypes } from "./fullscreen-data.mjs";
 import { itemAt } from "../helpers/merchant-inventory.mjs";
 import { gridView } from "./fullscreen-camp.mjs";
@@ -30,6 +31,7 @@ export const withPlayerPanel = (Base) =>
       return {
         ...ctx,
         stats,
+        sanityColor: sanityColors(stats.sanity?.value).bg,
         origin: background?.system.subtitle?.trim() || background?.name,
         xp: pct(stats.xp.value, stats.xp.next),
         hp: pct(stats.hp.value, stats.hp.max),

@@ -1,3 +1,4 @@
+import { clampSanity } from "./sanity.mjs";
 /**
  * dice.mjs — 鉴定（属性检定）系统
  *
@@ -6,7 +7,7 @@
  *
  * 规则（规则书 §2.1）：
  *   - 硬币数 = 属性值 + 加值修正（最少 2 枚）
- *   - 每枚硬币投 1d100，结果 < 当前理智值 = 正面
+ *   - 每枚硬币投 1d100，结果 < 50 + 当前理智值 = 正面
  *   - 正面数 > 难度等级 = 成功（相等算失败）
  */
 
@@ -113,9 +114,10 @@ export class AttributeCheckDialog {
   static async _executeRoll(actor, label, attrVal, difficulty, bonus) {
     const totalCoins = Math.max(2, attrVal + bonus);
     // 投掷时的当前理智值（不是上限）
-    const sanity     = Number(actor.system?.sanity?.value ?? 0);
+    const sanity = clampSanity(actor.system?.sanity?.value);
+    const threshold = 50 + sanity;
 
-    // 每枚硬币：Roll 1d100，结果 < 当前理智值 = 正面
+    // 每枚硬币：Roll 1d100，结果 < 50 + 当前理智值 = 正面
     const formula = Array.from({ length: totalCoins }, () => "1d100").join("+");
     const roll    = new Roll(formula);
     await roll.evaluate();
@@ -131,7 +133,7 @@ export class AttributeCheckDialog {
     for (const term of roll.terms) {
       if (!term.results) continue;
       for (const r of term.results) {
-        const isHeads = r.result < sanity;
+        const isHeads = r.result < threshold;
         if (isHeads) headCount++;
         coinResults.push({ isHeads, value: r.result });
       }
@@ -146,7 +148,7 @@ export class AttributeCheckDialog {
     const coinRowHtml = coinResults
       .map(({ isHeads, value }) => {
         const src = isHeads ? COIN_FACE : COIN_TAIL;
-        const tip = `${value} ${isHeads ? "<" : "≥"} 理智 ${sanity}`;
+        const tip = `${value} ${isHeads ? "<" : "≥"} ${threshold}（理智 ${sanity}）`;
         return `<img src="${src}" width="28" height="28" alt="${isHeads ? "正面" : "反面"}" title="${tip}" class="${isHeads ? "coin-heads" : "coin-tails"}">`;
       })
       .join("");

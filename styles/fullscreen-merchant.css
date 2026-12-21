@@ -213,7 +213,7 @@
   .sanity b:before{background-image:url("../assets/icons/Base_icon/Sanity.webp");width:54px}
   .sanity b{font-size:30px}
   .sanity{align-items:center;margin-bottom:-5px}
-  .sanity strong{background:#4a4948;border-radius:50%;width:70px;height:70px;line-height:68px;text-align:center;color:#f2cf9d;font-size:40px}
+  .sanity strong{background:radial-gradient(circle at 27% 23%,#fff3,transparent 45%,#08061166),var(--san-color,#4a4948);text-shadow:0 1px 3px #160e10;white-space:nowrap;border-radius:50%;width:70px;height:70px;line-height:68px;text-align:center;color:#ffecd2;font-size:38px}
   [data-ui="pockets"]{--cell:60px;position:absolute;left:108px;top:468px;display:grid;grid-template-columns:calc(5 * var(--cell)) 384px;gap:72px}
   .viewport.lc-camp[data-ui="bagView"]{height:calc(8 * var(--cell));scrollbar-width:thin}
   /* 溢出时把滚动条放在列间空隙，左右网格始终使用同一格宽。 */

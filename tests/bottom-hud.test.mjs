@@ -216,10 +216,10 @@ test("画布平移缩放后，圆心和箭尖仍在目标中心，排除自身�
   assert.equal(pickToken(board,110,120,{id:"A"}),undefined);
 });
 
-test("E.G.O 结算保留最低 5 点理智",()=>{
-  assert.equal(ClashManager._egoSanityAfterCost(15,20),5);
-  assert.equal(ClashManager._egoSanityAfterCost(5,20),5);
-  assert.equal(ClashManager._egoSanityAfterCost(90,20),70);
+test("E.G.O 消耗可跨过零点，理智最低为 -45",()=>{
+  assert.equal(ClashManager._egoSanityAfterCost(15,20),-5);
+  assert.equal(ClashManager._egoSanityAfterCost(-35,20),-45);
+  assert.equal(ClashManager._egoSanityAfterCost(45,20),25);
   assert.equal(ClashManager._egoSanityAfterCost(15,0),15);
 });
 
@@ -248,12 +248,12 @@ test("关闭对抗框不消耗资源，确认时按罪孽检查且只扣除一�
   assert.equal(await cancelled,false);
   assert.equal(sins.wrath,3);
   const used=open();
-  assert.match(dialog.content,/15 → 5/);
+  assert.match(dialog.content,/15 → -5/);
   dialog.buttons.clash.callback(input);
   dialog.buttons.clash.callback(input);
   dialog.close();
   assert.equal(await used,true);
-  assert.equal(actor.system.sanity.value,5);
+  assert.equal(actor.system.sanity.value,-5);
   assert.equal(sins.wrath,0);
   const insufficient=open();
   dialog.buttons.clash.callback(input);
@@ -337,4 +337,18 @@ test("同角色不同实例的连续补位依次播完，主动开启简化时�
   await Promise.all([first,second]);
   assert.deepEqual(events,["use0","bcd","use1","bde","done"]);
   assert.equal(hud._refill,null);
+});
+
+test("快捷栏保留负号，理智从负到正显示红灰蓝三种底色", async t => {
+  const config = globalThis.CONFIG, game = globalThis.game;
+  t.after(() => { globalThis.CONFIG = config; globalThis.game = game; });
+  globalThis.CONFIG = {};
+  globalThis.game = { user: {} };
+  const hud = new BottomHUD();
+  for (const [value, color] of [[-45, "#b72832"], [0, "#716f73"], [45, "#2a77c6"]]) {
+    hud._actor = { id: "actor", items: [], system: { sanity: { value } } };
+    const data = await hud.getData();
+    assert.equal(data.sanValue, value);
+    assert.equal(data.sanColor, color);
+  }
 });

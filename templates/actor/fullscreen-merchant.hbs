@@ -113,7 +113,7 @@
               {{#if shield}}<span class="shield" style="left:{{shield.start}}%;width:{{shield.width}}%" title="护盾 {{shield.value}}"></span>{{/if}}
               {{#each marks}}<i style="left:{{percent}}%" class="{{#if triggered}}burned{{/if}}" title="混乱阈值 {{hp}}"></i>{{/each}}
             </div></div>
-          <div class="stat-line sanity"><b>理智值</b><strong>{{stats.sanity.value}}</strong></div>
+          <div class="stat-line sanity"><b>理智值</b><strong style="--san-color:{{sanityColor}}">{{stats.sanity.value}}</strong></div>
         </div>
         <div data-ui="pockets">
           {{> stock bag}}

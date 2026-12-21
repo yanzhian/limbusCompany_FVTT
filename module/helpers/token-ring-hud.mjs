@@ -1,3 +1,4 @@
+import { SANITY, clampSanity, sanityColors } from "./sanity.mjs";
 /**
  * token-ring-hud.mjs — Token 脚下的生命环 + HUD
  *
@@ -35,34 +36,6 @@ const BUFF_ICON_MAP = {
   sinking: "沉沦.webp",  breathing: "呼吸法.webp", charge: "充能.webp",
   chaos: "陷入混乱.webp", panic: "陷入恐慌.webp",
 };
-
-/* 理智值配色：与快捷 HUD 同一套锚点，按数值在三点之间线性插值
-   95 = #4F7A9C（蓝，清醒）／50 = #6A6A6A（灰，中间）／5 = #BF2B2A（红，濒临恐慌） */
-const SANITY_STOPS = [
-  { v:  5, c: [0xBF, 0x2B, 0x2A] },
-  { v: 50, c: [0x6A, 0x6A, 0x6A] },
-  { v: 95, c: [0x4F, 0x7A, 0x9C] },
-];
-
-/**
- * 理智值 → { bg, border }（PIXI 用的 0xRRGGBB 数值）。
- * 描边取底色的 0.62 倍亮度，与快捷 HUD 的圆一致。
- */
-function sanityColors(value) {
-  const v = Math.max(SANITY_STOPS[0].v, Math.min(SANITY_STOPS[2].v, Number(value) || 0));
-  let rgb = SANITY_STOPS[SANITY_STOPS.length - 1].c;
-  for (let i = 0; i < SANITY_STOPS.length - 1; i++) {
-    const a = SANITY_STOPS[i], b = SANITY_STOPS[i + 1];
-    if (v >= a.v && v <= b.v) {
-      const t = (v - a.v) / (b.v - a.v);
-      rgb = a.c.map((ch, k) => ch + (b.c[k] - ch) * t);
-      break;
-    }
-  }
-  const pack = (arr) => arr.reduce(
-    (acc, ch) => (acc << 8) | Math.round(Math.max(0, Math.min(255, ch))), 0);
-  return { bg: pack(rgb), border: pack(rgb.map(ch => ch * 0.62)) };
-}
 
 export class TokenRingHUD {
   /* ─── 配置（原型面板导出的那份） ──────────────────────────────────────── */
@@ -285,7 +258,7 @@ export class TokenRingHUD {
     const state = {
       hp: Math.round(sys.hp?.value ?? 0),
       max: sys.hp?.max ?? 1,
-      san: Math.round(sys.sanity?.value ?? 50),
+      san: clampSanity(sys.sanity?.value),
     };
     const thresholds = (sys.chaosThresholds ?? []).map(t => ({
       percent: Math.max(0, Math.min(100, t.percent ?? 0)), triggered: !!t.triggered,
@@ -344,6 +317,36 @@ export class TokenRingHUD {
     sprite.scale.set(1 / res);
     sprite.once("destroyed", () => texture.destroy(true));
     box.addChild(sprite);
+    if (isSanityLimit(state.san)) TokenRingHUD._addSanityPulse(box, state.san, res);
+  }
+
+  // 仅极值生成一张独立光圈纹理。随数字重绘或 Token 移除自动注销回调。
+  static _addSanityPulse(box, value, res) {
+    const ticker = canvas.app?.ticker ?? PIXI.Ticker.shared;
+    const surface = document.createElement("canvas");
+    surface.width = surface.height = 48 * res;
+    const ctx = surface.getContext("2d");
+    ctx.scale(res, res);
+    ctx.translate(24, 24);
+    paintSanityPulse(ctx, value, res);
+    const texture = PIXI.Texture.from(surface);
+    const glow = new PIXI.Sprite(texture);
+    const { x, y } = TokenRingHUD.CFG.pos.san;
+    glow.anchor.set(0.5);
+    glow.position.set(x, y);
+    const tick = () => {
+      const frame = sanityPulseFrame(value, performance.now());
+      glow.alpha = frame.alpha;
+      glow.rotation = frame.rotation;
+      glow.scale.set(frame.scale / res);
+    };
+    tick();
+    ticker.add(tick);
+    glow.once("destroyed", () => {
+      ticker.remove(tick);
+      texture.destroy(true);
+    });
+    box.addChild(glow);
   }
 
   static _buffIconPath(buff) {
@@ -362,6 +365,43 @@ export class TokenRingHUD {
     }
     delete token._limbusRing;
   }
+}
+
+function isSanityLimit(value) {
+  return value === SANITY.min || value === SANITY.max;
+}
+
+// 负端短促红闪，正端较慢蓝闪。扩散后留一段暗场，数字始终可读。
+function sanityPulseFrame(value, ms) {
+  const red = value < 0;
+  const t = (ms / (red ? 600 : 1100)) % 1;
+  const peak = red ? 0.1 : 0.22;
+  const alpha = t < peak ? Math.sin(t / peak * Math.PI / 2)
+    : Math.pow((1 - t) / (1 - peak), red ? 2 : 1.7);
+  return { alpha, scale: 0.94 + 0.52 * t, rotation: t * Math.PI * 0.8 };
+}
+
+function paintSanityPulse(g, value, unit) {
+  const red = value < 0;
+  const hue = red ? "#ff1016" : "#319dff";
+  const radius = TokenRingHUD.CFG.sanSize / 2 + 1;
+  const light = g.createRadialGradient(0, 0, 0, 0, 0, radius * 1.8);
+  for (const [offset, opacity] of [[0,"00"], [0.36,"18"], [0.55,"b0"], [0.68,"38"], [1,"00"]]) {
+    light.addColorStop(offset, hue + opacity);
+  }
+  g.save();
+  g.fillStyle = light;
+  g.fillRect(-24, -24, 48, 48);
+  g.shadowBlur = 3 * unit;
+  g.shadowColor = hue;
+  g.strokeStyle = red ? "#ff3830" : "#81e4ff";
+  g.lineWidth = 1.15;
+  for (const angle of [0, Math.PI]) {
+    g.beginPath();
+    g.arc(0, 0, radius, angle, angle + 2.85);
+    g.stroke();
+  }
+  g.restore();
 }
 
 // 紧排的折角数字采用矢量路径，避免系统字体不同导致数字错位。
@@ -536,12 +576,15 @@ function ringPainter(g, unit) {
       gradient(-r, r, ["#fff7cb", "#6c4e38", "#d8b66e", "#634833"]),
     );
     circle(0, 0, r, "#221b19");
-    const color =
-      state.san === 0
-        ? "#716f73"
-        : "#" + sanityColors(state.san).bg.toString(16).padStart(6, "0");
-    circle(0, 0, r - 0.8, color);
-    circle(0, 0, r - 0.8, gradient(-r, r, ["#000a", "#ffffff0d", "#210f1777"]));
+    const { bg, border } = sanityColors(state.san);
+    const glass = g.createRadialGradient(-r * 0.56, -r * 0.42, 0, 0, 0, r);
+    glass.addColorStop(0, "#fff8e9");
+    glass.addColorStop(0.22, bg);
+    glass.addColorStop(0.7, border);
+    glass.addColorStop(0.94, bg);
+    glass.addColorStop(1, "#16121a");
+    circle(0, 0, r - 0.6, glass);
+    circle(0, 0, r - 0.8, gradient(-r, r, ["#0d071955", "#ffffff10", "#18051944"]));
     const rnd = random(17);
     for (let i = 0; i < 320; i++) {
       const a = rnd() * 6.283,
@@ -558,14 +601,15 @@ function ringPainter(g, unit) {
       line(0, -r, 0, -r + 1.3, "#f3dbb878", 0.35);
     }
     const red = state.san < 0;
+    const extreme = isSanityLimit(state.san);
     digits(
       state.san,
       0,
       0,
-      Math.min(c.sanFont, 36 / String(state.san).length),
-      red ? "#ff9c8c" : "#a5b9ff",
-      "#232333",
-      red ? "#cc4831" : "#7286ee",
+      Math.min(c.sanFont, 39 / String(state.san).length),
+      red ? (extreme ? "#ff3933" : "#ff9991") : (extreme ? "#ecfcff" : "#a5b9ff"),
+      red ? "#420907" : "#132039",
+      red ? "#ff3426" : "#47acff",
     );
     g.restore();
   }

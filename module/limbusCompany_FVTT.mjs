@@ -8,6 +8,7 @@
  *   Hooks.once("ready")    → 系统就绪通知
  */
 
+import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
 import { registerTurnBanner } from "./helpers/turn-banner.mjs";
@@ -792,7 +793,7 @@ Hooks.on("combatStart", (combat) => {
       // longRest 已重置 HP/理智/AP/混乱阈值
       // 但战斗开始时不重置 HP，仅重置其他值
       await actor.update({
-        "system.sanity.value":         50,
+        "system.sanity.value":         SANITY.base,
         "system.ap.value":             3,
         "system.chaosThresholds":      actor.system.getDefaultChaosThresholds?.() ?? [],
         "system.panicCounters.fear":    0,
@@ -930,12 +931,12 @@ Hooks.on("updateCombat", async (combat, changed) => {
     const updatedBuffs = [...mergedMap.values()];
     await actor.update({ "system.buffs": updatedBuffs });
 
-    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 50
+    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 0
     if (panicWasActive && !panicActivating) {
-      await actor.update({ "system.sanity.value": 50 });
+      await actor.update({ "system.sanity.value": SANITY.base });
       endMsgs.push({
         trigger: "回合结束时", itemName: "恐慌结束",
-        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>50</strong>`],
+        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>0</strong>`],
       });
     }
 
@@ -960,8 +961,8 @@ Hooks.on("updateCombat", async (combat, changed) => {
     }
 
 
-    // 陷入恐慌：理智 ≤10 时，回合结束自动做一次坚定/恐慌鉴定
-    if ((actor.system.sanity?.value ?? 50) <= 10) {
+    // 陷入恐慌：理智 ≤-40 时，回合结束自动做一次坚定/恐慌鉴定
+    if ((actor.system.sanity?.value ?? SANITY.base) <= SANITY.panicCheck) {
       await actor.performPanicCheck?.();
     }
 

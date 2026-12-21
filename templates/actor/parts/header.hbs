@@ -103,17 +103,17 @@
     <div class="resource-row sanity-row {{#if isInPanic}}sanity-panic{{/if}}">
       <img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" class="resource-icon" alt="理智">
       <div class="resource-bar-wrap">
-        <div class="resource-bar sanity-bar">
+        <div class="resource-bar sanity-bar" style="--san-color:{{sanityColor}}">
           <div class="resource-bar-fill sanity-fill" style="width:{{clamp sanityPercent 0 100}}%"></div>
         </div>
         <div class="resource-values">
           {{#if isEditable}}
             <input type="number" name="system.sanity.value" value="{{system.sanity.value}}"
-                   class="sanity-value editable-field" min="5" max="95" disabled/>
+                   class="sanity-value editable-field" min="-45" max="45" disabled/>
           {{else}}
             <span class="sanity-value">{{system.sanity.value}}</span>
           {{/if}}
-          <span class="resource-sep">/95</span>
+          <span class="resource-sep">/45</span>
           {{#if isInPanic}}<span class="panic-label">陷入恐慌</span>{{/if}}
         </div>
       </div>

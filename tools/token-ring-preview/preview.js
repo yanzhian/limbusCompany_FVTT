@@ -69,7 +69,7 @@ function slider(panel, k, label, min, max) {
 }
 slider("stats", "hp", "生命值", 0, 500);
 slider("stats", "max", "生命上限", 1, 500);
-slider("stats", "san", "理智值", -45, 100);
+slider("stats", "san", "理智值", SANITY.min, SANITY.max);
 slider("view", "grid", "网格 px", 50, 250);
 slider("view", "zoom", "缩放 %", 50, 600);
 slider("view", "scale", "立绘 %", 50, 155);
@@ -283,7 +283,9 @@ function helpers() {
   }
   g.restore();
 }
+let pulseFrame;
 function draw() {
+  cancelAnimationFrame(pulseFrame);
   c.tilt = state.tilt;
   c.radius = state.radius;
   c.thickness = state.thickness;
@@ -307,6 +309,17 @@ function draw() {
   figure();
   if ($("front").checked) paint.ring(state,thresholds);
   paint.vitals(state);
+  if (isSanityLimit(state.san)) {
+    const frame = sanityPulseFrame(state.san, performance.now());
+    g.save();
+    g.translate(c.pos.san.x, c.pos.san.y);
+    g.globalAlpha = frame.alpha;
+    g.rotate(frame.rotation);
+    g.scale(frame.scale, frame.scale);
+    paintSanityPulse(g, state.san, unit);
+    g.restore();
+    pulseFrame = requestAnimationFrame(draw);
+  }
   buffs(paint.badge);
   if (guides) helpers();
   g.restore();

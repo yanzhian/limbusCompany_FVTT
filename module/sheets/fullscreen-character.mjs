@@ -508,6 +508,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
           field.focus();
           return ui.notifications.warn("请填写有效的角色资料。");
         }
+        if (field.dataset.field === "system.sanity.value" && !field.reportValidity()) return;
         patch[field.dataset.field] = value;
       }
       popup(null);

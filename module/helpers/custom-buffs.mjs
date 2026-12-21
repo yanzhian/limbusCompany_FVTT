@@ -1,3 +1,4 @@
+import { SANITY, clampSanity } from "./sanity.mjs";
 /**
  * custom-buffs.mjs — 自定义 BUFF 扩展通道
  *
@@ -391,8 +392,8 @@ registerCustomBuff("butterfly", {
       const healRoll = new Roll("1d4");
       await healRoll.evaluate();
       sanHeal = healRoll.total;
-      const curSan = target.system?.sanity?.value ?? 50;
-      await _safeUpdate(target, { "system.sanity.value": Math.min(95, curSan + sanHeal) });
+      const curSan = target.system?.sanity?.value ?? SANITY.base;
+      await _safeUpdate(target, { "system.sanity.value": clampSanity(curSan + sanHeal) });
     }
 
     // 返回消息文本，由 _applyAndSendTake 收集后并入 ⚡ 活动消息
@@ -740,7 +741,7 @@ registerCustomBuff("payload", {
  * - 最大值：3 层，获得时刷新不叠加
  * - 不会因【烧伤】伤害陷入混乱，且【烧伤】伤害不会把自己压到 1 点以下
  * - [命中时]：为目标添加 1 级【破裂】和 1 级【烧伤】，自己恢复 3 理智值
- * - [攻击后]：理智值为 95 时，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）
+ * - [攻击后]：理智值为 45 时，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）
  * - 回合结束时层数 -1，归零时移除
  */
 registerCustomBuff("bloodFlame", {
@@ -750,7 +751,7 @@ registerCustomBuff("bloodFlame", {
     + "- 不会因【烧伤】伤害陷入混乱，【烧伤】伤害不会使自身生命值降至 1 点以下\n"
     + "- 回合结束时层数减少 1，归零时移除\n"
     + "[命中时]：为目标添加 1 级【破裂】和 1 级【烧伤】，为自己恢复 3 理智值\n"
-    + "[攻击后]：若理智值为 95，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）",
+    + "[攻击后]：若理智值为 45，下回合为自己添加 1 层【迅捷】和 1 层【攻击等级提升】（每回合 3 次）",
   maxStacks:     3,
   refreshOnGain: true,
 
@@ -788,8 +789,8 @@ registerCustomBuff("bloodFlame", {
       await ClashManager._safeDocUpdate(target, { "system.buffs": buffs });
     }
 
-    const cur = actor.system?.sanity?.value ?? 50;
-    const next = Math.min(95, cur + 3);
+    const cur = actor.system?.sanity?.value ?? SANITY.base;
+    const next = clampSanity(cur + 3);
     if (next !== cur) await _safeUpdate(actor, { "system.sanity.value": next });
 
     const parts = [];
@@ -798,13 +799,13 @@ registerCustomBuff("bloodFlame", {
     return parts.length ? `【血炎】：${parts.join("，")}。` : undefined;
   },
 
-  /** 攻击后：理智满值（95）时，下回合拿【迅捷】与【攻击等级提升】各 1 层 */
+  /** 攻击后：理智满值（45）时，下回合拿【迅捷】与【攻击等级提升】各 1 层 */
   async onAttackEnd(actor, _buff, ctx) {
-    if ((actor.system?.sanity?.value ?? 0) < 95) return;
+    if ((actor.system?.sanity?.value ?? SANITY.base) < SANITY.max) return;
     if (!await _consumeRoundUse(actor, "bloodFlameFull", 3)) return;
     await ctx.addBuff("swift",      0, 1, "下回合");
     await ctx.addBuff("atkLevelUp", 0, 1, "下回合");
-    return "【血炎】：理智值 95 —— 下回合获得 <strong>1</strong> 层【迅捷】与 <strong>1</strong> 层【攻击等级提升】。";
+    return "【血炎】：理智值 45 —— 下回合获得 <strong>1</strong> 层【迅捷】与 <strong>1</strong> 层【攻击等级提升】。";
   },
 
   async onRoundEnd(actor, buff) {

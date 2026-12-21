@@ -746,9 +746,9 @@ html { scroll-behavior: smooth; }
       <h3><span class="h3n">02.1</span>属性鉴定</h3>
       <ol>
         <li>GM 指定一项属性和一个<strong>难度等级</strong>。</li>
-        <li>投掷<strong>等同于你该属性数值</strong>枚的十面骰（最少 2 枚；装备与扮演可以增减枚数）。</li>
-        <li>每有一枚骰子结果<strong>小于</strong>你的属性值，算 1 次成功。</li>
-        <li>成功次数 <strong>≥</strong> 难度等级即为成功。</li>
+        <li>投掷<strong>等同于你该属性数值</strong>枚硬币，每枚投一次百面骰（1d100）（最少 2 枚；装备与扮演可以增减枚数）。</li>
+        <li>骰子结果<strong>小于 50 + 当前理智值</strong>时，这枚硬币为正面。</li>
+        <li>正面数 <strong>&gt;</strong> 难度等级即为成功。</li>
       </ol>
       <div class="note">
         <span class="tag">参考难度</span>
@@ -757,21 +757,21 @@ html { scroll-behavior: smooth; }
 
       <h3><span class="h3n">02.2</span>恐慌鉴定</h3>
       <p>
-        理智值 <strong>≤10</strong> 时，每个回合结束会自动进行一次「智力」鉴定：投 1d10，
+        理智值 <strong>≤−40</strong> 时，每个回合结束会自动进行一次「智力」鉴定：投 1d10，
         结果 <strong>≤ 智力</strong> 记【坚定 +1】，否则记【恐惧 +1】。
       </p>
       <div class="ledger">
         <table>
           <thead><tr><th style="width:9em">累计</th><th>结果</th><th class="num">理智</th></tr></thead>
           <tbody>
-            <tr><td class="key">坚定 ×3</td><td>坚定心智，本次不会陷入恐慌</td><td class="num">→ 70</td></tr>
-            <tr><td class="key">恐惧 ×3</td><td>陷入恐慌，触发恐慌卡效果</td><td class="num">→ 30</td></tr>
+            <tr><td class="key">坚定 ×3</td><td>坚定心智，本次不会陷入恐慌</td><td class="num">→ 20</td></tr>
+            <tr><td class="key">恐惧 ×3</td><td>陷入恐慌，触发恐慌卡效果</td><td class="num">→ −20</td></tr>
           </tbody>
         </table>
       </div>
       <p>
         任一侧计满 3 点后，两侧计数在下一个回合开始时清空。
-        另外，理智值<strong>首次</strong>跌到 30 或以下时会触发【士气低落】，无需鉴定，
+        另外，理智值<strong>首次</strong>跌到 −20 或以下时会触发【士气低落】，无需鉴定，
         一场遭遇战只触发一次。
       </p>
 
@@ -867,7 +867,7 @@ html { scroll-behavior: smooth; }
             <tr><td class="key">防御等级</td><td><code>体质 ÷ 3 ↓ + 等级</code>，只在伤害结算或使用守备技能时生效</td></tr>
             <tr><td class="key">速度</td><td><code>1D6 + 敏捷</code>，决定先攻顺序，同时决定可移动格数（速度 ÷ 5）</td></tr>
             <tr><td class="key">生命值</td><td><code>基础 + (等级−1) × 成长</code>，两者按体质插值：体质 1 → 基础 60 / 每级 +2.0；体质 8 → 基础 80 / 每级 +3.0</td></tr>
-            <tr><td class="key">理智值</td><td>初始 50，范围 5–95。E.G.O 与拼点失败会降低；拼点胜利、长休 / 短休（固定回到 50）可恢复</td></tr>
+            <tr><td class="key">理智值</td><td>初始 0，范围 −45 至 45。E.G.O 与拼点失败会降低；拼点胜利、长休 / 短休（固定回到 0）可恢复</td></tr>
             <tr><td class="key">物理抗性</td><td>【斩击】【打击】【突刺】，默认 ×1.0，由【上装】修改</td></tr>
             <tr><td class="key">罪孽抗性</td><td>七种，默认 ×1.0，由使用的 E.G.O 技能修改</td></tr>
           </tbody>
@@ -1144,7 +1144,7 @@ html { scroll-behavior: smooth; }
             <tr><td class="key">烧伤</td><td>回合结束时</td><td>减少 1 层，受到等同强度的固定伤害</td></tr>
             <tr><td class="key">流血</td><td>攻击时</td><td>减少 1 层，受到等同强度的固定伤害</td></tr>
             <tr><td class="key">破裂</td><td>受到伤害时</td><td>减少 1 层，额外受到等同强度的固定伤害</td></tr>
-            <tr><td class="key">沉沦</td><td>受到伤害时</td><td>减少 1 层，额外受到等同强度的理智伤害（侵蚀度）；若理智因此跌到下限 5，再额外受到同等强度的【忧郁】伤害</td></tr>
+            <tr><td class="key">沉沦</td><td>受到伤害时</td><td>减少 1 层，额外受到等同强度的理智伤害（侵蚀度）；若理智因此跌到下限 −45，再额外受到同等强度的【忧郁】伤害</td></tr>
             <tr><td class="key">震颤</td><td>震颤引爆时</td><td>混乱阈值前移等同强度的数值；层数归 0 即消失</td></tr>
             <tr><td class="key">呼吸法</td><td>造成伤害时</td><td>下次有「强度 × 5%」的概率产生暴击</td></tr>
             <tr><td class="key">充能</td><td>回合结束时</td><td>特定技能所需的资源，最大 20 层，每回合结束减少 1 层</td></tr>
@@ -1163,7 +1163,7 @@ html { scroll-behavior: smooth; }
       <dl class="stats">
         <div><dt>属性</dt><dd>30 点分配 · 每项 2–8 <span class="u">（上限 10）</span></dd></div>
         <div><dt>生命值</dt><dd>60–80 <span class="u">+ 每级 2.0–3.0</span></dd></div>
-        <div><dt>理智值</dt><dd>5–95 <span class="u">· 默认 50</span></dd></div>
+        <div><dt>理智值</dt><dd>−45 至 45 <span class="u">· 默认 0</span></dd></div>
         <div><dt>行动币</dt><dd>无上限 <span class="u">· 补至 3</span></dd></div>
         <div><dt>速度</dt><dd>1D6 + 敏捷</dd></div>
         <div><dt>星芒上限</dt><dd>30 + 等级</dd></div>
