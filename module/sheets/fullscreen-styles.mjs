@@ -3,6 +3,7 @@
  * 正常启动复用清单里的 CSS，缺失时从本模块所在系统目录加载，兼容路径前缀。
  */
 export const ensureFullscreenStyles = loader("fullscreen-character.css");
+export const ensureMenuStyles = loader("fullscreen-menus.css");
 export const ensureLootStyles = loader("fullscreen-loot.css");
 export const ensureMerchantStyles = loader("fullscreen-merchant.css");
 export const ensureCampStyles = loader("fullscreen-camp.css");

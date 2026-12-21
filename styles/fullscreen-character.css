@@ -1838,3 +1838,25 @@
 @keyframes lc-shield-wave {
   to { transform:translateX(-6vmin); }
 }
+
+/* 技能栏的学习点入口与分类、筛选共用原有工具栏宽度。 */
+.lc-sheet .skill-library .catalog-header:has(.learn-points-btn) {
+  gap: .48cqw;
+  --control-wide: 10.6cqw;
+  h2 { font-size: min(2.38cqw, 2.36vh); }
+  [data-ui="skill-menu"] { font-size: min(1.52cqw, 1.6vh); }
+  [data-ui="skill-menu"] button { padding: 0 .28cqw; }
+  .filter-btn { flex-basis: 4.8cqw; }
+  .learn-points-btn {
+    font-size: min(1.52cqw, 1.6vh);
+    gap: .5cqw;
+    white-space: nowrap;
+    cursor: pointer;
+    span { max-width: 3.4cqw; overflow: hidden; text-overflow: ellipsis; }
+  }
+  .learn-points-btn:is(.can-train,:hover,:focus-visible) {
+    --metal: linear-gradient(#fff2ad,#f49931,#ffd563);
+    --face: linear-gradient(#653b14,#221005);
+    color: #ffdb65;
+  }
+}

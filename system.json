@@ -18,6 +18,7 @@
   "styles": [
     "styles/limbusCompany_FVTT.css",
     "styles/fullscreen-character.css",
+    "styles/fullscreen-menus.css",
     "styles/fullscreen-camp.css",
     "styles/fullscreen-merchant.css",
     "styles/fullscreen-loot.css",

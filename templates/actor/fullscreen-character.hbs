@@ -249,6 +249,9 @@
             <section class="skill-library">
               <header class="catalog-header">
                 <h2 data-ui="library-heading">技能栏</h2>
+                {{#if isEditable}}
+                <button type="button" class="catalog-action learn-points-btn {{#if canTrain}}can-train{{/if}}" title="学习等级 · 剩余 {{system.learnPoints}} 点">学习等级 <span>{{system.learnPoints}}</span></button>
+                {{/if}}
                 <div data-ui="skill-menu" role="group" aria-label="技能栏切换菜单">
                   <button type="button" data-ui="detail-toggle" aria-expanded="true" title="收起分类菜单">
                     <svg width="28" height="24" viewBox="0 0 28 24" aria-hidden="true"><path fill="currentColor" d="M0 1h7l9 11-9 11H0l9-11z M11 1h7l9 11-9 11h-7l9-11z"/></svg>

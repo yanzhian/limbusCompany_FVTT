@@ -134,9 +134,24 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   page = 1;
   _catalog = newCatalogState();
 
+  async _onOpenBackgroundWizard(event) {
+    event.preventDefault();
+    if (!this.isEditable || this.actor.system.background?.uuid) return;
+    const { FullscreenBackground } = await import("./fullscreen-background.mjs");
+    new FullscreenBackground(this.actor).render(true);
+  }
+
+  async _onLearnPointsClick(event) {
+    event.preventDefault();
+    if (!this.isEditable) return;
+    const { FullscreenLearning } = await import("./fullscreen-learning.mjs");
+    new FullscreenLearning(this.actor).render(true);
+  }
+
   async getData() {
     const data = await super.getData();
     const { system, config, panicCounters, attributes } = data;
+    data.canTrain = this.isEditable && this.actor.getTrainUpgradeCandidates().some(row => row.canUpgrade);
     const panic = this.actor.items.get(system.panicSlots?.panic);
     const dots = (side, order) => order.map((index) => ({ index, lit: panicCounters[side] >= index }));
     // 老角色可能只保存了有内容的前几个格子。
@@ -298,7 +313,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target.isContentEditable || event.target.closest?.("input, textarea, select")) return;
     // 多张卡同时打开时只关最上面的一张，未打开全屏卡时仍由 Foundry 处理 C。
-    const sheets = document.querySelectorAll(".lc-fullscreen-window .lc-sheet");
+    const sheets = document.querySelectorAll(".lc-fullscreen-window .lc-sheet, .lc-character-menu");
     if (sheets[sheets.length - 1] !== this._fullscreenRoot) return;
     event.preventDefault();
     event.stopImmediatePropagation();
