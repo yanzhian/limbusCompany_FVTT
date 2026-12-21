@@ -131,3 +131,36 @@ test("拖入补货复制物品并保留原件，新物品从剪影开始", async
   assert.notEqual(p.uuid, a.uuid);
   assert.deepEqual([p.x, p.y, p.revealed], [9, 4, false]);
 });
+
+test("拖放整堆直接拾取，按落点区分主物品栏和容器，右键仍能选数量", async (t) => {
+  globalThis.ActorSheet = globalThis.ItemSheet = globalThis.Application = globalThis.Item = class {};
+  globalThis.foundry = { abstract: { TypeDataModel: class {} }, utils: { escapeHTML: String } };
+  const { LimbusFullscreenLootSheet } = await import("../module/sheets/fullscreen-loot.mjs");
+  const { GridDnD } = await import("../module/helpers/grid-dnd.mjs");
+  const loot = actor("loot"), item = loot.add(), pc = actor("character");
+  pc.isOwner = true;
+  const requests = [];
+  globalThis.game = {
+    user: { id: "player" }, users: [{ isGM: true, active: true }],
+    socket: { emit: (_, msg) => requests.push(msg) },
+  };
+  let drop, area, choose;
+  t.mock.method(GridDnD, "register", (_, adapter) => { drop = adapter.onRelease; });
+  globalThis.document = {
+    elementFromPoint: () => ({ closest: selector => selector === area || selector === '[data-ui="customer"]' }),
+  };
+  const sheet = Object.assign(Object.create(LimbusFullscreenLootSheet.prototype), {
+    actor: loot, _grids: { loot: {}, bag: { actor: pc } }, _inventoryBox: "box",
+    _root: { contains: () => true }, _dialog: (_, __, callback) => { choose = callback; },
+  });
+  sheet._bindGrid({ dataset: { grid: "loot" } });
+  for (area of ['[data-ui="vitals"]', '[data-grid="bag"]', ".lc-inline-box .lc-box-grid"])
+    drop(at(item), { ok: true, x: 2, y: 3 }, true, {});
+  assert.equal(choose, undefined);
+  assert.deepEqual(requests.map(m => [m.boxUuid, m.quantity]), [[null, 4], ["box", 4]]);
+  assert.deepEqual(requests[0].target, { x: 2, y: 3, rotated: true });
+  sheet._pickup(item.uuid, { chooseQuantity: true });
+  assert.equal(requests.length, 2);
+  choose({ get: () => "2" });
+  assert.equal(requests[2].quantity, 2);
+});

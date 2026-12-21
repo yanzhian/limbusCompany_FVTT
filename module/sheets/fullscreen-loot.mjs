@@ -266,7 +266,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
         this._details();
         return;
       }
-      if (!v.restocking && !masked && (e.ctrlKey || e.metaKey)) return this._pickup(uuid, true);
+      if (!v.restocking && !masked && (e.ctrlKey || e.metaKey)) return this._pickup(uuid, { boxUuid: this._inventoryBox });
       v.selected = uuid;
       for (const t of this._el.lootView.querySelectorAll(".tile")) t.setAttribute("aria-pressed", t === tile);
     };
@@ -283,7 +283,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       inventoryMenu(e, item, {
         key: side,
         split: loot && !game.user.isGM ? false : undefined,
-        extra: loot && !v.restocking ? [["拾取", "box-open", () => this._pickup(uuid, false)]] : [],
+        extra: loot && !v.restocking ? [["拾取", "box-open", () => this._pickup(uuid, { chooseQuantity: true })]] : [],
         remove: loot && game.user.isGM ? () => this._delete(uuid) : null,
       });
     };
@@ -323,7 +323,11 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
         const at = hover?.ok ? { x: hover.x, y: hover.y, rotated: !!p.rotated !== turn } : null;
         const slot = target.closest("[data-slot]");
         if (key === "loot" && target.closest('[data-ui="customer"]')) {
-          this._pickup(p.uuid, false, at, !!target.closest(".lc-inline-box"));
+          // 拖放按落点整堆拾取，打开容器时也允许明确放到主物品栏。
+          const inside = target.closest(".lc-inline-box .lc-box-grid");
+          if (inside || target.closest('[data-grid="bag"]')) {
+            this._pickup(p.uuid, { target: at, boxUuid: inside ? this._inventoryBox : null });
+          }
         } else if (key === "bag" && slot)
           this._wear(itemAt(grid.actor, p.uuid), Number(slot.dataset.slot)).catch(warn);
         else if (at && hover.root === node && (key === "bag" || (this._view.restocking && game.user.isGM))) {
@@ -388,7 +392,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       if (this._scan === scan) this._stop();
     }
   }
-  _pickup(uuid, quick, target = null, inside = false) {
+  _pickup(uuid, { chooseQuantity = false, target = null, boxUuid = null } = {}) {
     const player = this._grids.bag?.actor,
       item = itemAt(this.actor, uuid);
     if (!player?.isOwner || !item) return ui.notifications.warn("请选择可操作的角色。");
@@ -400,7 +404,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       itemUuid: uuid,
       userId: game.user.id,
       charId: player.id,
-      boxUuid: quick || inside ? this._inventoryBox : null,
+      boxUuid,
       target,
     };
     const take = (quantity) => {
@@ -408,7 +412,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       if (game.user.isGM) return LimbusLootSheet.handleSocketMsg({ ...msg, quantity }, true);
       game.socket.emit("system.limbusCompany_FVTT", { ...msg, quantity });
     };
-    if (quick) return take(max);
+    if (!chooseQuantity) return take(max);
     this._dialog(
       "拾取战利品",
       `<p>${esc(item.name)} → ${esc(player.name)}</p><label>数量<input name="qty" type="number" min="1" max="${max}" value="${max}" ${item.system.stackable ? "" : "readonly"}></label>`,
