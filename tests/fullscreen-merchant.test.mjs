@@ -36,6 +36,7 @@ function actor(type) {
   const items = new Docs();
   const doc = {
     id: type,
+    uuid: "Actor." + type,
     type,
     items,
     isOwner: true,
@@ -59,7 +60,7 @@ function actor(type) {
     },
     checkStellarCost: (_, refund = 0) => ({ current: 24 + refund, max: 35 }),
     add(data = {}) {
-      const id = "it" + ++serial;
+      const id = data._id ?? "it" + ++serial;
       const item = {
         id,
         uuid: "Actor." + type + ".Item." + id,
@@ -206,6 +207,8 @@ test("出售装备清空装备位并退星光，购买容器重写内部物品 U
   assert.equal(player.system.stellarMotes.value, 27);
   assert.equal(player.system.currency, 250);
   const child = shop.add();
+  let copyId = 0;
+  foundry.utils = { ...foundry.utils, randomID: () => "copy" + ++copyId };
   const box = shop.add({ type: "container", system: { stackable: false, contents: [{ uuid: child.uuid }] } });
   shop.system.shelfContents.push({ uuid: box.uuid, x: 3, y: 0, w: 1, h: 1, price: 50 });
   await settleQuote(shop, player, { type: "merchantBuy", itemUuid: box.uuid, qty: 1, unit: 40 }, prices);

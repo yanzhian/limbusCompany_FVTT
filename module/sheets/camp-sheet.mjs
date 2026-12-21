@@ -64,6 +64,17 @@ export class LimbusCampSheet extends ActorSheet {
     });
   }
 
+  _scheduleInventoryRefresh() {
+    // 一次批量创建仍会为每个物品触发钩子，合并全局监听和本窗口监听。
+    if (this._inventoryFrame != null) return;
+    this._inventoryFrame = requestAnimationFrame(() => {
+      this._inventoryFrame = null;
+      if (!this.rendered || this._closingCamp) return;
+      if (GridDnD.dragging) return this._scheduleInventoryRefresh();
+      this.render(false);
+    });
+  }
+
   /**
    * 左栏角色背包的实时刷新。
    * 营地卡渲染的是**另一个 Actor**（玩家自己的角色）的背包，Foundry 只会在
@@ -79,8 +90,7 @@ export class LimbusCampSheet extends ActorSheet {
       // 物品：看它属于谁；Actor：看是不是那个角色
       const ownerId = doc?.parent?.id ?? doc?.id;
       if (ownerId !== charId) return;
-      if (GridDnD.dragging) return;          // 拖动中不打断，松手后自然会渲染
-      this.render(false);
+      this._scheduleInventoryRefresh();
     };
     this._charWatchIds = {
       updateActor:  Hooks.on("updateActor",  rerender),
@@ -92,6 +102,8 @@ export class LimbusCampSheet extends ActorSheet {
 
   /** @override */
   async close(options = {}) {
+    if (this._inventoryFrame != null) cancelAnimationFrame(this._inventoryFrame);
+    this._inventoryFrame = null;
     for (const [hook, id] of Object.entries(this._charWatchIds ?? {})) Hooks.off(hook, id);
     this._charWatchIds = null;
     this._onCgTileHoverEnd(null, true);   // 收走还钉着的 Title 卡（可能被锁定）

@@ -90,27 +90,51 @@ export function sameStack(a, b) {
     a.system.rarity === b.system.rarity && !b.system.infinite && !a.system.infinite && b.type !== "container";
 }
 
-// 复制整个容器树，子物品先落地以重写 UUID。目标放置成功后才移除源物品。
-export async function copyTree(item, target, quantity, copies, originals, seen = new Set()) {
-  if (!item || seen.has(item.uuid)) throw Error("容器内有失效或重复的物品，已取消转移。");
-  seen.add(item.uuid);
-  const data = item.toObject();
-  delete data._id;
-  if (quantity != null) {
-    data.system.quantity = quantity;
-    if (data.flags?.[SYSTEM]) delete data.flags[SYSTEM].campPinned;
-  }
-  if (item.type === "container") {
-    for (const p of data.system.contents) {
-      const child = byUuid(item.parent, p.uuid);
-      p.uuid = (await copyTree(child, target, null, copies, originals, seen)).uuid;
+// 在本地校验整个容器树，预分配目标 ID。一次写入所有物品，避免逐件等待服务器回传。
+export async function copyTree(item, target, quantity, copies, originals) {
+  const batch = item?.type === "container" && item.system.contents.length > 0;
+  const seen = new Set(), ids = new Set(), docs = [], sourceIds = [];
+  function collect(doc) {
+    if (!doc || seen.has(doc.uuid)) throw Error("容器内有失效或重复的物品，已取消转移。");
+    seen.add(doc.uuid);
+    const data = doc.toObject();
+    delete data._id;
+    if (batch) {
+      const id = foundry.utils.randomID();
+      if (target.items.has(id) || ids.has(id)) throw Error("物品编号冲突，请重试。");
+      ids.add(id);
+      data._id = id;
     }
+    if (doc.type === "container") {
+      for (const p of data.system.contents) {
+        const child = collect(byUuid(doc.parent, p.uuid));
+        p.uuid = target.uuid + ".Item." + child._id;
+      }
+    }
+    docs.push(data);
+    sourceIds.push(doc.id);
+    return data;
   }
-  const [created] = await target.createEmbeddedDocuments("Item", [data]);
-  if (!created) throw Error("目标角色未能接收物品。");
-  copies.push(created.id);
-  originals.push(item.id);
-  return created;
+  const root = collect(item);
+  if (quantity != null) {
+    root.system.quantity = quantity;
+    if (root.flags?.[SYSTEM]) delete root.flags[SYSTEM].campPinned;
+  }
+
+  let created;
+  try {
+    created = await target.createEmbeddedDocuments("Item", docs, { keepId: batch });
+  } catch (error) {
+    // 部分写入后抛错时，将已经落地的副本交给调用方统一回滚。
+    for (const id of ids) if (target.items.has(id)) copies.push(id);
+    throw error;
+  }
+  const received = new Map(created.map(doc => [doc.id, doc]));
+  copies.push(...received.keys());
+  if (received.size !== docs.length || (batch && [...ids].some(id => !received.has(id))))
+    throw Error("目标角色未能完整接收物品。");
+  originals.push(...sourceIds);
+  return batch ? received.get(root._id) : created[0];
 }
 
 const previous = new Map();

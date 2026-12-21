@@ -329,8 +329,17 @@ Hooks.once("ready", () => {
   for (const hook of ["deleteActor", "deleteToken"]) {
     Hooks.on(hook, () => QuickActionHUD.onControlToken());
   }
+  const pendingItemHUD = new Set();
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
-    Hooks.on(hook, item => { if (item.parent) QuickActionHUD.onActorUpdate(item.parent); });
+    Hooks.on(hook, item => {
+      const actor = item.parent;
+      if (!actor || pendingItemHUD.has(actor)) return;
+      pendingItemHUD.add(actor);
+      queueMicrotask(() => {
+        pendingItemHUD.delete(actor);
+        QuickActionHUD.onActorUpdate(actor);
+      });
+    });
   }
   Hooks.on("updateSetting", setting => {
     if (setting.key === "limbusCompany_FVTT.globalSins") QuickActionHUD.onCombatChange();
@@ -743,7 +752,7 @@ Hooks.on("updateActor", (actor, changed, options) => {
 const _refreshOpenCampSheets = (item) => {
   if (item?.parent?.type !== "character") return;
   for (const app of Object.values(ui.windows)) {
-    if (app instanceof LimbusCampSheet) app.render(false);
+    if (app instanceof LimbusCampSheet) app._scheduleInventoryRefresh();
   }
 };
 Hooks.on("createItem", _refreshOpenCampSheets);

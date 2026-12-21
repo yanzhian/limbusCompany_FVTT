@@ -49,6 +49,10 @@ test("稀有度罗马数字、直角框、横放和竖放图标使用相同的�
   assert.equal(tileArt("user/custom.png", 3, 1, false).angle, 0);
 });
 
+let nextId = 0;
+const randomID = () => "copy" + ++nextId;
+globalThis.foundry = { utils: { randomID } };
+
 function fixture() {
   let seq = 0;
   class Items extends Map {
@@ -57,17 +61,17 @@ function fixture() {
     [Symbol.iterator]() { return this.values(); }
   }
   const actor = type => ({
-    type, id: type, items: new Items(),
+    type, id: type, uuid: "Actor." + type, items: new Items(),
     system: { warehouseSize: { width: 5, height: 4 }, warehouseContents: [], bagLayout: [] },
     async update(data) { for (const [k, v] of Object.entries(data)) this.system[k.split(".")[1]] = v; },
-    async createEmbeddedDocuments(_, docs) { return docs.map(d => add(this, d.name, d.type, d.system)); },
+    async createEmbeddedDocuments(_, docs, opts) { return docs.map(d => add(this, d.name, d.type, d.system, opts?.keepId ? d._id : undefined)); },
     async updateEmbeddedDocuments(_, docs) {
       for (const { _id, ...data } of docs) await this.items.get(_id).update(data);
     },
     async deleteEmbeddedDocuments(_, ids) { for (const id of ids) this.items.delete(id); },
   });
-  const add = (parent, name, type = "material", system = {}) => {
-    const id = String(++seq), uuid = "Actor." + parent.id + ".Item." + id;
+  const add = (parent, name, type = "material", system = {}, id = String(++seq)) => {
+    const uuid = "Actor." + parent.id + ".Item." + id;
     const doc = { parent, name, id, type, uuid, system: { capacity: { w: 1, h: 1 }, stackable: type === "material",
       quantity: 1, contents: [], gridSize: { width: 3, height: 2 }, ...system },
       getFlag() { return this.pin; }, async setFlag(s, k, v) { this.pin = v; },
@@ -189,7 +193,7 @@ test("按数量拆分和合并不丢失数量，写入失败时保留来源", as
 
 async function connectedCamp() {
   globalThis.ActorSheet = globalThis.Application = globalThis.ItemSheet = globalThis.Item = class {};
-  globalThis.foundry = { abstract: { TypeDataModel: class {} }, utils: { deepClone: structuredClone } };
+  globalThis.foundry = { abstract: { TypeDataModel: class {} }, utils: { randomID, deepClone: structuredClone } };
   globalThis.ChatMessage = { create: async () => {} };
   const { LimbusFullscreenCampSheet: Sheet, recipeView } = await import("../module/sheets/fullscreen-camp.mjs");
   const stock = fixture();
@@ -337,4 +341,62 @@ test("仓库满格和原堆写入失败均不丢失或复制物品", async () =>
   assert.equal(item.system.quantity, 5);
   assert.equal(camp.items.size, 1);
   assert.deepEqual(camp.system.warehouseContents, [at(item, 0, 0)]);
+});
+
+test("满箱含嵌套容器往返仓库与背包，每次只创建一批，返回顺序不影响内容物", async () => {
+  const { camp, char, act, add, at } = fixture();
+  const box = add(camp, "建材箱", "container", { gridSize: { width: 8, height: 10 } });
+  const bag = add(camp, "袋", "container");
+  bag.system.contents = [at(add(camp, "布料", "material", { quantity: 12 }), 1, 1)];
+  box.system.contents = Array.from({ length: 80 }, (_, i) =>
+    at(i ? add(camp, "木材" + i) : bag, i % 8, Math.floor(i / 8)));
+  camp.system.warehouseContents = [at(box, 0, 0)];
+  const calls = [];
+  for (const actor of [camp, char]) {
+    const create = actor.createEmbeddedDocuments;
+    actor.createEmbeddedDocuments = async function (type, docs, opts) {
+      calls.push(docs.length);
+      return (await create.call(this, type, docs, opts)).reverse();
+    };
+  }
+  const child = (parent, i) => parent.parent.items.get(parent.system.contents[i].uuid.split(".").pop());
+  for (const [from, to, src, dst] of [["wh", "bag", camp, char], ["bag", "wh", char, camp]]) {
+    const uuid = campGrid(camp, char, from).list[0].uuid;
+    await act({ from, to, uuid });
+    assert.equal(src.items.size, 0);
+    assert.equal(dst.items.size, 82);
+    const list = campGrid(camp, char, to).list;
+    assert.equal(list.length, 1);
+    const received = dst.items.get(list[0].uuid.split(".").pop());
+    assert.equal(child(child(received, 0), 0).system.quantity, 12);
+    assert.deepEqual(received.system.contents[79], at(child(received, 79), 7, 9));
+    assert.equal(child(received, 79).name, "木材79");
+  }
+  assert.deepEqual(calls, [82, 82]);
+});
+
+test("重复引用在写入前拒绝，部分创建或中途抛错时清除副本并保留原箱", async () => {
+  const { camp, char, act, add, at } = fixture();
+  const box = add(camp, "箱", "container");
+  const item = add(camp, "木材");
+  const move = () => act({ uuid: box.uuid, to: "bag" });
+  camp.system.warehouseContents = [at(box, 0, 0)];
+  box.system.contents = [at(item, 0, 0), at(item, 1, 0)];
+  const create = char.createEmbeddedDocuments;
+  let calls = 0;
+  char.createEmbeddedDocuments = async function (type, docs, opts) {
+    const partial = await create.call(this, type, docs.slice(0, 1), opts);
+    if (++calls === 2) throw Error("写入中断");
+    return partial;
+  };
+  await assert.rejects(move(), /重复/);
+  assert.equal(calls, 0);
+  box.system.contents.pop();
+  await assert.rejects(move(), /完整接收/);
+  assert.equal(char.items.size, 0);
+  await assert.rejects(move(), /写入中断/);
+  assert.equal(char.items.size, 0);
+  assert.equal(camp.items.size, 2);
+  assert.deepEqual(box.system.contents, [at(item, 0, 0)]);
+  assert.deepEqual(camp.system.warehouseContents, [at(box, 0, 0)]);
 });

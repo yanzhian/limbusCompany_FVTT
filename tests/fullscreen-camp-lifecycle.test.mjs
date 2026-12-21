@@ -274,3 +274,18 @@ test("打开营地主动播放三倍篝火，缩放与裁切同步，窗口变�
   await replay;
   assert.ok(!stage.inert && !stage.style["clip-path"] && layer.hidden);
 });
+
+test("整箱转移的连续物品通知每帧只刷新一次，关闭时取消未执行的刷新", async t => {
+  const tick = animationClock(t);
+  const sheet = new LimbusFullscreenCampSheet();
+  sheet.rendered = true;
+  sheet.render = t.mock.fn();
+  for (let i = 0; i < 82; i++) sheet._scheduleInventoryRefresh();
+  assert.equal(sheet.render.mock.callCount(), 0);
+  tick();
+  assert.equal(sheet.render.mock.callCount(), 1);
+  sheet._scheduleInventoryRefresh();
+  await sheet.close();
+  tick();
+  assert.equal(sheet.render.mock.callCount(), 1);
+});
