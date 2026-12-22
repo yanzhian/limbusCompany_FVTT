@@ -152,7 +152,7 @@ export class SquadHUD extends Application {
       return {
         id: actor.id, name: actor.name, img: actor.img,
         hp:  { value: hpVal,  max: hpMax,  pct: hpPct,  cls: hpClass  },
-        san: { value: sanVal, pct: sanPct, cls: sanClass, color: sanityColors(sanVal).bg },
+        san: actor.hasSanity === false ? null : { value: sanVal, pct: sanPct, cls: sanClass, color: sanityColors(sanVal).bg },
         apCoins, buffs,
       };
     });

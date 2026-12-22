@@ -12,7 +12,7 @@ const slotOf = (actor, item) =>
 export const withPlayerPanel = (Base) =>
   class extends Base {
     _myChar() {
-      const players = owned();
+      const players = owned().filter(actor => actor !== this.actor);
       return (
         players.find((a) => a.id === this._view.charId) ??
         players.find((a) => a.id === game.user.character?.id) ??
@@ -31,8 +31,9 @@ export const withPlayerPanel = (Base) =>
       return {
         ...ctx,
         stats,
+        noSanity: player.hasSanity === false,
         sanityColor: sanityColors(stats.sanity?.value).bg,
-        origin: background?.system.subtitle?.trim() || background?.name,
+        origin: player.hasSanity === false ? "" : background?.system.subtitle?.trim() || background?.name,
         xp: pct(stats.xp.value, stats.xp.next),
         hp: pct(stats.hp.value, stats.hp.max),
         marks: chaosMarks(stats),

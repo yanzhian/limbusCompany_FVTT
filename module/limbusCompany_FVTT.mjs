@@ -27,6 +27,8 @@ import {
   PanicData,
   BackgroundData,
 } from "./documents/item.mjs";
+import { LimbusFullscreenNPCSheet } from "./sheets/fullscreen-npc.mjs";
+import { applyObservation, isCreature, isRemains } from "./helpers/npc.mjs";
 import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
@@ -173,6 +175,11 @@ Hooks.once("init", () => {
     makeDefault: false,
     label:       "LIMBUSCOMPANY.Sheet.CharacterFullscreen",
   });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["character"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+  Hooks.on("createChatMessage", applyObservation);
 
   Actors.registerSheet("limbusCompany_FVTT", LimbusMerchantSheet, {
     types:       ["merchant"],
@@ -596,12 +603,12 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       // 只落挂在后面那几份
       if (damage > 0 || !(flags.unbreakable || flags.extraDmg)) {
         await ClashManager.handleApplyDamage(targetActorId, damage, flags.takeEffects ?? [],
-          flags.attackerId ?? "");
+          flags.attackerId ?? "", flags.weightSpread ?? flags.directRedo?.initFlags);
       }
       // 【不可摧毁】拼点失败反击：和拼点伤害同一个按钮一起结算
       const ub = flags.unbreakable;
       if (ub?.targetActorId && (ub.damage ?? 0) > 0) {
-        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "");
+        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "", ub);
       }
       // [追加伤害]：时间上在主伤害之后，排在最后记账
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
@@ -639,8 +646,8 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
       // 反击是一次交锋两边同时挨打：各自的伤害来源就是对面
-      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "");
-      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "");
+      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "", flags.hitDef);
+      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "", flags.hitAtk);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -669,7 +676,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
-      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "");
+      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "", flags);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -932,7 +939,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
     await actor.update({ "system.buffs": updatedBuffs });
 
     // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 0
-    if (panicWasActive && !panicActivating) {
+    if (!isCreature(actor) && panicWasActive && !panicActivating) {
       await actor.update({ "system.sanity.value": SANITY.base });
       endMsgs.push({
         trigger: "回合结束时", itemName: "恐慌结束",
@@ -942,7 +949,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
 
     // 恐慌 BUFF 本回合首次激活：公告并触发恐慌卡效果
     // （具体效果如清空 AP 由恐慌卡的「恐慌触发时」activities 配置）
-    if (panicActivating) {
+    if (!isCreature(actor) && panicActivating) {
       endMsgs.push({
         trigger: "回合结束时", itemName: "陷入恐慌",
         msgs: [`<strong>${actor.name}</strong>【陷入恐慌】！无法使用基础及守备技能，`
@@ -1200,7 +1207,7 @@ function _installTokenDoubleClickOpenActorSheet() {
       const baseActorId = this.document?.actorId ?? tokenActor?.id;
       const baseActor = game.actors?.get(baseActorId) ?? tokenActor;
 
-      if (baseActor?.type === "character" && baseActor.testUserPermission(game.user, "OBSERVER")) {
+      if (baseActor?.type === "character" && (baseActor.testUserPermission(game.user, "OBSERVER") || isCreature(baseActor) || isRemains(baseActor))) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
         this.release?.();
@@ -1233,7 +1240,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 自带一份 actor 副本，type 一样，但取原型更稳）
   const _isFacility = (tokenObj) => {
     const base = game.actors?.get(tokenObj.document?.actorId) ?? tokenObj.actor;
-    return ["loot", "camp", "merchant"].includes(base?.type);
+    return ["loot", "camp", "merchant"].includes(base?.type) || isCreature(base) || isRemains(base);
   };
   tokenProto.__limbusIsFacility = _isFacility;
 
@@ -1285,9 +1292,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 这就是"根本点不到那个 Token"。每次刷新后把设施 Token 重新打开成可交互。
   Hooks.on("refreshToken", (token) => {
     try {
-      if (!_isFacility(token)) return;
-      if (token.eventMode === "none") token.eventMode = "static";
-      token.cursor = "pointer";
+      _wireFacilityToken(token);
     } catch { /* 刷新期取不到 actor 就算了，下一帧还会再来 */ }
   });
 
@@ -1301,12 +1306,30 @@ function _installTokenDoubleClickOpenActorSheet() {
    * 所以这里连回调带权限一起换成我们自己的。
    */
   const _wireFacilityToken = (t) => {
-    if (!_isFacility(t)) return;
+    if (!_isFacility(t)) {
+      // NPC 复活或切回普通模式后，交回原有控制与双击权限。
+      t.mouseInteractionManager?.__limbusUnwireNPC?.();
+      return;
+    }
+    const { eventMode, cursor } = t;
     if (t.eventMode === "none") t.eventMode = "static";
     t.cursor = "pointer";
 
     const mim = t.mouseInteractionManager;
     if (!mim || mim.__limbusFacilityWired) return;
+    if (t.actor?.type === "character") {
+      const keys = ["clickLeft", "clickLeft2", "hoverIn", "dragStart"];
+      const permissions = keys.map(k => mim.permissions?.[k]);
+      const doubleClick = mim.callbacks?.clickLeft2;
+      mim.__limbusUnwireNPC = () => {
+        if (mim.permissions) keys.forEach((k,i) => { mim.permissions[k] = permissions[i]; });
+        if (mim.callbacks) mim.callbacks.clickLeft2 = doubleClick;
+        t.eventMode = eventMode;
+        t.cursor = cursor;
+        delete mim.__limbusFacilityWired;
+        delete mim.__limbusUnwireNPC;
+      };
+    }
     if (mim.permissions) {
       mim.permissions.clickLeft  = () => true;
       mim.permissions.clickLeft2 = () => true;
@@ -1329,6 +1352,11 @@ function _installTokenDoubleClickOpenActorSheet() {
     }
     mim.__limbusFacilityWired = true;
   };
+
+  Hooks.on("updateActor", (actor, changed) => {
+    if (actor.type !== "character" || !(changed.system?.hp || changed.flags?.limbusCompany_FVTT?.npcCreature != null || changed.flags?.core)) return;
+    for (const token of actor.getActiveTokens(false)) _wireFacilityToken(token);
+  });
 
   // 进场景时先扫一遍：refreshToken 只在"有变化"时触发，
   // 已经画好躺在那儿的设施 Token 等不到它。

@@ -258,7 +258,7 @@ export class TokenRingHUD {
     const state = {
       hp: Math.round(sys.hp?.value ?? 0),
       max: sys.hp?.max ?? 1,
-      san: clampSanity(sys.sanity?.value),
+      san: actor.hasSanity === false ? null : clampSanity(sys.sanity?.value),
     };
     const thresholds = (sys.chaosThresholds ?? []).map(t => ({
       percent: Math.max(0, Math.min(100, t.percent ?? 0)), triggered: !!t.triggered,
@@ -700,7 +700,7 @@ function ringPainter(g, unit) {
       "#260f08",
       "#ff542875",
     );
-    sanity(state);
+    if (state.san != null) sanity(state);
   }
   function badge(value, x, y, side) {
     const n = Math.round(value);

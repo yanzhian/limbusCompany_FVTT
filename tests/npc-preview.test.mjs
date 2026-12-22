@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { canPlace, autoPlace } from '../module/helpers/grid-layout.mjs';
 import { openRemains, panelOnOpen } from '../tools/npc-preview/session.mjs';
 
-import { newObservation, observe, disclosed, revealDamage } from '../tools/npc-preview/observation.mjs';
+import { newObservation, observe, disclosed, revealDamage } from '../module/helpers/observation.mjs';
 
 const load = (file) => readFileSync(new URL('../tools/' + file, import.meta.url), 'utf8');
 const { sampleNPC, arrange } = runInNewContext(

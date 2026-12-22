@@ -56,7 +56,7 @@ function bindPortrait(sheet, el) {
     const shown = portraitVisible.has(actor.uuid);
     el["portrait-layer"].hidden = !shown;
     el.portrait.setAttribute("aria-pressed", shown);
-    el.portrait.title = shown ? "隐藏玩家头像" : "显示玩家头像";
+    el.portrait.title = shown ? "隐藏立绘" : "显示立绘";
     art.disabled = !shown || !sheet.isEditable || !sheet._editUnlocked;
     if (art.disabled) drag = null;
     position();
@@ -185,7 +185,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       canAdvance: this.isEditable && system.xp.next > 0 && system.xp.value >= system.xp.next,
       physical: ["slash", "blunt", "pierce"].map((key) =>
         resistance({
-          value: data.displayResistances[key],
+          key, value: data.displayResistances[key],
           label: config.CATEGORY_LABELS_ZH[key],
           icon: config.CATEGORY_ICON_PATHS[key],
         }),
@@ -254,7 +254,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
   async _renderFullscreen(force, options) {
     // V1 渲染状态和窗口是否已经播放过入场动画是两件事。
     const first = !this._watchIds;
-    const snapshot = first ? captureSheetView(this.actor, options.limbusToken ?? this.token?.object) : null;
+    const snapshot = first ? captureSheetView(this.actor, options.limbusToken ?? this.token?.object, undefined, this.mirrored ? "npc" : "character") : null;
     if (first && force) {
       try {
         await Promise.all([ensureFullscreenStyles(), ensureInventoryBoxStyles()]);
@@ -391,7 +391,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
     root.addEventListener("submit", (event) => event.preventDefault());
     const syncPortrait = bindPortrait(this, el);
     this._bindToolbar(root, el, syncPortrait);
-    const refresh = bindCatalog(this, root, el, this._fsData, this._catalog);
+    const refresh = this._bindCatalog(root, el);
     const tabs = [...root.querySelectorAll('[role="tab"]')];
     const select = (page) => {
       if (this.page !== page) this._catalog.filtering = false;
@@ -412,7 +412,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       tab.onkeydown = (e) => {
         if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
         e.preventDefault();
-        const next = tabs[(i + (e.key === "ArrowLeft" ? 3 : 1)) % 4];
+        const next = tabs[(i + (e.key === "ArrowLeft" ? tabs.length - 1 : 1)) % tabs.length];
         next.focus();
         next.click();
       };
@@ -428,9 +428,13 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
         event.target.click();
       }
     });
-    bindInventoryBox(this, root, root.querySelector(".inv-equipment"), this.actor, "[data-bag][data-doc]");
+    if (!this._fsData.observing) bindInventoryBox(this, root, root.querySelector(".inv-equipment"), this.actor, "[data-bag][data-doc]");
     this._bindDocuments(root);
-    if (this.isEditable) this._bindDrops(root);
+    if (this.isEditable && !this._fsData.observing) this._bindDrops(root);
+  }
+
+  _bindCatalog(root, el) {
+    return bindCatalog(this, root, el, this._fsData, this._catalog);
   }
 
   _bindToolbar(root, el, syncPortrait) {
@@ -444,8 +448,8 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       // 左侧场景透过表单显示。锁定的头像也会透传点击，不能误当成场景。
       if (!el["portrait-layer"].hidden || event.button !== 0) return;
       if (event.target !== root && !event.target.matches(".lc-effects")) return;
-      const { right, top } = root.querySelector(".lc-bottom").getBoundingClientRect();
-      if (event.clientX < right && event.clientY < top) closeSheet(event);
+      const { left, right, top } = root.querySelector(".lc-bottom").getBoundingClientRect();
+      if (event.clientX >= left && event.clientX < right && event.clientY < top) closeSheet(event);
     });
     el.uuid.onclick = async () => {
       try {
@@ -555,6 +559,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
           right.left - 0.108 * right.width - width / 2,
           right.left + 0.073 * right.width - width,
         );
+        if (this.mirrored) left = right.right + right.width * 0.035;
         let top = Math.min(bottom * 0.64 - height / 2, bottom - height - 8);
         if (buffName) {
           left = event.clientX - width - 12;

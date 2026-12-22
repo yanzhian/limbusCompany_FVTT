@@ -389,6 +389,7 @@ export class QuickActionHUD extends Application {
       chaosLines,
       panicFear:      sys.panicCounters?.fear    ?? 0,
       panicResolve:   sys.panicCounters?.resolve ?? 0,
+      noSanity:       actor.hasSanity === false,
       sanValue:       sanValue,
       sanColor:       sanColors.bg,
       sanBorder:      sanColors.border,

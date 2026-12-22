@@ -33,7 +33,7 @@
         <button type="button" data-panel="status">战斗状态</button>
         {{#if isEditable}}
         <button type="button" data-panel="editor" disabled>编辑角色资料</button>
-        <button type="button" class="learn-points-btn">学习等级</button>
+        {{#unless observing}}<button type="button" class="learn-points-btn">学习等级</button>{{/unless}}
         <button type="button" class="long-rest-btn">长休</button>
         <button type="button" class="roll-initiative-btn">掷先攻</button>
         <button type="button" class="combat-activate-btn">激活战斗</button>
@@ -102,7 +102,7 @@
             <h2 class="lc-label">抗性信息</h2>
             <div class="lc-values lc-damage">
               {{#each physical}}
-              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{text}}<br>[x{{value}}]</b></span>
+              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{#if unknown}}???{{else}}{{text}}<br>[x{{value}}]{{/if}}</b></span>
               {{/each}}
             </div>
           </div>
@@ -110,7 +110,7 @@
         <div class="lc-sins">
           <div class="lc-values" aria-label="罪孽抗性">
               {{#each sins}}
-              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{text}}<br>[x{{value}}]</b></span>
+              <span class="{{style}}" title="{{label}}"><img src="{{icon}}" alt="{{label}}"><b>{{#if unknown}}???{{else}}{{text}}<br>[x{{value}}]{{/if}}</b></span>
               {{/each}}
           </div>
         </div>
@@ -131,7 +131,11 @@
         <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
       </svg>
       <header class="lc-profile">
+        {{#if npcCreature}}
+        <div class="lc-origin" data-observe role="button" tabindex="0">观察等级 <b>{{observationRank}}</b></div>
+        {{else}}
         <div class="lc-origin" data-action="{{#if system.background.uuid}}open-background-item{{else}}open-background-wizard{{/if}}">{{#if backgroundLabel}}{{backgroundLabel}}{{else}}添加背景{{/if}}</div>
+        {{/if}}
         <h1 data-panel="editor">{{actor.name}}</h1>
       </header>
       <div class="lc-vitals">
@@ -153,9 +157,16 @@
             {{/each}}
           </div>
         </div>
+        {{#if npcCreature}}
+        <button type="button" class="observe-button" data-observe>
+          <svg width="28" height="18" aria-hidden="true" viewBox="0 0 28 18"><path d="M1 9Q14 -7 27 9Q14 25 1 9Z"/><circle cx="14" cy="9" r="4"/></svg>
+          {{#if observationComplete}}观察完成{{else}}感知鉴定{{/if}}
+        </button>
+        {{else}}
         <div class="lc-sanity" data-panel="editor">
           <div class="lc-line"><b><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Sanity.webp" alt="">理智值</b><strong style="--san-color:{{sanityColor}}">{{system.sanity.value}}</strong></div>
         </div>
+        {{/if}}
       </div>
 
       <div class="lc-tabs" role="tablist" aria-label="角色卡分页">
@@ -175,24 +186,29 @@
             </section>
             {{#if gear.length}}
             <section class="lc-row" data-ui="gear-row"><h2>装备</h2><div data-ui="gear-slots" class="lc-slots">
-              {{#each gear}}<span data-doc="{{itemId}}"><img src="{{item.img}}" alt="{{item.name}}"></span>{{/each}}
+              {{#each gear}}
+              {{#if unknown}}<button type="button" class="unknown-doc" data-observe="{{itemId}}">???</button>
+              {{else}}<span data-doc="{{itemId}}"><img src="{{item.img}}" alt="{{item.name}}"></span>{{/if}}
+              {{/each}}
             </div></section>
             {{/if}}
             {{#if grouped.length}}
             <section class="lc-row" data-ui="skill-row"><h2>技能</h2><div data-ui="skill-slots" class="lc-slots">
               {{#each grouped}}
-              <span data-doc="{{itemId}}" data-frame style="--sin-frame:url('{{frameImg}}')">
+              {{#if unknown}}<button type="button" class="unknown-doc" data-observe="{{itemId}}">???</button>
+              {{else}}<span data-doc="{{itemId}}" data-frame style="--sin-frame:url('{{frameImg}}')">
                 <img src="{{item.img}}" alt="{{item.name}}"><b class="skill-count">×{{count}}</b>
-              </span>
+              </span>{{/if}}
               {{/each}}
             </div></section>
             {{/if}}
             {{#if hasEgo}}
             <section class="lc-row" data-ui="ego-row" aria-label="E.G.O 技能"><div data-ui="ego-slots">
               {{#each egoSkills}}
-              <div class="ego-cell" data-grade="{{grade}}" {{#if item}}data-doc="{{itemId}}"{{/if}}>
+              {{#if unknown}}<button type="button" class="unknown-doc" data-observe="{{itemId}}">???</button>
+              {{else}}<div class="ego-cell" data-grade="{{grade}}" {{#if item}}data-doc="{{itemId}}"{{/if}}>
                 {{#if item}}<img src="{{item.img}}" alt="{{item.name}}">{{/if}}<b>{{gradeName}}</b>
-              </div>
+              </div>{{/if}}
               {{/each}}
             </div></section>
             {{/if}}
@@ -306,6 +322,7 @@
             </footer>
           </div>
         </aside>
+        {{#unless npcCreature}}
         <section data-ui="pane-4" role="tabpanel" tabindex="0" {{#unless (eq sheetPage 4)}}hidden{{/unless}}>
           <div class="pc-body">
             <div class="pc-heading"><h2>恐慌鉴定</h2></div>
@@ -341,12 +358,13 @@
             </section>
           </div>
         </section>
+        {{/unless}}
       </div>
-      {{#if isEditable}}
+      {{#unless npcCreature}}{{#if isEditable}}
       <footer data-ui="pc-foot" hidden>
         <button type="button" data-ui="pc-roll">恐慌鉴定</button>
       </footer>
-      {{/if}}
+      {{/if}}{{/unless}}
       <footer data-ui="inventory-foot" hidden>
         <span data-panel="editor" title="货币"><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/眼.webp" alt="眼">{{system.currency}}</span>
         <span><img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Starlight.webp" alt="星芒"><b class="footer-stellar-val">{{footerStellarVal}}</b><em>/{{footerStellarMax}}</em></span>

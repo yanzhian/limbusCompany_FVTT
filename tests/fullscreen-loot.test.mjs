@@ -164,3 +164,43 @@ test("拖放整堆直接拾取，按落点区分主物品栏和容器，右键�
   choose({ get: () => "2" });
   assert.equal(requests[2].quantity, 2);
 });
+
+test("死亡 NPC 搜索和拾取使用真实库存，装备只出现一次，容器内容不单列，复活后拒绝旧请求", async () => {
+  const npc = actor("character");
+  const pc = actor("character");
+  npc.id = "npc";
+  npc.flags = { core: { sheetClass: "limbusCompany_FVTT.LimbusFullscreenNPCSheet" } };
+  npc.system.hp = { value: 0 };
+  const known = [];
+  npc.getFlag = (ns, key) => (key === "npcSearched" ? known : undefined);
+  const sword = npc.add("剑", 1);
+  sword.type = "equipment";
+  npc.system.equipment = { slot1: sword.id };
+  npc.unequipFromGrid = async (slot) => {
+    npc.system.equipment["slot" + slot] = null;
+  };
+  const box = npc.add("工具箱", 1, true);
+  const cloth = npc.add();
+  box.system.contents = [at(cloth)];
+  const grid = () => campGrid(npc, null, "loot");
+  assert.deepEqual(
+    grid().list.map((t) => t.uuid),
+    [sword.uuid, box.uuid],
+  );
+  const req = { itemUuid: sword.uuid, quantity: 1 };
+  await assert.rejects(takeLoot(npc, pc, user, req), /搜索/);
+  known.push(sword.id, box.id);
+  await assert.rejects(takeLoot(npc, npc, user, req), /角色/);
+  await takeLoot(npc, pc, user, req);
+  assert.equal(npc.system.equipment.slot1, null);
+  assert.deepEqual(
+    grid().list.map((t) => t.uuid),
+    [box.uuid],
+  );
+  assert.equal(grid().list[0].revealed, true);
+  assert.equal(pc.items.size, 1);
+  await assert.rejects(takeLoot(npc, pc, user, req), /取走/);
+  npc.system.hp.value = 5;
+  await assert.rejects(takeLoot(npc, pc, user, { itemUuid: box.uuid, quantity: 1 }), /角色/);
+  assert.equal(npc.items.size, 2);
+});

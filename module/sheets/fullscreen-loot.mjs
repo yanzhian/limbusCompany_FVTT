@@ -1,3 +1,4 @@
+import { isRemains, isLoot } from "../helpers/npc.mjs";
 import { LimbusLootSheet } from "./loot-sheet.mjs";
 import { withPlayerPanel } from "./player-panel.mjs";
 import { bindInventoryBox, inventoryMenu } from "./inventory-ui.mjs";
@@ -43,7 +44,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
   async getData() {
     const v = this._view,
       actor = this.actor,
-      isGM = game.user.isGM,
+      isGM = game.user.isGM && !isRemains(actor),
       player = this._myChar();
     if (!isGM) v.restocking = false;
     if (v.charId !== player?.id) {
@@ -54,7 +55,8 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     this._grids = { loot: campGrid(actor, null, "loot"), bag: player && campGrid(actor, player, "bag") };
     const loot = gridView(this._grids.loot, "lootView", stripeId);
     for (const t of loot.tiles) {
-      t.revealed = v.restocking || !!actor.system.lootContents[t.idx].revealed;
+      t.revealed = v.restocking || !!this._grids.loot.list[t.idx].revealed;
+      if (this._grids.loot.remains) t.worn = false;
       t.selected = t.uuid === v.selected;
       if (!t.revealed)
         Object.assign(t, {
@@ -74,6 +76,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     return this._playerData({
       ...v,
       isGM,
+      manageNPC: game.user.isGM && isRemains(actor),
       actor,
       player,
       loot,
@@ -88,6 +91,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
   }
   async _render(force, options = {}) {
     if (this._closingLoot) return;
+    if (!isLoot(this.actor)) return this.rendered ? this.close() : undefined;
     this._pending = { force: force || this._pending?.force, options: { ...this._pending?.options, ...options } };
     if (this._drawing) return this._drawing;
     this._drawing = this._flush();
@@ -118,7 +122,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       if (this._closingLoot) return;
       if (first && force) {
         this._token = options.limbusToken;
-        this._camera = captureSheetView(this.actor, this._token);
+        this._camera = captureSheetView(this.actor, this._token, undefined, "loot");
       }
       await super._render(force, { ...options, limbusToken: options.limbusToken ?? this._token, animate: false });
       if (!this.rendered || !this._root || this._closingLoot) return;
@@ -282,9 +286,9 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
       this._onTileHoverEnd(true);
       inventoryMenu(e, item, {
         key: side,
-        split: loot && !game.user.isGM ? false : undefined,
+        split: loot && (!game.user.isGM || isRemains(this.actor)) ? false : undefined,
         extra: loot && !v.restocking ? [["拾取", "box-open", () => this._pickup(uuid, { chooseQuantity: true })]] : [],
-        remove: loot && game.user.isGM ? () => this._delete(uuid) : null,
+        remove: loot && game.user.isGM && !isRemains(this.actor) ? () => this._delete(uuid) : null,
       });
     };
     if (masked) return;
@@ -345,7 +349,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
   _scanState() {
     const el = this._el;
     if (!el?.scan) return;
-    const pending = this.actor.system.lootContents.some((p) => !p.revealed && itemAt(this.actor, p.uuid));
+    const pending = this._grids.loot.list.some((p) => !p.revealed && itemAt(this.actor, p.uuid));
     el.scan.disabled = !pending && !this._scan;
     el.scan.textContent = this._scan ? "暂停搜索" : pending ? "连续搜索" : "搜索完成";
     for (const t of el.lootView.querySelectorAll(".unknown"))
@@ -362,7 +366,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     const scan = (this._scan = {});
     try {
       while (this._scan === scan) {
-        const contents = () => this.actor.system.lootContents;
+        const contents = () => isLoot(this.actor) ? campGrid(this.actor, null, "loot").list : [];
         const p = contents().find((p) => !p.revealed && (!first || first === p.uuid) && itemAt(this.actor, p.uuid));
         if (!p) break;
         scan.uuid = p.uuid;
@@ -469,7 +473,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     }
     if (action === "actor") {
       const options = game.actors
-        .filter((a) => a.type === "character" && a.isOwner)
+        .filter((a) => a !== this.actor && a.type === "character" && a.isOwner)
         .map((a) => `<option value="${esc(a.id)}" ${a.id === v.charId ? "selected" : ""}>${esc(a.name)}</option>`);
       if (!options.length) return ui.notifications.warn("没有可用角色。");
       return this._dialog("切换玩家", `<select name="char">${options.join("")}</select>`, (data) => {
@@ -481,6 +485,14 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     if (action === "sort" && this._grids.bag?.actor.isOwner)
       return inventoryAction(this.actor, this._grids.bag.actor, { action: "sort", from: "bag" });
     if (!game.user.isGM) return;
+    if (isRemains(this.actor)) {
+      if (action === "manageNPC") {
+        const token = this._token;
+        await this.close();
+        this.actor.sheet.render(true, { npcManage: true, limbusToken: token });
+      }
+      return;
+    }
     if (action === "stock") return this._stock();
     if (action === "settings") {
       const { gridSize, currency } = this.actor.system;

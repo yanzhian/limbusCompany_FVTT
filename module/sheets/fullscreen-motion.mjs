@@ -3,7 +3,7 @@ export const OPEN_MS = 600;
 export const CLOSE_MS = 420;
 
 /** 在 Foundry 开始渲染前复制坐标值。PIXI 的 pivot、scale 会被平移操作原地修改。 */
-export function captureSheetView(actor, token, view = globalThis.canvas) {
+export function captureSheetView(actor, token, view = globalThis.canvas, layout = actor.type) {
   if (!view?.ready || !view.scene || !view.stage) return null;
   let target = token;
   if (!target) {
@@ -27,8 +27,8 @@ export function captureSheetView(actor, token, view = globalThis.canvas) {
   return {
     sceneId: view.scene.id,
     before: { x: center.x, y: center.y, scale },
-    // 战利品场景位于左下，其他卡片位于左上。
-    focus: { x: target.center.x + width * .25 / zoom, y: target.center.y + height * (actor.type === "loot" ? -.28 : .18) / zoom, scale: zoom },
+    // NPC 场景位于右上，战利品位于左下，玩家与商人位于左上。
+    focus: { x: target.center.x + width * (layout === "npc" ? -.25 : .25) / zoom, y: target.center.y + height * (layout === "loot" ? -.28 : .18) / zoom, scale: zoom },
   };
 }
 
@@ -72,7 +72,7 @@ export function playSheetMotion(sheet, opening, animate = true) {
         const right = root.querySelector(".lc-right");
         const travel = Math.min(1, p / .66);
         const bounce = Math.max(0, (p - .66) / .34);
-        const offset = Math.cos(travel * Math.PI / 2) * (reduced ? 24 : 100);
+        const offset = (sheet.mirrored ? -1 : 1) * Math.cos(travel * Math.PI / 2) * (reduced ? 24 : 100);
         const shake = reduced ? 0 : Math.min(16, window.innerWidth * .009) *
           Math.sin(bounce * Math.PI * 4) * (1 - bounce) ** 2;
         root.dataset.motion = opening ? "opening" : "closing";

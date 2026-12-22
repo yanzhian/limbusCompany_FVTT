@@ -25,6 +25,7 @@ const styles = [
   previewMenuFiles['item-menu.css'],
   embed(read('../../styles/fullscreen-character.css')),
   read('../../styles/fullscreen-loot.css').split('/* 共用确认框 */')[1],
+  read('../../styles/fullscreen-npc.css').replaceAll('.lc-npc-window', '.lc-fullscreen-window'),
   read('npc.css').replaceAll('platform.svg', uri('platform.svg')),
 ].join('\n');
 
@@ -77,7 +78,7 @@ const script = [
   'const renderSheet=Handlebars.template(' + hbs.precompile(template) + ')',
   'const lootPage=' + JSON.stringify(loot),
   inline('session.mjs'),
-  inline('observation.mjs'),
+  inline('../../module/helpers/observation.mjs'),
   inventoryFiles['engine.js'],
   inventoryFiles['icons.js'],
   inventoryFiles['catalog.js'],

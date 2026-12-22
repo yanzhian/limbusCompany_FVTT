@@ -1,3 +1,4 @@
+import { isRemains } from "./npc.mjs";
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "./bag-grid.mjs";
 import { autoPlace, canPlace, makeLockedSet } from "./grid-layout.mjs";
 import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem } from "./container-rules.mjs";
@@ -25,6 +26,13 @@ export function campGrid(camp, char, key) {
     return { key, actor: char, cols: BAG_COLS, rows,
       list: tiles.map(({ uuid, x, y, w, h, rotated }) => ({ uuid, x, y, w, h, rotated })) };
   }
+  if (key === "loot" && isRemains(camp)) {
+    // 遗物直接投影实际背包。只记录已搜索的物品 ID，不复制物品、容器子项或眼。
+    const { tiles, rows } = packBagGrid(getBagItems(camp), 12, 5);
+    const revealed = new Set(camp.getFlag(SYSTEM, "npcSearched") ?? []);
+    return { key, actor: camp, cols: 12, rows, remains: true,
+      list: tiles.map(({ id, uuid, x, y, w, h, rotated }) => ({ uuid, x, y, w, h, rotated, revealed: revealed.has(id) })) };
+  }
   if (key === "loot" && camp?.type === "loot") {
     const {gridSize, lootContents} = camp.system;
     return { key, actor: camp, cols: gridSize.width, rows: gridSize.height, list: lootContents };
@@ -42,6 +50,7 @@ export function campGrid(camp, char, key) {
 
 function write(grid, list) {
   if (grid.box) return grid.box.update({ "system.contents": list });
+  if (grid.remains) return; // 由删除源文档完成转移，复活后仍沿用原背包布局。
   if (grid.key === "loot") return grid.actor.update({ "system.lootContents": list });
   if (grid.key === "wh") return grid.actor.update({ "system.warehouseContents": list });
   return grid.actor.update({ "system.bagLayout": list.map(({ uuid, x, y, rotated }) =>
@@ -221,15 +230,16 @@ export async function inventoryAction(camp, char, msg) {
       await write(dst, [...dst.list, { uuid: stored.uuid, ...spot }]);
       placed = true;
     }
+    if (src.remains && !isRemains(src.actor)) throw Error("该 NPC 已恢复体力。");
     if (partial) {
       await item.update({ "system.quantity": available - split });
       return;
     }
-    if (from === "bag" && item.type === "equipment") {
+    if ((from === "bag" || src.remains) && item.type === "equipment") {
       if (dst.box && !cross) await unequipStoredItem(dst.box, item);
       else {
-        const slot = Object.keys(char.system.equipment ?? {}).find(k => char.system.equipment[k] === item.id);
-        if (slot) await char.unequipFromGrid(Number(slot.slice(4)));
+        const slot = Object.keys(src.actor.system.equipment ?? {}).find(k => src.actor.system.equipment[k] === item.id);
+        if (slot) await src.actor.unequipFromGrid(Number(slot.slice(4)));
       }
     }
     await write(src, rest);

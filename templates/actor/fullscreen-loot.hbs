@@ -36,6 +36,7 @@
           <nav data-ui="menu" hidden>
             {{#unless restocking}}<button type="button" data-act="actor">切换玩家</button>
             <button type="button" data-act="sort">整理背包</button>{{/unless}}
+            {{#if manageNPC}}<button type="button" data-act="manageNPC">管理 NPC 角色卡</button>{{/if}}
             {{#if isGM}}<button type="button" data-act="settings">战利品设置</button>
             <button type="button" data-act="stock">{{#if restocking}}退出补货{{else}}补货模式{{/if}}</button>{{/if}}
             <div data-ui="native"></div>
@@ -91,7 +92,7 @@
               {{#if shield}}<span class="shield" style="left:{{shield.start}}%;width:{{shield.width}}%" title="护盾 {{shield.value}}"></span>{{/if}}
               {{#each marks}}<i style="left:{{percent}}%" class="{{#if triggered}}burned{{/if}}" title="混乱阈值 {{hp}}"></i>{{/each}}
             </div></div>
-          <div class="stat-line sanity"><b>理智值</b><strong style="--san-color:{{sanityColor}}">{{stats.sanity.value}}</strong></div>
+          {{#unless noSanity}}<div class="stat-line sanity"><b>理智值</b><strong style="--san-color:{{sanityColor}}">{{stats.sanity.value}}</strong></div>{{/unless}}
         </div>
         <div data-ui="pockets">
           {{> stock bag}}

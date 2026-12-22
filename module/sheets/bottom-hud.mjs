@@ -255,6 +255,7 @@ export class BottomHUD extends QuickActionHUD {
       mark.style.transform = "rotate("+line.angle+"deg)";
     }
     for (let i=data.chaosLines.length;i<marks.length;i++) marks[i].remove();
+    for (const key of ["sp", "resolve", "panic"]) q(key).toggleAttribute("hidden", !!data.noSanity);
     updateMarkup(q("sp"),`<span>${Number(data.sanValue)}</span>`);
     q("sp").style.background = data.sanColor;
     q("resolve").lastElementChild.textContent = data.panicResolve;
@@ -293,7 +294,7 @@ export class BottomHUD extends QuickActionHUD {
         style="--x:${x}px;--y:${y}px;--sin:${color};--delay:${Math.abs(i-2)*45}ms">
         <span class="medal">${item?`<img src="${escape(item.img)}" alt="">`:"<i>◇</i>"}<b>${grade==="TET"?"TETH":grade}</b></span>
         <strong>${escape(item?.name??"未装备")}</strong>
-        <span class="cost">${item?(item.system.sinCost??[]).map(c=>cost(c.sinType,c.amount)).join("")+`<em>理智 −${Number(item.system.sanityCost??0)}</em>`:""}</span>
+        <span class="cost">${item?(item.system.sinCost??[]).map(c=>cost(c.sinType,c.amount)).join("")+(data.noSanity ? "" : `<em>理智 −${Number(item.system.sanityCost??0)}</em>`):""}</span>
       </button>`;
     }).join(""));
     this._view(this._egoMode?"ego":this._panel);

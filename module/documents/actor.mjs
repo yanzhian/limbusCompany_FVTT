@@ -6,6 +6,7 @@
  *   - LimbusActor    : Actor 文档类（封装游戏逻辑方法）
  */
 
+import { isCreature, isRemains } from "../helpers/npc.mjs";
 import { SANITY, clampSanity } from "../helpers/sanity.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, isTremorFamilyType, TREMOR_DEPENDENT_TYPES } from "../helpers/custom-buffs.mjs";
 import { conversionCostPatch, moveConversionPatch, skillSlotCost, skillSlotId } from "../helpers/skill-stellar.mjs";
@@ -505,6 +506,10 @@ export class LootData extends foundry.abstract.TypeDataModel {
 // ═══════════════════════════════════════════════════════════════════════════
 
 export class LimbusActor extends Actor {
+  get hasSanity() {
+    return !isCreature(this);
+  }
+
 
   // 先于 NumberField 清洗迁移，防止旧 50、95 都被截到 45。
   // 只处理完整旧角色，避免把局部更新中的正数再次减 50。
@@ -520,6 +525,14 @@ export class LimbusActor extends Actor {
 
   // Foundry 的懒迁移只更新内存。首次修改理智时将标记与数值一同写回。
   async _preUpdate(changed, options, user) {
+    if (changed.system?.hp?.value > 0 && isRemains(this) && this.flags?.limbusCompany_FVTT?.npcSearched?.length) {
+      changed.flags ??= {};
+      (changed.flags.limbusCompany_FVTT ??= {}).npcSearched = [];
+    }
+    if (isCreature(this) && changed.system) {
+      delete changed.system.sanity;
+      delete changed.system.panicCounters;
+    }
     const sanity = changed.system?.sanity;
     if (this.type === "character" && sanity?.value != null) sanity.signed = true;
     return super._preUpdate(changed, options, user);
@@ -568,6 +581,8 @@ export class LimbusActor extends Actor {
     systemData.def.total = systemData.def.base + systemData.def.extra;
 
     // 检查恐慌状态
+    // 仅改变派生值，原本的理智仍保存在源数据中，切回普通 NPC 时恢复。
+    if (isCreature(this)) systemData.sanity.value = SANITY.base;
     systemData.isInPanic = systemData.sanity.value <= SANITY.min;
 
     // 统计已装备的基础技能数量
@@ -1324,6 +1339,7 @@ export class LimbusActor extends Actor {
    * @param {number} value
    */
   async setSanity(value) {
+    if (isCreature(this)) return;
     const clamped = clampSanity(value);
     await this._safeUpdateSelf({ "system.sanity.value": clamped });
 
@@ -1352,6 +1368,7 @@ export class LimbusActor extends Actor {
    * 计数清空交由 clearPanicCountersIfTriggered 在下一回合开始时执行）。
    */
   async performPanicCheck() {
+    if (isCreature(this)) return;
     const int = this.system.attributes?.int ?? 0;
     const roll = new Roll("1d10");
     await roll.evaluate();
@@ -1380,6 +1397,7 @@ export class LimbusActor extends Actor {
    * @param {"fear"|"resolve"} side
    */
   async addPanicCounter(side) {
+    if (isCreature(this)) return;
     const cur = this.system.panicCounters?.[side] ?? 0;
     const next = Math.min(3, cur + 1);
     await this._safeUpdateSelf({ [`system.panicCounters.${side}`]: next });
@@ -1392,6 +1410,7 @@ export class LimbusActor extends Actor {
    * @param {number} value  0-3
    */
   async setPanicCounter(side, value) {
+    if (isCreature(this)) return;
     const clamped = Math.max(0, Math.min(3, value));
     await this._safeUpdateSelf({ [`system.panicCounters.${side}`]: clamped });
     if (clamped < 3) return;
@@ -1419,6 +1438,7 @@ export class LimbusActor extends Actor {
 
   /** 回合开始时调用：若恐慌/坚定计数存在已点亮的「3」，清空双方计数。 */
   async clearPanicCountersIfTriggered() {
+    if (isCreature(this)) return;
     const { fear = 0, resolve = 0 } = this.system.panicCounters ?? {};
     if (fear >= 3 || resolve >= 3) {
       await this._safeUpdateSelf({ "system.panicCounters.fear": 0, "system.panicCounters.resolve": 0 });
@@ -1462,6 +1482,7 @@ export class LimbusActor extends Actor {
    * @param {string} triggerName  "恐慌触发时" | "坚定触发时"
    */
   async triggerPanicActivities(slot, triggerName = "恐慌触发时") {
+    if (isCreature(this)) return;
     const itemId = this.system.panicSlots?.[slot] ?? "";
     const item   = itemId ? this.items.get(itemId) : null;
     if (!item) return;

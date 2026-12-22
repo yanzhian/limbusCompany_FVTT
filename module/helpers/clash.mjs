@@ -3,6 +3,7 @@
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { damagePatch, isCreature } from "./npc.mjs";
 import { SANITY, clampSanity } from "./sanity.mjs";
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
 import { ClashTotalFX }   from "./clash-total-fx.mjs";
@@ -545,14 +546,14 @@ export class ClashManager {
    * @param {string} source 伤害来源标识，透传给 modifyIncomingDamage / beforeChaos
    * @returns {Promise<number>} 实际掉的血量
    */
-  static async _applyTickDamage(actor, amount, { source = "tick" } = {}) {
+  static async _applyTickDamage(actor, amount, { source = "tick", category, sinType } = {}) {
     if (!actor || !(amount > 0)) return 0;
     const mods  = ClashManager.applyTickDamageMods(actor, amount, source);
     const dmg   = Math.max(0, Math.round(mods.damage));
     if (dmg <= 0) return 0;
     const oldHp = actor.system?.hp?.value ?? 0;
     const newHp = ClashManager.applyHpFloor(oldHp, oldHp - dmg, mods.hpFloor);
-    await ClashManager._safeDocUpdate(actor, { "system.hp.value": newHp });
+    await ClashManager._safeDocUpdate(actor, damagePatch(actor, newHp, category, sinType));
     if (actor.checkAndTriggerChaos) {
       await actor.checkAndTriggerChaos(newHp, oldHp, { silent: true, source });
     }
@@ -1253,7 +1254,7 @@ export class ClashManager {
               ? ClashManager._parseResistance(tgtActor.system?.egoResistances?.[sinType] ?? "x1.0")
               : 1.0;
             const dmg = Math.max(0, Math.round(roll.total * physMult * sinMult));
-            return ClashManager._applyTickDamage(tgtActor, dmg, { source: "tremor" });
+            return ClashManager._applyTickDamage(tgtActor, dmg, { source: "tremor", category, sinType });
           },
         });
         if (typeof line === "string" && line) msgs.push(line);
@@ -1296,7 +1297,7 @@ export class ClashManager {
     let gainNote = "";
     let lossNote = "";
 
-    if (winner?.type === "character") {
+    if (winner?.type === "character" && !isCreature(winner)) {
       const prevWins  = (winner.getFlag?.("limbusCompany_FVTT", "clashWinsThisRound") ?? 0);
       await winner.setFlag?.("limbusCompany_FVTT", "clashWinsThisRound", prevWins + 1);
       const gain      = Math.round(10 * Math.pow(1.2, prevWins));
@@ -1306,7 +1307,7 @@ export class ClashManager {
       gainNote = `<span style="color:#6EE06E">⬆ ${winner.name} 理智 +${gain}${roundNote}</span>`;
     }
 
-    if (loser?.type === "character") {
+    if (loser?.type === "character" && !isCreature(loser)) {
       const winLv   = winner?.system?.level  ?? 0;
       const losLv   = loser.system?.level    ?? 0;
       const extra   = Math.max(0, losLv - winLv);
@@ -2248,7 +2249,7 @@ export class ClashManager {
             if (HP_DMG_BUFFS.has(buffType) && intensity > 0) {
               totalDmg = actualStacks * intensity;
               dmgNote  = `，受到 ${totalDmg} 点伤害（${actualStacks}×${intensity}）`;
-            } else if (buffType === "sinking" && intensity > 0) {
+            } else if (buffType === "sinking" && intensity > 0 && !isCreature(effTgt)) {
               // 【沉沦】：为目标造成 强度等级的理智伤害；理智因此跌至下限 -45 时，
               // 额外造成 强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算，非 HP_DMG_BUFFS 通用公式）
               const sanityDmg = actualStacks * intensity;
@@ -2912,7 +2913,7 @@ export class ClashManager {
     let egoCostHtml = "";
     if (isEgo) {
       const sinCost    = sys.sinCost    ?? [];
-      const sanityCost = sys.sanityCost ?? 0;
+      const sanityCost = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
       // 罪孽消耗两形态共用；理智消耗已按形态投影在 sys.sanityCost 上。
       // 没配置侵蚀形态的旧 EGO 沿用老规矩：恐慌时免理智。
       const hasCorrode            = ClashManager._hasCorrodeForm(sys);
@@ -2973,7 +2974,7 @@ export class ClashManager {
 
         // ── EGO 检查罪孽资源，扣除理智不低于 -45──
         if (isEgo) {
-          const sanityCost      = sys.sanityCost ?? 0;
+          const sanityCost      = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
           const effectiveSinCost = sys.sinCost ?? [];
           const effectiveSanityCost =
             (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
@@ -3543,7 +3544,7 @@ export class ClashManager {
             callback: async (dlg) => {
               // ── 防守方使用 EGO 时的前置检查（含恐慌调整）────────────────
               if (isEgo) {
-                const sanityCost       = sys.sanityCost ?? 0;
+                const sanityCost       = isCreature(defActor) ? 0 : sys.sanityCost ?? 0;
                 const effectiveSinCost = sys.sinCost ?? [];
                 const effectiveSanityCost =
                   (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
@@ -4746,6 +4747,7 @@ export class ClashManager {
             targetActorId: ubCounter.targetActor?.id ?? "",
             attackerId:    atkActor?.id ?? "",
             damage:        ubCounter.finalDmg,
+            category: initFlags.category, sinType: initFlags.sinType,
           } : null,
           // 整局重掷所需：重新骰一次双方，再跑一遍完整流程（仅 GM）
           redoData: {
@@ -6107,7 +6109,7 @@ export class ClashManager {
 
   /* ─── 阶段七：承受结算（应用伤害 + 发送聊天框） ─────────────────────── */
 
-  static async handleApplyDamage(targetActorId, damage, takeEffects = [], attackerId = "") {
+  static async handleApplyDamage(targetActorId, damage, takeEffects = [], attackerId = "", hit = {}) {
     // 优先使用 flags 记录的 base actor（更新后 linked tokens 自动同步）
     const baseActor = game.actors.get(targetActorId);
     const selToken  = canvas.tokens?.controlled?.[0];
@@ -6125,7 +6127,7 @@ export class ClashManager {
     // attacker 一定要传：BUFF 的 onTakeDamage 靠它认「伤害来源」，
     // 不给的话【蝶】这类「为伤害来源恢复理智」的效果会报「没有可恢复的目标」
     const attacker = attackerId ? (game.actors.get(attackerId) ?? null) : null;
-    await ClashManager._applyAndSendTake(actor, damage, { hookMsgs, takeEffects, attacker });
+    await ClashManager._applyAndSendTake(actor, damage, { hookMsgs, takeEffects, attacker, category: hit?.category, sinType: hit?.sinType });
 
     // 若选中的是非 linked token actor（与 base actor 为不同文档），额外同步该 token 的 HP
     if (selActor && selActor !== actor && selActor.isToken) {
@@ -6371,7 +6373,7 @@ export class ClashManager {
       // 【沉沦】：增加强度点侵蚀度（降低理智），层数-1
       sinkingBuff = ClashManager._getBuff(actor, "sinking");
       if (sinkingBuff && sinkingBuff.stacks > 0) {
-        sanityDmg = sinkingBuff.intensity ?? 0;
+        sanityDmg = isCreature(actor) ? 0 : sinkingBuff.intensity ?? 0;
         await ClashManager._reduceBuffStacks(actor, "sinking");
         await ClashManager._tickFieldResources("sinking", sinkingBuff.intensity ?? 0, 1);
       }
@@ -6404,7 +6406,7 @@ export class ClashManager {
 
     // 更新 HP —— 承受方可能不属于当前玩家（如攻击方客户端结算反击伤害），
     // 必须走 _safeDocUpdate 由 GM 代理，否则会抛 lacks permission
-    await ClashManager._safeDocUpdate(actor, { "system.hp.value": newHp });
+    await ClashManager._safeDocUpdate(actor, damage > 0 ? damagePatch(actor, newHp, category, sinType) : { "system.hp.value": newHp });
     await ClashManager._dispatchAllyHpDamage(actor, oldHp - newHp, attacker);
 
     // 沉沦：更新理智值（setSanity 内部会检查恐慌状态）；
@@ -6692,6 +6694,8 @@ export class ClashManager {
           atkActorId:     atkActor?.id ?? "",
           damageToDefActor,
           damageToAtkActor,
+          hitDef: { category: atkCategory, sinType: atkSinType },
+          hitAtk: { category: defItem.system?.counterType ?? "", sinType: defSinType },
           bleedMsgs:      ClashManager._takeBleedBuf(),
           reactionCheck:  ClashManager._takeReactionCheck(),
           skillLaunches:  ClashManager._takeSkillLaunches(),
@@ -6865,6 +6869,7 @@ export class ClashManager {
       flags: {
         limbusCompany_FVTT: {
           type:          "clash-block",
+          category: atkCategory, sinType: atkSinType,
           targetActorId: defActor?.id ?? "",
           atkActorId:    atkActor?.id ?? "",
           damage:        finalDamage,

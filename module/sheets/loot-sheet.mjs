@@ -1,3 +1,5 @@
+import { isLoot, isRemains } from "../helpers/npc.mjs";
+import { campGrid } from "../helpers/camp-inventory.mjs";
 import { takeLoot } from "../helpers/loot-inventory.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
@@ -905,7 +907,7 @@ export class LimbusLootSheet extends ActorSheet {
     try { team1Ids = game.settings.get("limbusCompany_FVTT", "squadTeam1") ?? []; }
     catch { team1Ids = []; }
 
-    const team1Actors = team1Ids.map(id => game.actors?.get(id)).filter(a => a?.type === "character");
+    const team1Actors = team1Ids.map(id => game.actors?.get(id)).filter(a => a?.type === "character" && a !== this.actor);
     if (team1Actors.length === 0) {
       ui.notifications.warn("队伍1中没有角色，请先在小队 HUD（Z键）中添加队员。");
       return;
@@ -986,7 +988,7 @@ export class LimbusLootSheet extends ActorSheet {
     if (!playerChar) { ui.notifications.warn("[战利品] 找不到目标角色。"); return; }
 
     const user = game.users.get(userId);
-    if (!user?.active || playerChar.type !== "character" || !playerChar.testUserPermission(user, "OWNER")
+    if (playerChar === lootActor || !user?.active || playerChar.type !== "character" || !playerChar.testUserPermission(user, "OWNER")
       || !Number.isSafeInteger(amount) || amount < 1) return;
     const current = lootActor.system.currency ?? 0;
     const take    = Math.min(current, Math.max(1, amount));
@@ -1013,7 +1015,7 @@ export class LimbusLootSheet extends ActorSheet {
 
     const teamActors = (teamActorIds ?? [])
       .map(id => game.actors?.get(id))
-      .filter(a => a?.type === "character");
+      .filter(a => a?.type === "character" && a !== lootActor);
     if (teamActors.length === 0) return;
 
     const each      = Math.floor(total / teamActors.length);
@@ -1035,6 +1037,13 @@ export class LimbusLootSheet extends ActorSheet {
   static async _gmExecuteRevealItem({ lootActorId, placementIdx, itemUuid }) {
     const lootActor = game.actors.get(lootActorId);
     if (!lootActor) return;
+    if (isRemains(lootActor)) {
+      const list = campGrid(lootActor, null, "loot").list;
+      if (!list.some(p => p.uuid === itemUuid && !p.revealed)) return;
+      const ids = list.filter(p => p.revealed || p.uuid === itemUuid).map(p => p.uuid.split(".").pop());
+      return lootActor.setFlag("limbusCompany_FVTT", "npcSearched", ids);
+    }
+    if (lootActor.type !== "loot") return;
     const contents = foundry.utils.deepClone(lootActor.system.lootContents ?? []);
     // 索引只是线索：这中间可能有人取走了别的格子，下标全体前移。
     // 原来只认下标、uuid 对不上就默默 return，表现就是"双击了但还是 ???"。
@@ -1078,11 +1087,14 @@ export class LimbusLootSheet extends ActorSheet {
     const primary = game.users.activeGM ?? game.users.find(u => u.isGM && u.active);
     if (!local && primary?.id !== game.user.id) return;
     const lootActorId = msg.lootActorId;
-    if (game.actors.get(lootActorId)?.type !== "loot") return;
+    if (!isLoot(game.actors.get(lootActorId))) return;
 
     // 串行化同一战利品的所有操作，防止并发竞态
     const prev = LimbusLootSheet._opQueues.get(lootActorId) ?? Promise.resolve();
     const next = prev.catch(() => {}).then(async () => {
+      // 等待前一个领取操作时 NPC 可能已复活。
+      const source = game.actors.get(lootActorId);
+      if (!isLoot(source) || (source.type !== "loot" && msg.type === "lootMoveItem")) return;
       if      (msg.type === "lootTakeItem")      await LimbusLootSheet._gmExecuteTakeItem(msg);
       else if (msg.type === "lootTakeCurrency")  await LimbusLootSheet._gmExecuteTakeCurrency(msg);
       else if (msg.type === "lootSplitCurrency") await LimbusLootSheet._gmExecuteSplitCurrency(msg);

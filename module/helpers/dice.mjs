@@ -26,7 +26,7 @@ export class AttributeCheckDialog {
    * @param {number}      attrVal   - 当前属性值（决定投掷硬币数；正面判定看理智值）
    * @param {string}      label     - 属性中文名（显示用）
    */
-  static async show(actor, attr, attrVal, label) {
+  static async show(actor, attr, attrVal, label, observation = null) {
     return new Promise((resolve, reject) => {
       let readSettings;
       let submitted = false;
@@ -44,7 +44,7 @@ export class AttributeCheckDialog {
               if (submitted) return;
               const { difficulty, bonus } = readSettings();
               submitted = true;
-              AttributeCheckDialog._executeRoll(actor, label, attrVal, difficulty, bonus)
+              AttributeCheckDialog._executeRoll(actor, label, attrVal, difficulty, bonus, attr === "per" ? observation : null)
                 .then(resolve, reject);
             },
           },
@@ -60,7 +60,7 @@ export class AttributeCheckDialog {
 
   /* ─── 执行投掷并生成聊天消息 ─────────────────────────────── */
 
-  static async _executeRoll(actor, label, attrVal, difficulty, bonus) {
+  static async _executeRoll(actor, label, attrVal, difficulty, bonus, observation = null) {
     const totalCoins = Math.max(2, attrVal + bonus);
     // 投掷时的当前理智值（不是上限）
     const sanity = clampSanity(actor.system?.sanity?.value);
@@ -138,6 +138,9 @@ export class AttributeCheckDialog {
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: chatContent,
+      ...(observation && success ? { flags: { limbusCompany_FVTT: {
+        npcCheck: { actorId: observation.actorId, target: observation.target, heads: headCount, difficulty },
+      } } } : {}),
       // 兼容 v13 (CHAT_MESSAGE_STYLES) 和旧版 (CHAT_MESSAGE_TYPES)
       type: CONST.CHAT_MESSAGE_STYLES?.OTHER
          ?? CONST.CHAT_MESSAGE_TYPES?.OTHER

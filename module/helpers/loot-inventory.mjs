@@ -1,3 +1,4 @@
+import { isLoot } from "./npc.mjs";
 import { campGrid, campMoveSpot, inventoryAction, copyTree, sameStack } from "./camp-inventory.mjs";
 import { canContainerAccept } from "./container-rules.mjs";
 import { BAG_ITEM_TYPES } from "./bag-grid.mjs";
@@ -6,13 +7,13 @@ import { itemAt, destination } from "./merchant-inventory.mjs";
 // 所有判断使用 GM 当前文档。只有角色物品栏里仍存在的容器才能作为拾取目标。
 export async function takeLoot(loot, player, user, { itemUuid, quantity, boxUuid, target }) {
   if (
-    loot?.type !== "loot" ||
+    !isLoot(loot) || loot === player ||
     player?.type !== "character" ||
     !user?.active ||
     (!user.isGM && !player.testUserPermission(user, "OWNER"))
   )
     throw Error("找不到有权拾取的角色。");
-  const entry = loot.system.lootContents.find((p) => p.uuid === itemUuid);
+  const entry = campGrid(loot, null, "loot").list.find((p) => p.uuid === itemUuid);
   const item = itemAt(loot, itemUuid);
   if (!entry || !item) throw Error("该物品已被取走。");
   if (!user.isGM && !entry.revealed) throw Error("请先搜索物品。");
