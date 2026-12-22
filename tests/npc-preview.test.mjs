@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { canPlace, autoPlace } from '../module/helpers/grid-layout.mjs';
 import { openRemains, panelOnOpen } from '../tools/npc-preview/session.mjs';
 
+import { newObservation, observe, disclosed, revealDamage } from '../tools/npc-preview/observation.mjs';
+
 const load = (file) => readFileSync(new URL('../tools/' + file, import.meta.url), 'utf8');
 const { sampleNPC, arrange } = runInNewContext(
   [
@@ -14,7 +16,15 @@ const { sampleNPC, arrange } = runInNewContext(
     load('npc-preview/data.js'),
     '({sampleNPC,arrange})',
   ].join('\n'),
-  { crypto: { randomUUID }, autoPlace, canPlace, art: {}, ART: {}, Handlebars: { registerHelper() {} } },
+  {
+    newObservation,
+    crypto: { randomUUID },
+    autoPlace,
+    canPlace,
+    art: {},
+    ART: {},
+    Handlebars: { registerHelper() {} },
+  },
 );
 
 test('NPC 扣血时不转移库存，重新打开时才按最终体力选择面板', () => {
@@ -60,4 +70,57 @@ test('空背包与溢出背包均无示例箱物品混入或截断', () => {
       assert.ok(canPlace(loot.items, p.x, p.y, p.w, p.h, loot.cols, loot.rows, { excludeIdx: i }));
     }
   }
+});
+
+test('非理智生物只在实际受伤时揭露对应的物理和罪孽抗性，重复伤害不升级', () => {
+  const npc = sampleNPC();
+  const allowed = ['slash', 'blunt', 'wrath'];
+  assert.equal(npc.nonRational, true);
+  assert.deepEqual(npc.observation, { level: 1, known: [] });
+  assert.ok(allowed.every((key) => !disclosed(npc, key)));
+  assert.deepEqual(revealDamage(npc, 0, ['slash'], allowed), []);
+  assert.deepEqual(revealDamage(npc, 5, ['slash', 'wrath', 'slash', null, 's0'], allowed), ['slash', 'wrath']);
+  assert.deepEqual(revealDamage(npc, 3, ['wrath'], allowed), []);
+  assert.deepEqual(npc.observation, { level: 1, known: ['slash', 'wrath'] });
+  assert.equal(disclosed(npc, 'blunt'), false);
+  assert.equal(disclosed(npc, 's0'), false);
+});
+
+test('感知失败不变，成功只揭露一项未公开信息，Ⅳ 级公开全部抗性、装备与技能', () => {
+  const npc = sampleNPC();
+  const weapon = npc.items[1].id;
+  const ids = ['slash', 'wrath', weapon, weapon, 's0', 's0', 'blunt', npc.items[0].id, 's1'];
+  revealDamage(npc, 2, ['slash'], ['slash']);
+  assert.deepEqual(observe(npc, false, ids, weapon), []);
+  assert.deepEqual(npc.observation, { level: 1, known: ['slash'] });
+  assert.deepEqual(observe(npc, true, ids, weapon), [weapon]);
+  assert.equal(npc.observation.level, 2);
+  assert.equal(disclosed(npc, weapon), true);
+  assert.equal(disclosed(npc, 's0'), false);
+  assert.deepEqual(
+    observe(npc, true, ids, null, () => 0.25),
+    ['s0'],
+  );
+  assert.deepEqual(npc.observation, { level: 3, known: ['slash', weapon, 's0'] });
+  assert.deepEqual(observe(npc, true, ids), ['wrath', 'blunt', npc.items[0].id, 's1']);
+  assert.equal(npc.observation.level, 4);
+  assert.ok(ids.every((id) => disclosed(npc, id)));
+  assert.equal(disclosed(npc, 'new-equipment'), true);
+  assert.deepEqual(observe(npc, true, ids), []);
+  assert.equal(npc.observation.level, 4);
+});
+
+test('切换普通 NPC 不受观察限制，保留非理智模式下已揭露的条目', () => {
+  const npc = sampleNPC();
+  const ids = ['wrath', 's0', 's1'];
+  observe(npc, true, ids, 's1');
+  npc.nonRational = false;
+  assert.ok(ids.every((id) => disclosed(npc, id)));
+  assert.deepEqual(revealDamage(npc, 10, ['wrath'], ['wrath']), []);
+  assert.deepEqual(observe(npc, true, ids), []);
+  npc.nonRational = true;
+  assert.deepEqual(npc.observation, { level: 2, known: ['s1'] });
+  assert.equal(disclosed(npc, 'wrath'), false);
+  assert.equal(disclosed(npc, 's0'), false);
+  assert.equal(disclosed(npc, 's1'), true);
 });

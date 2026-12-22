@@ -77,6 +77,7 @@ const script = [
   'const renderSheet=Handlebars.template(' + hbs.precompile(template) + ')',
   'const lootPage=' + JSON.stringify(loot),
   inline('session.mjs'),
+  inline('observation.mjs'),
   inventoryFiles['engine.js'],
   inventoryFiles['icons.js'],
   inventoryFiles['catalog.js'],
@@ -88,6 +89,7 @@ const script = [
   inline('../../module/sheets/fullscreen-data.mjs'),
   catalog,
   read('data.js'),
+  read('observe-ui.js'),
   read('npc.js'),
 ].join(';\n');
 writeFileSync(

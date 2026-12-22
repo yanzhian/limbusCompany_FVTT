@@ -46,6 +46,8 @@ function sampleNPC() {
   [3, 1, 5].forEach((slot, i) => equip(items, items[i], slot));
   return {
     name: '不二',
+    nonRational: true,
+    observation: newObservation(),
     origin: 'W公司 - 2级清扫组成员',
     items,
     system: {
@@ -123,7 +125,7 @@ function skillDocs(npc) {
   });
 }
 function context(npc, page) {
-  const { system, items, slots } = npc;
+  const { system, items, slots, nonRational } = npc;
   const bagItems = items.map(itemDoc),
     skills = skillDocs(npc);
   const docs = [...bagItems, ...skills];
@@ -159,6 +161,7 @@ function context(npc, page) {
   const hpFill = (system.hp.value / system.hp.max) * 100;
   const sinResistances = config.SINS.map((key, i) => ({
     label: config.SIN_LABELS_ZH[key],
+    key,
     field: 'resist.' + i,
     icon: config.SIN_ICON_PATHS[key],
     value: npc.resist[i],
@@ -168,13 +171,14 @@ function context(npc, page) {
     system,
     config,
     attributes: attrs,
-    fields: editFields(actor, attrs),
+    fields: editFields(actor, attrs).filter((f) => !nonRational || f.key !== 'system.sanity.value'),
     isEditable: true,
-    sinResistances,
+    sinResistances: sinResistances.filter((row) => disclosed(npc, row.key)),
     resistanceValues: [0.5, 0.75, 1, 1.5, 2],
     sins: sinResistances.map(resistance),
-    physical: ['slash', 'blunt', 'pierce'].map((key, i) =>
+    physical: physicalTypes.map((key, i) =>
       resistance({
+        key,
         label: config.CATEGORY_LABELS_ZH[key],
         icon: config.CATEGORY_ICON_PATHS[key],
         value: [2, 0.5, 1][i],
@@ -185,7 +189,7 @@ function context(npc, page) {
     speedDisplay: { min: 14, max: 19 },
     buffs: npc.buffs.map((b, id) => statusBadge({ ...b, id, icon: art[b.name], whenAdded: '本回合' })),
     apCoins: [1, 2, 3].map((index) => ({ index, active: system.ap.value >= index })),
-    backgroundLabel: npc.origin,
+    backgroundLabel: nonRational ? '观察等级 ' + observationRanks[npc.observation.level] : npc.origin,
     sanityColor: sanityColors(system.sanity.value).bg,
     hpFill,
     xpFill: Math.min(100, (100 * system.xp.value) / system.xp.next),
@@ -196,7 +200,7 @@ function context(npc, page) {
       triggered: hpFill <= percent,
     })),
     sheetPage: page,
-    sheetPages: ['总览', '物品', '技能', '恐慌'].map((label, i) => ({
+    sheetPages: (nonRational ? ['总览', '物品', '技能'] : ['总览', '物品', '技能', '恐慌']).map((label, i) => ({
       number: i + 1,
       label,
       active: page === i + 1,

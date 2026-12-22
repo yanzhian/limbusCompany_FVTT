@@ -21,6 +21,9 @@ try {
   npc = JSON.parse(localStorage.getItem(storage));
 } catch {}
 npc ??= sampleNPC();
+// 兼容上一版已保存的普通 NPC。
+npc.observation ??= newObservation();
+npc.nonRational ??= false;
 
 function persist() {
   try {
@@ -87,7 +90,7 @@ function openSheet() {
     frame.onload = () => frame.focus();
     return;
   }
-  page = 2;
+  page = npc.nonRational ? 1 : 2;
   boxId = null;
   unlocked = zoomed = false;
   catalog = newCatalogState();
@@ -136,23 +139,27 @@ function hpDialog() {
     (d) => changeHP(+d.get('value')),
   );
 }
-function check(attr) {
+function check(attr, target = null) {
+  const perception = attr === 'per' && observing();
   const { label, value } = data.attributes.find((a) => a.key === attr);
   const face = art['硬币_正面'],
     tail = art['硬币_反面'];
-  modal(label + '鉴定', checkPrompt(face, tail), '鉴定', () => {
+  const observer = perception ? numberField('观察者感知', value, 1, 99) : '';
+  modal(label + '鉴定', observer + checkPrompt(face, tail), '鉴定', (values) => {
     const { difficulty, bonus } = readSettings(),
-      threshold = npc.system.sanity.value + 50;
+      base = perception ? +values.get('value') : value,
+      threshold = npc.nonRational ? 50 : npc.system.sanity.value + 50;
     const results = Array.from(
-      { length: Math.max(2, Math.min(200, value + bonus)) },
+      { length: Math.max(2, Math.min(200, base + bonus)) },
       () => 1 + Math.floor(Math.random() * 100),
     );
     const heads = results.filter((r) => r < threshold).length;
+    const outcome = perception ? revealCheck(heads > difficulty, target) : '';
     modal(
       label + '鉴定结果',
       `<p>难度等级　${difficulty}　正面　${heads} / ${results.length}</p>
       <div class="outcome">${results.map((r, i) => `<img style="animation-delay:${Math.min(i, 10) * 45}ms" title="${r} ${r < threshold ? '&lt;' : '≥'} ${threshold}" src="${r < threshold ? face : tail}">`).join('')}</div>
-      <p>${heads > difficulty ? '成功' : '失败'}</p>`,
+      <p>${heads > difficulty ? '成功' : '失败'}</p>${outcome ? '<p class="reveal-result">' + outcome + '</p>' : ''}`,
       '关闭',
     );
   });
@@ -192,8 +199,7 @@ function draw() {
     _onSkillSlotContextMenu: menuFor,
     _onDropItem: (event, { uuid }) => assignSkill(uuid, event.currentTarget),
   };
-  const refresh = bindCatalog(sheet, root, el, data, catalog);
-  refresh();
+  if (!observing()) bindCatalog(sheet, root, el, data, catalog)();
   el['inventory-foot'].hidden = page !== 2 && page !== 3;
   for (const index of [0, 2]) el['inventory-foot'].children[index].hidden = page === 3;
   el['pc-foot'].hidden = page !== 4;
@@ -206,11 +212,13 @@ function draw() {
     };
     tab.onkeydown = (e) => {
       if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-      el['tab-' + (((i + (e.key === 'ArrowRight' ? 1 : 3)) % 4) + 1)].click();
+      const count = data.sheetPages.length;
+      el['tab-' + (((i + (e.key === 'ArrowRight' ? 1 : count - 1)) % count) + 1)].click();
       el['tab-' + page].focus();
     };
   });
   toolbar();
+  if (npc.nonRational) renderObservation();
   if (boxId) paintInside();
 }
 function popup(key) {
@@ -314,6 +322,8 @@ function toolbar() {
     };
     el['native-actions'].append(b);
   };
+  action(npc.nonRational ? '切换为普通 NPC' : '切换为非理智生物', switchKind, 'kind-switch');
+  if (npc.nonRational) action('重置观察', clearObservation);
   action('模拟死亡 · 体力归零', () => changeHP(0), 'death');
   action('整理背包', () => {
     npc.items = arrange(npc.items);
@@ -408,7 +418,7 @@ function toolbar() {
   more('ap-clear-btn', () => (s.ap.value = 0));
   more('long-rest-btn', () => {
     s.hp.value = s.hp.max;
-    s.sanity.value = 0;
+    if (!npc.nonRational) s.sanity.value = 0;
     s.ap.value = 3;
   });
   more('roll-initiative-btn', () => notice('先攻　' + (14 + Math.floor(Math.random() * 6))));
@@ -496,6 +506,7 @@ function use(p) {
 }
 function viewDoc(id) {
   const p = piece(id);
+  if (observing() && !disclosed(npc, id) && (!p || info(p.key).type <= 3)) return;
   if (!p) {
     const d = data.actor.items.get(id);
     if (!d) return;
@@ -507,7 +518,7 @@ function viewDoc(id) {
       '关闭',
     );
   }
-  if (!info(p.key).stack) return modal('物品详情', details(p), '关闭');
+  if (observing() || !info(p.key).stack) return modal('物品详情', details(p), '关闭');
   modal('查看/编辑', details(p) + numberField('数量', p.q, 1, 9999), '保存', (d) => {
     p.q = +d.get('value');
     commit();
@@ -617,7 +628,7 @@ root.addEventListener('click', (e) => {
   if (!tile) return;
   const p = piece(tile.dataset.doc);
   if (p && box() && (e.ctrlKey || e.metaKey)) return move(p, npc.items.includes(p));
-  if (page === 1) viewDoc(tile.dataset.doc);
+  if (page === 1) inspect(tile.dataset.doc);
 });
 root.ondblclick = (e) => {
   const tile = e.target.closest('[data-doc]');
@@ -663,7 +674,7 @@ root.ondrop = (e) => {
   );
 };
 document.addEventListener('keydown', (e) => {
-  if (panel.open || e.target.matches('input,select') || e.repeat) return;
+  if (panel.open || e.target.matches('input,select') || e.target.isContentEditable || e.repeat) return;
   if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey) return lobby.hidden ? closeSheet() : openSheet();
   if (root.hidden) return;
   if (e.key === 'Escape') {
