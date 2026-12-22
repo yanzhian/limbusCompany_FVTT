@@ -4,6 +4,7 @@
 
     "ActorTypes": {
       "character": "玩家角色",
+      "npc":       "NPC",
       "merchant":  "NPC商人"
     },
 
@@ -235,12 +236,17 @@
     }
   },
 
+  "TYPES": {
+    "Actor": { "npc": "NPC" }
+  },
+
   "DOCUMENT": {
     "Actor": {
       "character": {
         "label":  "玩家角色",
         "plural": "角色"
       },
+      "npc": { "label": "NPC", "plural": "NPC" },
       "merchant": {
         "label":  "NPC商人",
         "plural": "商人"

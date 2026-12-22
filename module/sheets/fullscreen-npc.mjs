@@ -4,6 +4,7 @@ import { ensureNPCStyles } from "./fullscreen-styles.mjs";
 import { newCatalogState } from "./fullscreen-catalog.mjs";
 import { skillTypes } from "./fullscreen-data.mjs";
 import { disclosed, finalRank, observationRanks } from "../helpers/observation.mjs";
+import { isUnit } from "../helpers/actor-types.mjs";
 import { isCreature, isRemains, observationState, resetObservation, damagePatch } from "../helpers/npc.mjs";
 import { AttributeCheckDialog } from "../helpers/dice.mjs";
 
@@ -225,7 +226,7 @@ export class LimbusFullscreenNPCSheet extends LimbusFullscreenSheet {
     if (isRemains(this.actor)) return ui.notifications.warn("体力已归零，请重新打开战利品。");
     const controlled = globalThis.canvas?.tokens?.controlled?.map((t) => t.actor) ?? [];
     const observer = [game.user.character, ...controlled, game.user.isGM && this.actor].find(
-      (a) => a?.type === "character" && a.isOwner && (game.user.isGM || a.id !== this.actor.id),
+      (a) => isUnit(a) && a.isOwner && (game.user.isGM || a.id !== this.actor.id),
     );
     if (!observer) return ui.notifications.warn("请先绑定或选中进行感知鉴定的角色。");
     if (!game.user.isGM && !game.users.some(u => u.isGM && u.active)) return ui.notifications.warn("需要 GM 在线才能记录观察进度。");

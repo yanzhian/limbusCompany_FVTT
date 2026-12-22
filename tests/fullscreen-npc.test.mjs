@@ -73,10 +73,10 @@ function fixture() {
   }
   const actor = {
     id: "enemy",
-    type: "character",
+    type: "npc",
     name: "敌人",
     items,
-    flags: { core: { sheetClass }, [system]: { npcCreature: true } },
+    flags: { [system]: { npcCreature: true } },
     system: {
       hp: { max: 40, value: 40 },
       ap: { value: 2 },
@@ -129,12 +129,8 @@ function fixture() {
   return { actor, player };
 }
 
-test("NPC 是独立可选模板，旧角色零体力仍开角色卡，NPC 只在重开时切到遗物", () => {
+test("独立 NPC 无需模板标记，体力归零只在重新打开时切到遗物", () => {
   const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-  assert.match(
-    read("module/limbusCompany_FVTT.mjs"),
-    /LimbusFullscreenNPCSheet, \{\s*types: \["character"\], makeDefault: false/,
-  );
   assert.ok(JSON.parse(read("system.json")).styles.includes("styles/fullscreen-npc.css"));
   assert.ok(JSON.parse(read("lang/zh-CN.json")).LIMBUSCOMPANY.Sheet.NPCFullscreen);
   const { actor } = fixture();
@@ -150,6 +146,15 @@ test("NPC 是独立可选模板，旧角色零体力仍开角色卡，NPC 只在
   assert.equal(sheet._loot.opens, 1);
   sheet.render(true, { npcManage: true });
   assert.equal(sheet.opens, 3);
+});
+
+test("旧角色保留 NPC 模板判定，普通玩家角色零体力不变成战利品", () => {
+  const { actor } = fixture();
+  actor.type = "character";
+  actor.system.hp.value = 0;
+  assert.equal(isNPC(actor), false);
+  actor.flags.core = { sheetClass };
+  assert.ok(isRemains(actor) && isCreature(actor));
   actor.flags.core.sheetClass = system + ".LimbusFullscreenSheet";
   assert.ok(!isRemains(actor) && !isCreature(actor));
   game.settings.get = () => ({ Actor: { character: sheetClass } });

@@ -1,3 +1,4 @@
+import { isUnit } from "./actor-types.mjs";
 import { newObservation, observe, observationRanks, physicalTypes, finalRank } from "./observation.mjs";
 import { LIMBUSCOMPANY as config } from "../config.mjs";
 
@@ -6,8 +7,9 @@ const sheetId = SYSTEM + ".LimbusFullscreenNPCSheet";
 const flag = (actor, key) => actor?.flags?.[SYSTEM]?.[key];
 export const npcTypes = [...physicalTypes, ...config.SINS];
 
-// 保持 character 类型，原有战斗、技能、背包和已放置的 Token 均不用迁移。
 export function isNPC(actor) {
+  if (actor?.type === "npc") return true;
+  // 兼容此前使用全屏 NPC 模板的 character，保留已有 Actor 和 Token 的引用。
   if (actor?.type !== "character") return false;
   const picked = actor.flags?.core?.sheetClass ?? actor.getFlag?.("core", "sheetClass");
   if (picked) return picked === sheetId;
@@ -68,7 +70,7 @@ export function applyObservation(message) {
   if (
     !user?.active ||
     !isCreature(actor) ||
-    observer?.type !== "character" ||
+    !isUnit(observer) ||
     (!user.isGM && observer === actor) ||
     !observer.testUserPermission(user, "OWNER")
   )

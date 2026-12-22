@@ -35,6 +35,7 @@
   "documentTypes": {
     "Actor": {
       "character": {},
+      "npc": {},
       "merchant": {},
       "camp": {},
       "loot": {}

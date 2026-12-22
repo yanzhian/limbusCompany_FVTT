@@ -57,6 +57,7 @@ test("生命环跟随参战 Token，移动复用纹理，混乱状态变化时�
     assert.equal(paint.mock.calls.at(-1).arguments[3][0].pending, turn === "下回合");
   }
   assert.equal(paint.mock.callCount(), 4);
+  token.actor.type = "npc";
   token.actor.hasSanity = false;
   HUD.draw(token);
   assert.deepEqual(paint.mock.calls.at(-1).arguments[1], { hp: 180, max: 269, san: null });

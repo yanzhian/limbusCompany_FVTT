@@ -14,7 +14,7 @@ import { registerHeaderCollapse } from "./helpers/window-header.mjs";
 import { registerTurnBanner } from "./helpers/turn-banner.mjs";
 import { registerRulebook } from "./helpers/rulebook.mjs";
 import { VfxStage }         from "./helpers/vfx/vfx-stage.mjs";
-import { LimbusActor, CharacterData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
+import { LimbusActor, CharacterData, NPCData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
 import {
   LimbusItem,
   EquipmentData,
@@ -28,6 +28,7 @@ import {
   BackgroundData,
 } from "./documents/item.mjs";
 import { LimbusFullscreenNPCSheet } from "./sheets/fullscreen-npc.mjs";
+import { isUnit } from "./helpers/actor-types.mjs";
 import { applyObservation, isCreature, isRemains } from "./helpers/npc.mjs";
 import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
@@ -146,6 +147,7 @@ Hooks.once("init", () => {
   // ── 注册 TypeDataModel（数据模型） ────────────────────────────────────
   CONFIG.Actor.dataModels = {
     character: CharacterData,
+    npc:       NPCData,
     merchant:  MerchantData,
     camp:      CampData,
     loot:      LootData,
@@ -176,6 +178,11 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.CharacterFullscreen",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["npc"], makeDefault: true, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+
+  // 旧世界的 character 仍可使用已选的 NPC 模板，保留原有玩家卡默认值。
   Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
     types: ["character"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
   });
@@ -691,7 +698,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
 /* ─── 角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
 
 Hooks.on("updateActor", async (actor, changed, options) => {
-  if (actor.type !== "character") return;
+  if (!isUnit(actor)) return;
   if (options?.fromTokenSync) return;
 
   const hasActorDataChange =
@@ -728,7 +735,7 @@ Hooks.on("updateToken", async (token, changed, options) => {
   if (token.actorLink) return; // 链接 Token 会自动写回 Actor
 
   const baseActor = game.actors?.get(token.actorId);
-  if (!baseActor || baseActor.type !== "character") return;
+  if (!isUnit(baseActor)) return;
 
   const hasSystemDelta =
     Boolean(changed?.delta?.system) ||
@@ -795,7 +802,8 @@ for (const hook of ["createCombatant", "updateCombatant", "deleteCombatant"]) {
 Hooks.on("combatStart", (combat) => {
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    // 开战长休会回满体力，不应复活已经作为战利品的 NPC。
+    if (!isUnit(actor) || !actor.isOwner || isRemains(actor)) continue;
     actor.longRest().then(async () => {
       // longRest 已重置 HP/理智/AP/混乱阈值
       // 但战斗开始时不重置 HP，仅重置其他值
@@ -845,7 +853,7 @@ Hooks.on("deleteCombat", async (combat) => {
     // 每回合 BUFF 获得额度（maxGainPerRound）重置
     await actor.unsetFlag("limbusCompany_FVTT", "buffRoundGain");
     await actor.unsetFlag("limbusCompany_FVTT", "lowMoraleFiredEncounter");
-    if (actor.type === "character") {
+    if (isUnit(actor)) {
       await actor.update({ "system.panicCounters.fear": 0, "system.panicCounters.resolve": 0 });
     }
   }
@@ -886,7 +894,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
 
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    if (!isUnit(actor)) continue;
     const buffs = actor.system.buffs ?? [];
 
     // 每轮重置拼点胜利计数 & 每回合效果触发次数
@@ -1101,7 +1109,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
   await ClashManager._flushPanicAgg();
 
   // 回合结束/开始的触发汇总不再各发一条，统一并进下面那张先攻骰掷卡。
-  // 没有先攻卡可挂时（第 0→1 轮、或全场没有 character）才退回单独发。
+  // 没有先攻卡可挂时（第 0→1 轮、或全场没有参战角色）才退回单独发。
   const _hasInitCard = (changed.round ?? 0) > 1;
   if (!_hasInitCard) {
     await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
@@ -1116,7 +1124,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
     const initiativeRows    = [];
     for (const combatant of combat.combatants) {
       const actor = combatant.actor;
-      if (!actor || actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       const roll = await actor.rollSpeedInitiative({ updateCombatant: false, chatMessage: false });
       const finalTotal = roll.finalTotal ?? roll.total;
       initiativeUpdates.push({ _id: combatant.id, initiative: finalTotal });
@@ -1207,7 +1215,7 @@ function _installTokenDoubleClickOpenActorSheet() {
       const baseActorId = this.document?.actorId ?? tokenActor?.id;
       const baseActor = game.actors?.get(baseActorId) ?? tokenActor;
 
-      if (baseActor?.type === "character" && (baseActor.testUserPermission(game.user, "OBSERVER") || isCreature(baseActor) || isRemains(baseActor))) {
+      if (isUnit(baseActor) && (baseActor.testUserPermission(game.user, "OBSERVER") || isCreature(baseActor) || isRemains(baseActor))) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
         this.release?.();
@@ -1317,7 +1325,7 @@ function _installTokenDoubleClickOpenActorSheet() {
 
     const mim = t.mouseInteractionManager;
     if (!mim || mim.__limbusFacilityWired) return;
-    if (t.actor?.type === "character") {
+    if (isUnit(t.actor)) {
       const keys = ["clickLeft", "clickLeft2", "hoverIn", "dragStart"];
       const permissions = keys.map(k => mim.permissions?.[k]);
       const doubleClick = mim.callbacks?.clickLeft2;
@@ -1354,7 +1362,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   };
 
   Hooks.on("updateActor", (actor, changed) => {
-    if (actor.type !== "character" || !(changed.system?.hp || changed.flags?.limbusCompany_FVTT?.npcCreature != null || changed.flags?.core)) return;
+    if (!isUnit(actor) || !(changed.system?.hp || changed.flags?.limbusCompany_FVTT?.npcCreature != null || changed.flags?.core)) return;
     for (const token of actor.getActiveTokens(false)) _wireFacilityToken(token);
   });
 
@@ -1379,14 +1387,14 @@ function _installTokenDoubleClickOpenActorSheet() {
 /* ─── Token linked 迁移（GM 启动时自动修复）────────────────────────────── */
 
 /**
- * 将所有 character 类型 Actor 的 prototypeToken.actorLink 置为 true，
+ * 将所有玩家与 NPC 类型 Actor 的 prototypeToken.actorLink 置为 true，
  * 并对所有场景中已放置的非 linked Token 做同样处理。
  * 幂等：已经是 linked 的不会重复写入。
  */
 async function _migrateTokenLinks() {
   // ── 1. 修复角色原型 Token ─────────────────────────────────────────────
   const actorUpdates = game.actors.contents
-    .filter(a => a.type === "character" && !a.prototypeToken?.actorLink)
+    .filter(a => isUnit(a) && !a.prototypeToken?.actorLink)
     .map(a => ({ _id: a.id, "prototypeToken.actorLink": true }));
 
   if (actorUpdates.length > 0) {

@@ -11,6 +11,7 @@
  *   - HP 球 / 状态栏 / 理智球
  */
 
+import { isUnit } from "../helpers/actor-types.mjs";
 import { SANITY, sanityColors } from "../helpers/sanity.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
 import { CombatBag } from "../helpers/combat-bag.mjs";
@@ -156,7 +157,7 @@ export class QuickActionHUD extends Application {
     if (!hud) return;
 
     const user = game.user;
-    const usable = actor => actor?.type === "character" && (user.isGM || actor.isOwner);
+    const usable = actor => isUnit(actor) && (user.isGM || actor.isOwner);
     const bound = !user.isGM && user.character;
     const controlled = canvas?.tokens?.controlled ?? [];
     hud._hasSelection = controlled.some(token => usable(token.actor));

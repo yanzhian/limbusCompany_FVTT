@@ -6,6 +6,7 @@
  *   - LimbusActor    : Actor 文档类（封装游戏逻辑方法）
  */
 
+import { isUnit } from "../helpers/actor-types.mjs";
 import { isCreature, isRemains } from "../helpers/npc.mjs";
 import { SANITY, clampSanity } from "../helpers/sanity.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, isTremorFamilyType, TREMOR_DEPENDENT_TYPES } from "../helpers/custom-buffs.mjs";
@@ -346,6 +347,12 @@ export class CharacterData extends foundry.abstract.TypeDataModel {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  NPC 与玩家共享角色规则，独立注册以便扩展 NPC 专属字段。
+// ═══════════════════════════════════════════════════════════════════════════
+
+export class NPCData extends CharacterData {}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  MerchantData — TypeDataModel（NPC商人数据模型）
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -534,7 +541,7 @@ export class LimbusActor extends Actor {
       delete changed.system.panicCounters;
     }
     const sanity = changed.system?.sanity;
-    if (this.type === "character" && sanity?.value != null) sanity.signed = true;
+    if (isUnit(this) && sanity?.value != null) sanity.signed = true;
     return super._preUpdate(changed, options, user);
   }
 
@@ -555,7 +562,7 @@ export class LimbusActor extends Actor {
    */
   async _preCreate(data, options, user) {
     await super._preCreate(data, options, user);
-    if (this.type === "character") {
+    if (isUnit(this)) {
       this.updateSource({ "prototypeToken.actorLink": true });
     }
   }
@@ -568,7 +575,7 @@ export class LimbusActor extends Actor {
   /** @override */
   prepareDerivedData() {
     super.prepareDerivedData();
-    if (this.type === "character") this._prepareCharacterData();
+    if (isUnit(this)) this._prepareCharacterData();
   }
 
   // ─── 角色专项派生数据 ──────────────────────────────────────────────────

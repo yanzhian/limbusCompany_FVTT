@@ -1,3 +1,4 @@
+import { isUnit } from "./actor-types.mjs";
 import { SANITY, clampSanity, sanityColors } from "./sanity.mjs";
 /**
  * token-ring-hud.mjs — Token 脚下的生命环 + HUD
@@ -225,7 +226,7 @@ export class TokenRingHUD {
   static draw(token) {
     if (!token || token.destroyed) return;
     const actor = token.actor;
-    if (!TokenRingHUD._enabled || !TokenRingHUD._showsFor(token) || actor?.type !== "character") {
+    if (!TokenRingHUD._enabled || !TokenRingHUD._showsFor(token) || !isUnit(actor)) {
       TokenRingHUD._destroy(token);
       return;
     }

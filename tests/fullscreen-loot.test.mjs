@@ -166,10 +166,9 @@ test("拖放整堆直接拾取，按落点区分主物品栏和容器，右键�
 });
 
 test("死亡 NPC 搜索和拾取使用真实库存，装备只出现一次，容器内容不单列，复活后拒绝旧请求", async () => {
-  const npc = actor("character");
+  const npc = actor("npc");
   const pc = actor("character");
   npc.id = "npc";
-  npc.flags = { core: { sheetClass: "limbusCompany_FVTT.LimbusFullscreenNPCSheet" } };
   npc.system.hp = { value: 0 };
   const known = [];
   npc.getFlag = (ns, key) => (key === "npcSearched" ? known : undefined);
@@ -191,6 +190,7 @@ test("死亡 NPC 搜索和拾取使用真实库存，装备只出现一次，容
   await assert.rejects(takeLoot(npc, pc, user, req), /搜索/);
   known.push(sword.id, box.id);
   await assert.rejects(takeLoot(npc, npc, user, req), /角色/);
+  await assert.rejects(takeLoot(npc, actor("npc"), user, req), /角色/);
   await takeLoot(npc, pc, user, req);
   assert.equal(npc.system.equipment.slot1, null);
   assert.deepEqual(

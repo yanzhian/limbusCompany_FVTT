@@ -3,6 +3,7 @@
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { isUnit } from "./actor-types.mjs";
 import { damagePatch, isCreature } from "./npc.mjs";
 import { SANITY, clampSanity } from "./sanity.mjs";
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
@@ -1297,7 +1298,7 @@ export class ClashManager {
     let gainNote = "";
     let lossNote = "";
 
-    if (winner?.type === "character" && !isCreature(winner)) {
+    if (isUnit(winner) && !isCreature(winner)) {
       const prevWins  = (winner.getFlag?.("limbusCompany_FVTT", "clashWinsThisRound") ?? 0);
       await winner.setFlag?.("limbusCompany_FVTT", "clashWinsThisRound", prevWins + 1);
       const gain      = Math.round(10 * Math.pow(1.2, prevWins));
@@ -1307,7 +1308,7 @@ export class ClashManager {
       gainNote = `<span style="color:#6EE06E">⬆ ${winner.name} 理智 +${gain}${roundNote}</span>`;
     }
 
-    if (loser?.type === "character" && !isCreature(loser)) {
+    if (isUnit(loser) && !isCreature(loser)) {
       const winLv   = winner?.system?.level  ?? 0;
       const losLv   = loser.system?.level    ?? 0;
       const extra   = Math.max(0, losLv - winLv);
@@ -3170,7 +3171,7 @@ export class ClashManager {
     }
 
     for (const actor of game.actors.contents) {
-      if (actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       if (actor.id === target.id || actor.id === initFlags.attackerId) continue;
 
       const buff = ClashManager._coverBuffOf(actor);
@@ -7305,10 +7306,9 @@ export class ClashManager {
     if (!canvas?.tokens?.placeables) return;
     for (const token of canvas.tokens.placeables) {
       const actor = token.actor;
-      if (!actor) continue;
-      // 仅 character 参与反应（camp/loot/merchant 等容器型 Actor 的
+      // 仅玩家角色和 NPC 参与反应（camp/loot/merchant 等容器型 Actor 的
       // 嵌入物品——如营地仓库存放的装备——不应触发反应）
-      if (actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       // 只处理当前用户拥有控制权的 actor，避免多端重复弹框
       if (!actor.isOwner) continue;
       for (const item of actor.items) {
