@@ -195,7 +195,8 @@
   }
 }
 
-/* 仅装饰全屏战利品的三个原生 Dialog，保留原按钮、快捷键和拖动标题栏。 */
+/* 共用确认框 */
+.dialog.window-app.limbus-check-dialog-window,
 .dialog.window-app:has([data-loot-prompt]:not([data-loot-prompt=""])) {
   --ink: #edcca2;
   --size: clamp(16px, min(1.28vw, 2.42vh), 26px);
@@ -286,7 +287,7 @@
     grid-template-columns: 3.2em auto;
     align-items: center;
   }
-  input:is([type="number"],[type="text"]) {
+  [data-loot-prompt] input:is([type="number"],[type="text"]) {
     background: #382718;
     color: inherit;
     padding: 0 .45em;
@@ -333,11 +334,65 @@
     margin: 0;
     padding: 0;
     i { display: none; }
-    &::before { content: "√ 确认"; font: 700 var(--size)/1 sans-serif; }
+    &::before { content: var(--confirm-label, "√ 确认"); font: 700 var(--size)/1 sans-serif; }
     &:is([data-button="cancel"],[data-button="no"]) {
       order: -1;
       &::before { content: "× 取消"; }
     }
     &:is(:hover,:focus-visible) { background: #50361e; color: #ffe6b2; }
+  }
+}
+
+.dialog.window-app.limbus-check-dialog-window {
+  --size: clamp(14px, 4vw, 17px);
+  width: min(416px, 96vw) !important;
+  .dialog-content { padding: 1.62em .72em .64em; }
+  --confirm-label: "√ 鉴定";
+  .check-levels {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: .25em;
+    margin: .5em 0 .7em;
+  }
+  .check-levels button, .check-adjust button {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .check-levels img { width: 100%; border: 0; }
+  .check-levels button:hover img { transform: translateY(-2px); }
+  .check-adjust {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr 1.7em 5em 1.7em;
+    gap: .18em;
+    padding-right: 1em;
+    button, input {
+      font: 700 1.35em/1 sans-serif;
+      height: 1.32em;
+      color: inherit;
+      text-align: center;
+    }
+    input {
+      width: 100%;
+      border-radius: 0;
+      border: 0;
+      appearance: textfield;
+      background: #382617;
+    }
+    input::-webkit-inner-spin-button { appearance: none; }
+    button { border: 1px solid var(--ink); background: #391411; }
+    button[data-step="1"] { background: #172c15; }
+    button:hover { filter: brightness(1.4); }
   }
 }

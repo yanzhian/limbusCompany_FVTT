@@ -14,6 +14,7 @@ const stats = Object.entries({
 const nav = document.querySelector("nav");
 let attr = 0,
   level = 3,
+  correction = 0,
   busy = false;
 const log = [];
 const read = (id) =>
@@ -24,7 +25,7 @@ const read = (id) =>
 function settings() {
   const [name, base] = stats[attr];
   const san = read("san"),
-    bonus = read("bonus");
+    bonus = correction;
   return {
     name,
     base,
@@ -40,12 +41,6 @@ function update() {
   [...nav.children].forEach((el, i) =>
     el.setAttribute("aria-pressed", i === attr),
   );
-  $("level").textContent = level;
-  $("needed").textContent = "至少需要 " + (level + 1) + " 枚正面";
-  [...$("difficulty").children].forEach((el, i) => {
-    el.setAttribute("aria-pressed", i < level);
-    el.firstChild.src = faces[Number(i < level)];
-  });
   $("summary").innerHTML =
     "投掷 <b>" +
     count +
@@ -70,37 +65,45 @@ stats.forEach(([name, n], i) => {
   };
   nav.append(b);
 });
-for (let n = 1; n <= 8; n++) {
-  const b = document.createElement("button");
-  b.innerHTML = '<img alt="">' + n;
-  b.setAttribute("aria-label", "难度 " + n);
-  b.onclick = () => {
-    level = n;
-    update();
-  };
-  $("difficulty").append(b);
+const main = document.querySelector("main");
+const promptBox = $("prompt");
+function dismiss() {
+  promptBox.hidden = true;
+  main.hidden = false;
 }
-for (const id of ["bonus", "san"]) {
-  $(id).oninput = update;
-  $(id).onchange = () => {
-    $(id).value = read(id);
-    update();
-  };
-}
-for (const [id, d] of [
-  ["plus", 1],
-  ["minus", -1],
-]) {
-  $(id).onclick = () => {
-    $("bonus").value = read("bonus") + d;
-    $("bonus").onchange();
+function openPrompt() {
+  main.hidden = true;
+  promptBox.hidden = false;
+  $("prompt-title").textContent = stats[attr][0] + "鉴定";
+  promptBox.querySelector(".dialog-content").innerHTML =
+    checkPrompt(faces[1], faces[0], level, correction);
+  const bonusInput = promptBox.querySelector("[name=bonus]");
+  bonusInput.min = "-99";
+  bonusInput.max = "99";
+  const readSettings = bindCheckPrompt(promptBox, faces[1], faces[0]);
+  promptBox.querySelector('[data-button="roll"]').onclick = () => {
+    ({ difficulty: level, bonus: correction } = readSettings());
+    dismiss();
+    roll();
   };
 }
+promptBox.querySelector(".close").onclick =
+  promptBox.querySelector('[data-button="cancel"]').onclick = dismiss;
+document.addEventListener("keydown", event => {
+  if (promptBox.hidden) return;
+  if (event.key === "Escape") dismiss();
+  if (event.key === "Enter" && !event.target.closest("button")) {
+    promptBox.querySelector('[data-button="roll"]').click();
+  }
+});
+$("san").onchange = () => { $("san").value = read("san"); };
+$("roll").onclick = () => $("setup").hidden ? roll() : openPrompt();
 $("back").onclick = () => {
   $("stage").hidden = $("back").hidden = true;
   $("setup").hidden = false;
   $("roll").textContent = "开始鉴定";
   update();
+  openPrompt();
 };
 function tip(r, san) {
   return (
@@ -137,7 +140,7 @@ async function flip(coin, r, i, count) {
   motion.cancel();
   coin.classList.toggle("win", r.head);
 }
-$("roll").onclick = async () => {
+async function roll() {
   if (busy) return;
   busy = true;
   const s = settings();
@@ -216,10 +219,11 @@ $("roll").onclick = async () => {
   log.length = Math.min(20, log.length);
   $("roll").textContent = "再次鉴定";
   busy = $("roll").disabled = $("back").hidden = false;
-};
+}
 $("history").onclick = () => {
   $("log").replaceChildren(...(log.length ? log : ["暂无鉴定记录"]));
   document.querySelector("dialog").showModal();
 };
 $("close").onclick = () => document.querySelector("dialog").close();
 update();
+openPrompt();

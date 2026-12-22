@@ -67,3 +67,42 @@ test("属性硬币仍按 1d100 严格小于 50 加理智判定", async () => {
     assert.equal(content.match(/class="coin-tails"/g)?.length, 1);
   }
 });
+
+test("属性鉴定只同步映射后的 d2，动画失败仍发送原始点数", async (t) => {
+  const messages = [], animations = [], rolls = [];
+  globalThis.CONFIG = { Dice: { terms: { d: class {
+    constructor(data) { Object.assign(this, data); }
+  } } } };
+  globalThis.Roll = class {
+    constructor(formula) { rolls.push(formula); }
+    async evaluate() {
+      this.terms = [49, 50, 70].map(result => ({ results: [{ result }] }));
+    }
+    static fromTerms(terms) { return { terms }; }
+  };
+  globalThis.CONST = {};
+  globalThis.ChatMessage = { getSpeaker() {}, create(msg) { messages.push(msg.content); } };
+  globalThis.game = { user: {}, dice3d: {
+    async showForRoll(roll, user, sync) {
+      animations.push({ roll, user, sync });
+      if (animations.length === 2) throw Error("DSN unavailable");
+    },
+  } };
+  t.mock.method(console, "warn", () => {});
+  for (const value of [0, 1]) {
+    await AttributeCheckDialog._executeRoll({ system: { sanity: { value } } }, "力量", 2, 1, 1);
+  }
+  assert.deepEqual(rolls, ["1d100+1d100+1d100", "1d100+1d100+1d100"]);
+  assert.equal(animations.length, 2);
+  for (const [i, { roll, user, sync }] of animations.entries()) {
+    assert.equal(user, game.user);
+    assert.equal(sync, true);
+    const [die] = roll.terms;
+    assert.equal(die.faces, 2);
+    assert.equal(die.number, 3);
+    assert.deepEqual(die.results.map(r => r.result), [2, i + 1, 1]);
+  }
+  assert.match(messages[0], /result-fail/);
+  assert.match(messages[1], /result-success/);
+  assert.match(messages[1], /50 < 51/);
+});

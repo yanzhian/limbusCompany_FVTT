@@ -1,3 +1,4 @@
+import { checkPrompt, bindCheckPrompt } from "./check-prompt.mjs";
 import { clampSanity } from "./sanity.mjs";
 /**
  * dice.mjs — 鉴定（属性检定）系统
@@ -14,7 +15,7 @@ import { clampSanity } from "./sanity.mjs";
 const COIN_FACE = "systems/limbusCompany_FVTT/assets/icons/Base_icon/硬币_正面.webp";
 const COIN_TAIL = "systems/limbusCompany_FVTT/assets/icons/Base_icon/硬币_反面.webp";
 
-const MAX_DIFFICULTY = 8; // 难度硬币总数
+
 
 export class AttributeCheckDialog {
 
@@ -26,86 +27,34 @@ export class AttributeCheckDialog {
    * @param {string}      label     - 属性中文名（显示用）
    */
   static async show(actor, attr, attrVal, label) {
-    const defaultDifficulty = 3;
-
-    // 当前难度（被硬币点击更新）
-    let currentDifficulty = defaultDifficulty;
-
-    /**
-     * 生成 8 枚难度硬币的 HTML
-     * 前 N 枚为正面（亮），后几枚为反面（暗）
-     */
-    const buildDifficultyCoins = (difficulty) => {
-      return Array.from({ length: MAX_DIFFICULTY }, (_, i) => {
-        const isHeads = i < difficulty;
-        const src    = isHeads ? COIN_FACE : COIN_TAIL;
-        const cls    = isHeads ? "heads" : "tails";
-        return `<img class="limbus-difficulty-coin ${cls}"
-                     data-index="${i + 1}"
-                     src="${src}"
-                     width="34" height="34"
-                     alt="难度${i + 1}"
-                     title="设置难度为 ${i + 1}">`;
-      }).join("");
-    };
-
-    const content = `
-      <div class="limbus-check-dialog">
-        <div class="check-section">
-          <div class="check-section-label">难度等级</div>
-          <div class="limbus-difficulty-coins-row" id="limbus-difficulty-coins">
-            ${buildDifficultyCoins(defaultDifficulty)}
-          </div>
-        </div>
-        <div class="check-section">
-          <input type="text"
-                 class="limbus-check-bonus-input"
-                 name="bonus"
-                 placeholder="加值修正？"
-                 autocomplete="off" />
-        </div>
-      </div>`;
-
-    return new Promise((resolve) => {
-      const dialog = new Dialog(
-        {
-          title: `${label}鉴定`,
-          content,
-          buttons: {
-            roll: {
-              label: "鉴定",
-              callback: async (html) => {
-                const bonusRaw = html.find("[name='bonus']").val()?.trim() ?? "0";
-                const bonus    = parseInt(bonusRaw) || 0;
-                await AttributeCheckDialog._executeRoll(actor, label, attrVal, currentDifficulty, bonus);
-                resolve();
-              },
+    return new Promise((resolve, reject) => {
+      let readSettings;
+      let submitted = false;
+      new Dialog({
+        title: `${label}鉴定`,
+        content: checkPrompt(COIN_FACE, COIN_TAIL),
+        render: html => {
+          readSettings = bindCheckPrompt(html[0], COIN_FACE, COIN_TAIL);
+        },
+        buttons: {
+          cancel: { label: "取消" },
+          roll: {
+            label: "鉴定",
+            callback: () => {
+              if (submitted) return;
+              const { difficulty, bonus } = readSettings();
+              submitted = true;
+              AttributeCheckDialog._executeRoll(actor, label, attrVal, difficulty, bonus)
+                .then(resolve, reject);
             },
           },
-          default: "roll",
-
-          /* 渲染后挂载硬币点击事件 */
-          render: (html) => {
-            html.on("click", ".limbus-difficulty-coin", function () {
-              currentDifficulty = parseInt(this.dataset.index);
-
-              html.find(".limbus-difficulty-coin").each(function (i) {
-                const isHeads = i < currentDifficulty;
-                $(this)
-                  .attr("src", isHeads ? COIN_FACE : COIN_TAIL)
-                  .removeClass("heads tails")
-                  .addClass(isHeads ? "heads" : "tails");
-              });
-            });
-          },
         },
-        {
-          classes: ["dialog", "limbuscompany", "limbus-check-dialog-window"],
-          width: 400,
-        }
-      );
-
-      dialog.render(true);
+        default: "roll",
+        close: () => { if (!submitted) resolve(); },
+      }, {
+        classes: ["dialog", "limbus-check-dialog-window"],
+        width: 416,
+      }).render(true);
     });
   }
 
@@ -122,11 +71,6 @@ export class AttributeCheckDialog {
     const roll    = new Roll(formula);
     await roll.evaluate();
 
-    // DiceSoNice：播放 3D 动画，等待完成后再显示聊天结果
-    if (game.dice3d) {
-      await game.dice3d.showForRoll(roll, game.user, true, null, false);
-    }
-
     // 统计每枚硬币结果
     let headCount   = 0;
     const coinResults = [];
@@ -136,6 +80,20 @@ export class AttributeCheckDialog {
         const isHeads = r.result < threshold;
         if (isHeads) headCount++;
         coinResults.push({ isHeads, value: r.result });
+      }
+    }
+
+    // 仅同步已确定落面的 d2。与 diceSoNiceReady 注册的贴图顺序一致。
+    if (game.dice3d) {
+      try {
+        const results = coinResults.map(({ isHeads }) => ({
+          result: isHeads ? 2 : 1, active: true,
+        }));
+        const coins = new CONFIG.Dice.terms.d({ number: results.length, faces: 2, results });
+        const displayRoll = Roll.fromTerms([coins]);
+        await game.dice3d.showForRoll(displayRoll, game.user, true, null, false);
+      } catch (error) {
+        console.warn("鉴定硬币动画播放失败", error);
       }
     }
 
