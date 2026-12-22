@@ -283,9 +283,42 @@ function helpers() {
   }
   g.restore();
 }
-let pulseFrame;
+// Canvas 按照实机网格的两个三角形逐段铺贴，复用相同纹理、时间和裁切范围。
+function previewBlood(strip, low) {
+  const now = performance.now();
+  for (const layer of bloodLayers()) {
+    const { image } = layer;
+    const shift = bloodShift(layer, now);
+    const triangle = (a, b, c, u, end, outer) => {
+      const dx = (end - u) * image.width / 2;
+      const dy = outer ? -image.height : image.height;
+      g.save();
+      g.beginPath();
+      g.moveTo(a.x, a.y);
+      g.lineTo(b.x, b.y);
+      g.lineTo(c.x, c.y);
+      g.closePath();
+      g.clip();
+      g.transform((b.x - a.x) / dx, (b.y - a.y) / dx, (c.x - a.x) / dy, (c.y - a.y) / dy, a.x, a.y);
+      g.drawImage(image, -(u + shift) * image.width / 2, outer ? -image.height : 0);
+      g.restore();
+    };
+    for (let i = 1; i < strip.length; i++) {
+      const a = strip[i - 1], b = strip[i];
+      triangle(a.outer, b.outer, a.inner, a.u, b.u, true);
+      triangle(b.inner, a.inner, b.outer, b.u, a.u, false);
+    }
+  }
+  if (low) {
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = "#ff7474";
+    g.fillRect(-100, -100, 200, 200);
+  }
+}
+
+let animationFrame;
 function draw() {
-  cancelAnimationFrame(pulseFrame);
+  cancelAnimationFrame(animationFrame);
   c.tilt = state.tilt;
   c.radius = state.radius;
   c.thickness = state.thickness;
@@ -305,9 +338,9 @@ function draw() {
   const paint = ringPainter(g,unit);
   const thresholds = [[50],[60,30],[80,50,20]][$("marks").selectedIndex]
     .map(percent=>({percent, triggered: state.hp*100<=state.max*percent}));
-  if (!$("front").checked) paint.ring(state,thresholds);
+  if (!$("front").checked) paint.ring(state, thresholds, previewBlood);
   figure();
-  if ($("front").checked) paint.ring(state,thresholds);
+  if ($("front").checked) paint.ring(state, thresholds, previewBlood);
   paint.vitals(state);
   if (isSanityLimit(state.san)) {
     const frame = sanityPulseFrame(state.san, performance.now());
@@ -318,8 +351,8 @@ function draw() {
     g.scale(frame.scale, frame.scale);
     paintSanityPulse(g, state.san, unit);
     g.restore();
-    pulseFrame = requestAnimationFrame(draw);
   }
+  if (state.hp > 0 || isSanityLimit(state.san)) animationFrame = requestAnimationFrame(draw);
   buffs(paint.badge);
   if (guides) helpers();
   g.restore();

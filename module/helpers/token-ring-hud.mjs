@@ -291,7 +291,10 @@ export class TokenRingHUD {
     ctx.scale(res, res);
     ctx.translate(half, -top);
     const paint = ringPainter(ctx, res);
-    paint.ring(state, thresholds);
+    paint.ring(state, thresholds, (strip, low) => {
+      ctx.clearRect(-c.radius * 2, -c.radius * 2, c.radius * 4, c.radius * 4);
+      TokenRingHUD._addBloodFlow(box, strip, low);
+    });
     paint.vitals(state);
 
     buffs.forEach(({path, stacks, intensity, pending}, i) => {
@@ -318,6 +321,41 @@ export class TokenRingHUD {
     sprite.once("destroyed", () => texture.destroy(true));
     box.addChild(sprite);
     if (isSanityLimit(state.san)) TokenRingHUD._addSanityPulse(box, state.san, res);
+  }
+
+  // 各 Token 共用两张可平铺的纹理。移动纹理坐标，生命值和刻度变化时才重建 HUD。
+  static _addBloodFlow(box, strip, low) {
+    const ticker = canvas.app?.ticker ?? PIXI.Ticker.shared;
+    const positions = new Float32Array(strip.flatMap(({ outer, inner }) =>
+      [outer.x, outer.y, inner.x, inner.y]));
+    const indices = new Uint16Array(strip.slice(1).flatMap((_, i) => {
+      const j = 2 * i;
+      return [j, j + 1, j + 2, j + 1, j + 3, j + 2];
+    }));
+    const layers = bloodLayers().map(layer => {
+      const texture = PIXI.Texture.from(layer.image);
+      const uv = new Float32Array(strip.flatMap(() => [0, 1, 0, 0]));
+      const mesh = new PIXI.SimpleMesh(texture, positions, uv, indices);
+      mesh.autoUpdate = false;
+      if (low) mesh.tint = 0xff7474;
+      mesh.position.set(TokenRingHUD.CFG.pos.ring.x, TokenRingHUD.CFG.pos.ring.y);
+      box.addChild(mesh);
+      return { mesh, layer, uv };
+    });
+    const tick = () => {
+      if (!box.visible) return;
+      const now = performance.now();
+      for (const { mesh, layer, uv } of layers) {
+        const shift = bloodShift(layer, now);
+        for (let i = 0; i < strip.length; i++) {
+          uv[4 * i] = uv[4 * i + 2] = (strip[i].u + shift) / 2;
+        }
+        mesh.uvBuffer.update();
+      }
+    };
+    tick();
+    ticker.add(tick);
+    layers[0].mesh.once("destroyed", () => ticker.remove(tick));
   }
 
   // 仅极值生成一张独立光圈纹理。随数字重绘或 Token 移除自动注销回调。
@@ -365,6 +403,62 @@ export class TokenRingHUD {
     }
     delete token._limbusRing;
   }
+}
+
+// 用投影前的弧长映射纹理，流速在七边形拐角处保持连续。
+function bloodStrip(outline, a, b, side) {
+  const strip = [];
+  for (let i = 0; i < outline.length / 2; i++) {
+    const d = i === 0 ? a : i === outline.length / 2 - 1 ? b : (Math.floor(a / side) + i) * side;
+    strip.push({ outer: outline[i], inner: outline.at(-1 - i), u: (d - a) / (b - a) });
+  }
+  return strip;
+}
+
+// 暗红底纹缓慢起伏，细亮纹向另一侧滑动。每张图横向重复两次，取其中连续的一半。
+let bloodTiles;
+function bloodLayers() {
+  if (bloodTiles) return bloodTiles;
+  const width = 512, height = 48;
+  bloodTiles = [8400, -4700].map((period, fine) => {
+    const image = document.createElement("canvas");
+    image.width = width * 2;
+    image.height = height;
+    const ctx = image.getContext("2d");
+    const pixels = ctx.createImageData(width, height);
+    const { sin, cos, PI } = Math;
+    let seed = 379;
+    for (let y = 0; y < height; y++) {
+      const v = (y + 0.5) / height;
+      for (let x = 0; x < width; x++) {
+        const u = 2 * PI * x / width;
+        // 波形沿横向首尾相接，细纹在纵向扭曲，避免整段看起来像平移的直线。
+        const w = v + 0.12 * sin(3 * u + 3 * v) + 0.055 * cos(7 * u - 5 * v);
+        const curl = sin(2 * u + 8 * w + 0.8 * cos(6 * u - 4 * w));
+        const streak = sin(13 * w + 2 * u + curl) + 0.4 * sin(21 * w - 4 * u);
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const grain = seed / 4294967296;
+        const i = 4 * (y * width + x);
+        if (fine) {
+          const light = Math.max(0, 0.21 + 0.42 * cos(2 * u - 2 * w) + 0.24 * streak + 0.09 * curl);
+          pixels.data.set([255, 139, 72, 165 * light + (grain > 0.994 ? 100 : 0)], i);
+        } else {
+          const wave = 0.27 * sin(2 * u + w) + 0.13 * cos(4 * u - w) + 0.12 * streak;
+          const heat = 0.42 + 0.22 * sin(PI * v) + wave + 0.10 * (grain - 0.5);
+          pixels.data.set([67 + 214 * heat, 7 + 75 * heat, 7 + 44 * heat, 255], i);
+        }
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    ctx.putImageData(pixels, width, 0);
+    return { image, period };
+  });
+  return bloodTiles;
+}
+
+function bloodShift({ period }, ms) {
+  const cycles = ms / period;
+  return cycles - Math.floor(cycles);
 }
 
 function isSanityLimit(value) {
@@ -464,7 +558,7 @@ function ringPainter(g, unit) {
     grad.addColorStop(1, "transparent");
     circle(x, y, r, grad);
   }
-  function ring(state, thresholds) {
+  function ring(state, thresholds, drawFlow) {
     const pct = Math.max(0, Math.min(1, state.hp / Math.max(1, state.max)));
     const pts = H._polyAt(c.radius, 1),
       { segs, total } = H._measure(pts);
@@ -484,27 +578,9 @@ function ringPainter(g, unit) {
       g.save();
       path(H._ribbon(b - (b - a) * pct, b, 1));
       g.clip();
-      g.fillStyle = gradient(0, 22, [
-        "#48140d",
-        low ? "#ba1412" : "#d64117",
-        "#6b170f",
-        "#ef4918",
-      ]);
-      g.fillRect(-70, -40, 140, 80);
-      const rnd = random(128);
-      for (let i = 0; i < 750; i++) {
-        const x = rnd() * 110 - 55,
-          y = rnd() * 28;
-        line(
-          x,
-          y,
-          x + 3 * rnd(),
-          y - rnd(),
-          i % 3 ? "#1505078f" : "#ffa34570",
-          rnd() * 0.7,
-        );
-      }
-      halo(-24, 10, 16, "#ff8e20cc");
+      // 静态 HUD 仅在剩余血量处开窗，空槽、外框、刻度和数字都盖在流动层上方。
+      const strip = bloodStrip(outline, a, b, segs[0]);
+      drawFlow(strip, low);
       g.restore();
     }
     path(outline);

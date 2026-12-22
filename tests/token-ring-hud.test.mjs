@@ -62,3 +62,66 @@ test("生命环跟随参战 Token，移动复用纹理，混乱状态变化时�
   assert.ok(box.destroyed);
   assert.equal(token._limbusRing, undefined);
 });
+
+test("血条沿折角循环流动，低血量变红，空血停止绘制流动层", t => {
+  const noop = () => {};
+  const ctx = {
+    scale: noop, translate: noop, save: noop, restore: noop,
+    beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    fill: noop, stroke: noop, clip: noop, clearRect: noop,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: noop, rotate: noop, arc: noop,
+    createLinearGradient: () => ({ addColorStop: noop }),
+    createRadialGradient: () => ({ addColorStop: noop }),
+  };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  const ticks = new Set();
+  globalThis.canvas = { app: { ticker: { add: fn => ticks.add(fn), remove: fn => ticks.delete(fn) } } };
+  class Mesh {
+    position = { set: noop };
+    constructor(texture, vertices, uv) {
+      this.vertices = vertices;
+      this.uvBuffer = { data: uv, update: noop };
+    }
+    once(name, fn) { this.destroy = fn; }
+  }
+  class Sprite {
+    position = { set: noop };
+    scale = { set: noop };
+    once() {}
+  }
+  globalThis.Path2D = class {};
+  globalThis.PIXI = { Texture: { from: image => image }, SimpleMesh: Mesh, Sprite };
+  t.after(() => {
+    delete globalThis.Path2D;
+    delete globalThis.document;
+    delete globalThis.canvas;
+    delete globalThis.PIXI;
+  });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const meshes = [];
+  const box = { visible: true, addChild(child) { if (child instanceof Mesh) meshes.push(child); } };
+  const draw = hp => HUD._paint(box, { hp, max: 100, san: 0 }, [], []);
+  draw(0);
+  assert.equal(ticks.size, 0);
+  draw(30);
+  assert.equal(meshes.length, 2);
+  assert.equal(ticks.size, 1);
+  for (const mesh of meshes) {
+    assert.equal(mesh.tint, 0xff7474);
+    assert.equal(mesh.vertices.length, 20);
+  }
+  const [tick] = ticks;
+  const offsets = () => meshes.map(mesh => mesh.uvBuffer.data[0]);
+  const start = offsets();
+  now = 250;
+  tick();
+  assert.notDeepEqual(offsets(), start);
+  for (const mesh of meshes) {
+    const uv = mesh.uvBuffer.data;
+    assert.ok(Math.abs(uv.at(-2) - uv[0] - 0.5) < 1e-6);
+  }
+  meshes[0].destroy();
+  assert.equal(ticks.size, 0);
+});
