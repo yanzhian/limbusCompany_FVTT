@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="810" viewBox="0 0 1000 810">
+ <defs>
+  <pattern id="tiles" width="224" height="224" patternUnits="userSpaceOnUse">
+   <path fill="#403b38" stroke="#18171a" stroke-width="3" d="M2 1H222V222H1Z"/>
+   <path fill="none" stroke="#766859" stroke-width="2" d="M3 218V4H219"/>
+   <path fill="none" stroke="#28221f" stroke-width="4" d="M220 8V219H7"/>
+   <g fill="#221e1c"><circle cx="16" cy="16" r="4"/><circle cx="208" cy="16" r="4"/><circle cx="16" cy="208" r="4"/><circle cx="208" cy="208" r="4"/></g>
+   <path d="M12 198H60L74 184H150L164 198H212" fill="none" stroke="#28221f" stroke-width="2"/>
+  </pattern>
+  <pattern id="stripe" width="52" height="46" patternUnits="userSpaceOnUse"><path d="M0 0L52 40" stroke="#b68c47" stroke-width="17"/></pattern>
+  <pattern id="rail" width="120" height="22" patternUnits="userSpaceOnUse"><rect width="120" height="18" rx="4" fill="#373433" stroke="#0e0c0b" stroke-width="4"/></pattern>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".41" numOctaves="3" stitchTiles="stitch"/></filter>
+  <radialGradient id="light" cx=".56" cy=".46" r=".6"><stop stop-color="#da9147" stop-opacity=".25"/><stop offset=".58" stop-color="#1e1512" stop-opacity=".12"/><stop offset="1" stop-color="#07070c" stop-opacity=".91"/></radialGradient>
+ </defs>
+ <rect width="100%" height="100%" fill="url(#tiles)"/>
+ <path fill="#181516" d="M880 0H1000V810H880Z"/><path fill="url(#rail)" d="M891 0H1000V810H891Z"/>
+ <path d="M790 0V810M845 0V810M974 0V810" stroke="#181617" stroke-width="12"/>
+ <path d="M791 0V810M846 0V810M972 0V810" stroke="#805f48" stroke-width="3"/>
+ <path d="M797 0H838V810H797Z" fill="url(#stripe)" opacity=".74"/>
+ <path d="M771 0V810" stroke="#d7a351" stroke-width="6"/>
+ <path d="M758 0V810M286 0V810" stroke="#dab380" stroke-width="2" stroke-dasharray="7 17" opacity=".55"/>
+ <g fill="none" stroke="#c5ac89" stroke-width="5" opacity=".62">
+ <path d="M350 208V155H403 M650 155H703V208 M350 493V546H403 M650 546H703V493"/>
+ <path d="M518 130H535M518 567H535M325 345V362M723 345V362" stroke-width="9"/>
+ </g>
+ <g fill="#cdba97" font-family="Arial,sans-serif" font-weight="900" transform="translate(173 504) rotate(-90)" opacity=".47">
+ <text font-size="90" letter-spacing="-5">W–02</text><text y="38" font-size="21" letter-spacing="5">CLEANUP UNIT</text></g>
+ <path d="M35 67Q-26 246 243 200T680 -42M-8 134Q352 290 513 -21" fill="none" stroke="#0d0c0d" stroke-width="13"/>
+ <rect width="100%" height="100%" filter="url(#grain)" opacity=".23" style="mix-blend-mode:overlay"/>
+ <rect width="100%" height="100%" fill="url(#light)"/>
+</svg>

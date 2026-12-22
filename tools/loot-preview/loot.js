@@ -39,11 +39,18 @@ function sample() {
     rows: 5,
   };
 }
+// 嵌入 NPC 离线卡时，背包和搜索进度由该卡托管，避免读写独立演示箱。
+const session = window.lootPreview;
 let state;
-try {
-  state = JSON.parse(localStorage.getItem(storage));
-} catch {}
-state ??= sample();
+if (session) {
+  session.extendCatalog(CATALOG, ART);
+  state = session.open(sample());
+} else {
+  try {
+    state = JSON.parse(localStorage.getItem(storage));
+  } catch {}
+  state ??= sample();
+}
 let gm = false,
   tableIndex = 0;
 let selectedId,
@@ -54,6 +61,7 @@ let selectedId,
   continuous = false,
   drag;
 function persist() {
+  if (session) return session.save(state);
   try {
     localStorage.setItem(storage, JSON.stringify(state));
   } catch {}
@@ -512,11 +520,11 @@ const actions = {
         $('bagView').scrollTop = 0;
       },
     ),
-  reset: () =>
+  reset: session?.reset ?? (() =>
     modal('重置演示', '<p>恢复初始宝箱、队伍背包与货币？</p>', '重置', () => {
       state = sample();
       boxId = lootId = selectedId = null;
-    }),
+    })),
   sort: () => {
     player().items = arrange(player().items);
     commit();
@@ -548,6 +556,7 @@ function closeSheet() {
   $('menu').hidden = true;
   $('sheet').hidden = true;
   $('enter').hidden = false;
+  session?.close();
 }
 $('leave').onclick = closeSheet;
 $('scene').ondblclick = closeSheet;
@@ -685,7 +694,7 @@ window.onpointerup = (e) => {
       }
     : at;
   if (p.known) {
-    if (target?.closest('#customer')) pickup(p, dest, cell, turn);
+    if (target?.closest('#customer')) pickup(p, dest, cell, turn, !!session);
     return;
   }
   try {
@@ -722,7 +731,7 @@ window.onkeydown = (e) => {
   }
 };
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
-$('crate').src = ART.case;
+$('crate').src = session?.token ?? ART.case;
 $('lock').innerHTML = icon('lock');
 window.onresize = fit;
 fit();
