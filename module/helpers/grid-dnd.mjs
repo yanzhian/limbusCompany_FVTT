@@ -337,6 +337,7 @@ function _onPointerUp(ev) {
   if (phase === "pending") return;                  // 没超过阈值：算点击，交给别的监听
 
   // 当前卡片的内嵌容器优先处理已验过来源和占位的投放，避免触发交易或装备逻辑。
+  if (hover && !hover.ok) hover.adapter.onReject?.(drag.payload, drag.root);
   if (hover?.ok && hover.adapter.onReceive?.(drag.payload, hover, drag.rotated, drag.root)) return;
 
   // 松手时不在任何网格上：可能是丢向装备槽 / 技能槽 / 物品列表这些**网格之外**

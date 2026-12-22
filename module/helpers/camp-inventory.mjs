@@ -1,6 +1,6 @@
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "./bag-grid.mjs";
 import { autoPlace, canPlace, makeLockedSet } from "./grid-layout.mjs";
-import { canContainerAccept, wouldNest, unequipStoredItem } from "./container-rules.mjs";
+import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem } from "./container-rules.mjs";
 
 const SYSTEM = "limbusCompany_FVTT";
 export const pinned = item => !!item?.getFlag(SYSTEM, "campPinned");
@@ -35,9 +35,9 @@ export function campGrid(camp, char, key) {
   }
   const box = byUuid(camp, key) ?? byUuid(char, key);
   if (box?.type !== "container") throw Error("容器已不在这里。");
-  const { gridSize, contents, lockedCells } = box.system;
+  const { gridSize, lockedCells } = box.system;
   return { key, actor: box.parent, box, cols: gridSize.width, rows: gridSize.height,
-    list: contents, lockedSet: makeLockedSet(lockedCells) };
+    list: containerPlacements(box).filter(Boolean), lockedSet: makeLockedSet(lockedCells) };
 }
 
 function write(grid, list) {
@@ -73,16 +73,16 @@ export function sortedLayout(grid) {
   const placed = new Map(), rest = [];
   for (const p of grid.list) {
     const doc = byUuid(grid.actor, p.uuid);
-    if (!doc || pinned(doc)) placed.set(p.uuid, p);
+    if (!doc || pinned(doc)) placed.set(p, p);
     else rest.push(p);
   }
   rest.sort((a, b) => b.w * b.h - a.w * a.h);
   for (const p of rest) {
     const spot = fit(grid, [...placed.values()], p.rotated ? p.h : p.w, p.rotated ? p.w : p.h, false);
     if (!spot) throw Error("没有足够的连续空格，已保留原摆放。");
-    placed.set(p.uuid, { ...p, ...spot });
+    placed.set(p, { ...p, ...spot });
   }
-  return grid.list.map(p => placed.get(p.uuid));
+  return grid.list.map(p => placed.get(p));
 }
 
 export function sameStack(a, b) {
@@ -106,7 +106,10 @@ export async function copyTree(item, target, quantity, copies, originals) {
       data._id = id;
     }
     if (doc.type === "container") {
+      const placements = containerPlacements(doc);
+      data.system.contents = data.system.contents.filter((_, i) => placements[i]);
       for (const p of data.system.contents) {
+        if (!p.uuid && p.itemData) continue;
         const child = collect(byUuid(doc.parent, p.uuid));
         p.uuid = target.uuid + ".Item." + child._id;
       }

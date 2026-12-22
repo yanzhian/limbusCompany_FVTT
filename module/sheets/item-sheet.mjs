@@ -19,7 +19,7 @@ import { CustomBuffRegistry, normalizeBuffType } from "../helpers/custom-buffs.m
 import { linkifyHtml } from "../helpers/linkify.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { openRecipeEditor, makeBlankRecipe } from "../helpers/recipe-editor.mjs";
-import { canContainerAccept, wouldNest, unequipStoredItem } from "../helpers/container-rules.mjs";
+import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem } from "../helpers/container-rules.mjs";
 import { buildPlacementGrid, canPlace, autoPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
 
 /** 背景的等级物品不收这三类（背景由向导指定、恐慌卡走 panicSlots、技能走技能书） */
@@ -633,7 +633,7 @@ export class LimbusItemSheet extends ItemSheet {
   _cgAutoPlace(w, h, excludeIdx = -1) {
     const sys = this.item.system;
     return autoPlace(
-      sys.contents ?? [], w, h,
+      containerPlacements(this.item), w, h,
       sys.gridSize?.width ?? 3, sys.gridSize?.height ?? 3,
       { excludeIdx, lockedSet: makeLockedSet(sys.lockedCells ?? []) }
     );
@@ -642,7 +642,7 @@ export class LimbusItemSheet extends ItemSheet {
   /** 同步碰撞检测（使用已持久化的 w/h，同时检查锁定格）。 */
   _cgCanPlace(x, y, w, h, cols, rows, excludeIdx = -1) {
     const sys = this.item.system;
-    return canPlace(sys.contents ?? [], x, y, w, h, cols, rows, {
+    return canPlace(containerPlacements(this.item), x, y, w, h, cols, rows, {
       excludeIdx, lockedSet: makeLockedSet(sys.lockedCells ?? []),
     });
   }
@@ -677,7 +677,7 @@ export class LimbusItemSheet extends ItemSheet {
         // 容器可能挂在营地等"只读"Actor 上：写操作会转交 GM 代执行，
         // 所以只要有在线 GM 就允许拖动，不能拿 isEditable 一票否决
         editable:   () => this.isEditable || _hasActiveGM(),
-        placements: () => this.item.system.contents ?? [],
+        placements: () => containerPlacements(this.item),
         lockedSet:  () => makeLockedSet(this.item.system.lockedCells ?? []),
         // 悬停在容器图块上时：这个容器收不收拖着的这件东西
         tileAccepts: (tileEl, payload) => {

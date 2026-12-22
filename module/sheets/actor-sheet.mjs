@@ -18,7 +18,7 @@ import { CustomBuffRegistry, resolveBuffHandler, normalizeBuffType } from "../he
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { autoPlace, canPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
-import { canContainerAccept, wouldNest, unequipStoredItem, equipFromContainer } from "../helpers/container-rules.mjs";
+import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem, equipFromContainer } from "../helpers/container-rules.mjs";
 import { buildItemTitleCard, closeTitleCardUnlessLocked, toggleTitleCardLock } from "./item-sheet.mjs";
 import { ClashVFX } from "../helpers/clash-vfx.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
@@ -1161,7 +1161,7 @@ export class LimbusActorSheet extends ActorSheet {
         ui.notifications.warn(`容器「${container.name}」容量空间已满，无法存入「${owned.name}」。`);
         return;
       }
-      const contents = foundry.utils.deepClone(container.system.contents ?? []);
+      const contents = foundry.utils.deepClone(containerPlacements(container).filter(Boolean));
       contents.push({
         uuid: owned.uuid,
         x: slot.x, y: slot.y,
@@ -1220,35 +1220,9 @@ export class LimbusActorSheet extends ActorSheet {
     const cols = sys.gridSize?.width  ?? 5;
     const rows = sys.gridSize?.height ?? 5;
 
-    // 构建已占用格子集合
-    const occupied = new Set();
-    for (const p of (sys.contents ?? [])) {
-      const pw = p.w ?? 1, ph = p.h ?? 1;
-      for (let dy = 0; dy < ph; dy++)
-        for (let dx = 0; dx < pw; dx++)
-          occupied.add(`${p.x + dx},${p.y + dy}`);
-    }
-
-    const fits = (x, y, w, h) => {
-      if (x + w > cols || y + h > rows) return false;
-      for (let dy = 0; dy < h; dy++)
-        for (let dx = 0; dx < w; dx++)
-          if (occupied.has(`${x + dx},${y + dy}`)) return false;
-      return true;
-    };
-
-    // 不旋转：行优先扫描
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < cols; x++)
-        if (fits(x, y, itemW, itemH)) return { x, y, rotated: false };
-
-    // 旋转（仅当 w≠h）
-    if (itemW !== itemH)
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++)
-          if (fits(x, y, itemH, itemW)) return { x, y, rotated: true };
-
-    return null;
+    return autoPlace(containerPlacements(container), itemW, itemH, cols, rows, {
+      lockedSet: makeLockedSet(sys.lockedCells),
+    });
   }
 
   /* ─── 鉴定对话框 ────────────────────────────────────────────────────────── */
@@ -2537,7 +2511,7 @@ export class LimbusActorSheet extends ActorSheet {
     // 容器内自动寻位（首适应 + 旋转）
     const gw       = container.system.gridSize?.width  ?? 3;
     const gh       = container.system.gridSize?.height ?? 3;
-    const contents = foundry.utils.deepClone(container.system.contents ?? []);
+    const contents = foundry.utils.deepClone(containerPlacements(container).filter(Boolean));
     // 已在该容器内则不重复放入
     if (contents.some(p => p.uuid === dragged.uuid)) return unequipStoredItem(container, dragged);
     const cap = dragged.system?.capacity ?? { w: 1, h: 1 };

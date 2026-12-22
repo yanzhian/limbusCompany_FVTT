@@ -400,3 +400,26 @@ test("重复引用在写入前拒绝，部分创建或中途抛错时清除副�
   assert.deepEqual(box.system.contents, [at(item, 0, 0)]);
   assert.deepEqual(camp.system.warehouseContents, [at(box, 0, 0)]);
 });
+
+test("4×6 小型背包的失效引用不占格，预览与实际放入一致，锁格及旧物品快照仍占格", async () => {
+  const { char, add, at } = fixture();
+  const box = add(char, "小型背包", "container", {
+    gridSize: { width: 4, height: 6 }, lockedCells: [{ x: 0, y: 0 }],
+  });
+  const arrow = () => add(char, "箭矢-死", "material", { capacity: { w: 1, h: 2 } });
+  const a = arrow(), b = arrow(), c = arrow();
+  const old = { ...at({uuid: ""}, 0, 4), itemData: { name: "口粮", type: "consumable" } };
+  const gone = { ...at({uuid: char.uuid + ".Item.deleted"}, 1, 1), h: 2 };
+  box.system.contents = [gone, { ...at(a, 2, 3), h: 2 }, { ...at(b, 3, 3), h: 2 }, old];
+  const grid = campGrid(char, char, box.uuid);
+  assert.deepEqual(grid.list.map(p => p.uuid), [a.uuid, b.uuid, ""]);
+  assert.equal(box.system.contents.length, 4);
+  const move = (x, y) => inventoryAction(char, char, {
+    action: "move", from: "bag", to: box.uuid, uuid: c.uuid, target: { x, y },
+  });
+  for (const [x, y] of [[0, 0], [0, 4], [2, 2], [3, 3], [1, 5]])
+    await assert.rejects(move(x, y), /空间不足/);
+  await move(1, 1);
+  assert.deepEqual(box.system.contents, [...grid.list, { ...at(c, 1, 1), h: 2 }]);
+  assert.equal(char.items.size, 4);
+});

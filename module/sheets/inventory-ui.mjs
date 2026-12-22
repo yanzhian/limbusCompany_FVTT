@@ -115,6 +115,13 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       if (item?.uuid !== payload.uuid) return;
       void transfer(item, from, to, { x: hover.x, y: hover.y }, !!payload.rotated !== turn);
     };
+    const rejection = ({ uuid }, source) => {
+      if (source === cells) return;
+      if (uuid === box.uuid) return "不能将容器放进自身。";
+      const item = find(actor, uuid);
+      if (!item || item.uuid !== uuid) return "物品已移动，请重新拖动。";
+      return canContainerAccept(box, item).reason;
+    };
     cells.classList.add("cg-wrap");
     GridDnD.register(cells, {
       key: "container:" + box.uuid, cols, rows, scaledGrid: !!shop,
@@ -123,8 +130,11 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       droppable: (_, source) => ready() && (source === cells || source === bag),
       canDropOn: target => target === cells || target === bag,
       allowTileDrop: false,
-      accepts: ({ uuid }, source) => source === cells ||
-        (uuid !== box.uuid && canContainerAccept(box, find(actor, uuid)).ok),
+      accepts: (payload, source) => !rejection(payload, source),
+      onReject: (payload, source) => {
+        const reason = rejection(payload, source);
+        if (reason) ui.notifications.warn(reason);
+      },
       payloadFor: tile => {
         const placementIdx = Number(tile.dataset.placementIdx);
         const p = list[placementIdx];
@@ -207,18 +217,20 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       cells.append(cell);
     }
     for (const [idx, p] of grid.list.entries()) {
-      const item = find(grid.actor, p.uuid);
-      if (!item || item.uuid !== p.uuid) continue;
+      const doc = find(grid.actor, p.uuid);
+      const live = doc && doc.uuid === p.uuid;
+      const item = live ? doc : p.itemData;
+      if (!item) continue;
       const tile = document.createElement("button");
       tile.type = "button";
-      if (own) {
+      if (own && live) {
         tile.className = "cg-item-tile lc-box-item";
         tile.dataset.placementIdx = idx;
       }
       tile.title = item.name;
       tile.style.gridArea = [p.y + 1, p.x + 1, "span " + p.h, "span " + p.w].join(" / ");
       const img = document.createElement("img");
-      img.src = item.img;
+      img.src = item.img || "icons/svg/item-bag.svg";
       img.alt = item.name;
       img.draggable = false;
       const { iw, ih, angle } = tileArt(item.img, p.w, p.h, p.rotated);
@@ -226,17 +238,23 @@ export function bindInventoryBox(sheet, root, panel, actor, selector, shop = nul
       img.style.height = ih + "%";
       img.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
       tile.append(img);
-      const tier = ["common", "fine", "epic", "artistic", "mythic"].indexOf(item.system.rarity);
+      const tier = ["common", "fine", "epic", "artistic", "mythic"].indexOf(item.system?.rarity);
       if (tier >= 0) {
         const grade = document.createElement("i");
         grade.textContent = ["I", "II", "III", "IV", "V"][tier];
         grade.style.color = ["#8dbb7c", "#76a8ce", "#ba8cce", "#fac351", "#e4644e"][tier];
         tile.append(grade);
       }
-      if (item.system.quantity > 1) {
+      if (item.system?.quantity > 1) {
         const qty = document.createElement("b");
         qty.textContent = item.system.quantity;
         tile.append(qty);
+      }
+      if (!live) {
+        tile.title = item.name + " · 旧版物品，请在原容器窗口操作";
+        tile.onclick = () => box.sheet.render(true);
+        cells.append(tile);
+        continue;
       }
       tile.onclick = (e) => {
         if (own && (e.ctrlKey || e.metaKey)) return transfer(item, box.uuid, "bag");
