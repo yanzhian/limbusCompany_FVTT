@@ -14,7 +14,7 @@
 .ib-new .item-sheet .item-sheet-footer {
   display: flex;
   gap: 9px;
-  padding: 12px 12px 13px;
+  padding: 9px 11px 10px;
   flex: none;
   align-items: center;
   background: linear-gradient(180deg, #20160f90, #0c0806 54%);
@@ -31,7 +31,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .ib-new .item-sheet .footer-actions:has(> :nth-child(3):last-child) {
-  grid-template-columns: 1fr 0.74fr 1.28fr;
+  grid-template-columns: 1fr 1.25fr 1.1fr;
 }
 .ib-new .recipebook-sheet .footer-actions:has(> :nth-child(3):last-child) {
   grid-template-columns: 1fr 0.97fr 1fr;
@@ -44,7 +44,7 @@
   width: 19px;
   height: 19px;
 }
-.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle),
+.ib-new .item-sheet :is(button, .ego-form-toggle):not(:where(.ib-tool)),
 dialog .ib-new button {
   --c: 5px;
   --rim: 1.5px;
@@ -86,7 +86,7 @@ dialog .ib-new button {
     color 0.1s,
     filter 0.1s;
 }
-.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle)::before,
+.ib-new .item-sheet :is(button, .ego-form-toggle):not(:where(.ib-tool))::before,
 dialog .ib-new button::before {
   content: '';
   position: absolute;
@@ -110,7 +110,7 @@ dialog .ib-new #answer button {
   --c: 7px;
   --rim: 2px;
   font-size: 15px;
-  height: 40px;
+  height: 37px;
   padding: 0 6px;
   gap: 7px;
 }
@@ -118,25 +118,11 @@ dialog .ib-new #answer button {
   width: 14px;
   stroke-width: 2.7;
 }
-.ib-new
-  .item-sheet
-  :is(.item-start-clash, .item-activate, .skillbook-learn-btn, .bg-edit-rewards-btn, .rb-toggle-edit),
+.ib-new .item-sheet :is(.skillbook-learn-btn, .bg-edit-rewards-btn, .rb-toggle-edit),
 dialog .ib-new .main-action {
   --label: #ffe5a7;
   --edge: linear-gradient(160deg, #fff0b8, #ffc249 29%, #cd7926 62%, #ffd378);
   --face: linear-gradient(#794618, #4a260b 35%, #271407 85%, #341b09);
-}
-.ib-new .item-sheet :is(.sheet-lock-icon, .ego-form-toggle) {
-  height: 30px;
-  --c: 5px;
-}
-.ib-new .item-sheet .sheet-lock-icon {
-  width: 32px;
-  padding: 0;
-}
-.ib-new .item-sheet .sheet-lock-icon .ib-icon {
-  width: 16px;
-  height: 16px;
 }
 .ib-new .item-sheet .ego-form-toggle {
   width: auto;
@@ -150,7 +136,7 @@ dialog .ib-new .main-action {
   --edge: #da818f;
   --face: linear-gradient(#592531, #1b0a0f);
 }
-.ib-new .item-sheet :is(.sheet-lock-icon.unlocked, button[aria-expanded='true']) {
+.ib-new .item-sheet button[aria-expanded='true'] {
   --label: #ffdc67;
   --edge: #ffd13c;
   --face: linear-gradient(#624118, #2c1c07);
@@ -162,8 +148,10 @@ dialog .ib-new .main-action {
 }
 .ib-new .item-sheet .item-sheet-titlebar {
   flex: none;
-  gap: 10px;
-  padding: 7px 12px;
+  gap: 4px;
+  padding: 3px 6px;
+  position: relative;
+  z-index: 5;
   border-bottom: 1px solid #58412b;
 }
 .ib-new .item-sheet :is(.activity-actions, .rb-row-actions) {
@@ -234,7 +222,9 @@ dialog .ib-new button.danger {
 .ib-new .item-sheet .vfx-import {
   width: 100%;
 }
-.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle):is(:hover, :focus-visible):not(:disabled),
+.ib-new
+  .item-sheet
+  :is(button, .ego-form-toggle):not(:where(.ib-tool)):is(:hover, :focus-visible):not(:disabled),
 dialog .ib-new button:is(:hover, :focus-visible) {
   --edge: #ffd049;
   --rim: 2px;
@@ -242,7 +232,7 @@ dialog .ib-new button:is(:hover, :focus-visible) {
   filter: brightness(1.23);
   outline: none;
 }
-.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle):active:not(:disabled),
+.ib-new .item-sheet :is(button, .ego-form-toggle):not(:where(.ib-tool)):active:not(:disabled),
 dialog .ib-new button:active {
   --face: linear-gradient(#150d08, #482907);
   color: #ffd56c;
@@ -253,12 +243,215 @@ dialog .ib-new button:active {
   cursor: not-allowed;
   filter: saturate(0.4);
 }
+/* 与编辑锁共用一排，图标保留单独的点击区。 */
+.ib-new .item-sheet .window-tools {
+  display: flex;
+  margin-left: 5px;
+  gap: 2px;
+}
+.ib-new .item-sheet .item-sheet-titlebar :is(.sheet-lock-icon, .ib-tool) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  width: 29px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 14px;
+  color: #c09868;
+  cursor: pointer;
+}
+.ib-new .item-sheet .item-sheet-titlebar .sheet-lock-icon.unlocked {
+  color: #ffd14c;
+}
+.ib-new
+  .item-sheet
+  .item-sheet-titlebar
+  :is(.sheet-lock-icon, .ib-tool):is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: #ffe1a4;
+}
+.ib-new .item-sheet .item-sheet-titlebar [data-window='close']:hover {
+  color: #ff9374;
+}
+.ib-new .item-sheet .sheet-lock-icon .ib-icon {
+  height: 17px;
+  width: 17px;
+}
+.ib-new .item-sheet [data-window='more'] .ib-icon {
+  stroke-width: 4;
+}
+.ib-new .item-sheet .window-tools #window-menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 1px);
+  right: 8px;
+  background: #160f0b;
+  border: 1px solid #755331;
+  box-shadow: 0 6px 15px #000a;
+  padding: 4px;
+}
+.ib-new .item-sheet .window-tools #window-menu button {
+  display: flex;
+  justify-content: flex-start;
+  font-size: 13px;
+  width: 100%;
+  height: 32px;
+  padding: 0 14px;
+  color: #ebc996;
+}
+.ib-new .item-sheet .window-tools #window-menu button:is(:hover, :focus-visible) {
+  background: #422c18;
+  color: #ffe3a8;
+}
+
+/* 输入框只在悬停、编辑时加强轮廓。 */
+.ib-new .item-sheet :is(input:not([type='checkbox']), select, textarea) {
+  background-color: #08060442;
+  border: 1px solid #97754b30;
+  border-radius: 2px;
+  color: #eed0a0;
+  box-shadow: none;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
+}
+.ib-new .item-sheet select {
+  background-color: #b1916312;
+}
+.ib-new .item-sheet .cost-input {
+  width: 54px;
+}
+.ib-new .background-sheet .equip-type-row input {
+  width: 100%;
+}
+.ib-new .item-sheet .item-tags-row:has(.cost-input) {
+  padding-inline: 5px;
+}
+.ib-new .item-sheet .item-tags-row:has(.cost-input) .tags-area {
+  flex-basis: 115px;
+}
+.ib-new .item-sheet option {
+  background-color: #211710;
+}
+.ib-new .item-sheet :is(input:not([type='checkbox']), select, textarea):hover {
+  border-color: #97754b77;
+}
+.ib-new .item-sheet :is(input:not([type='checkbox']), select, textarea):focus {
+  background-color: #110c08aa;
+  border-color: #b38752;
+  outline: none;
+}
+.ib-new .item-sheet input[type='number'] {
+  appearance: textfield;
+}
+.ib-new .item-sheet input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+.ib-new .item-sheet input[type='checkbox'] {
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  margin: 0;
+  border-radius: 2px;
+  background: #221a12;
+  border: 1px solid #765533;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ib-new .item-sheet input[type='checkbox']:checked {
+  background: #d4a467;
+}
+.ib-new .item-sheet input[type='checkbox']:checked::before {
+  content: '';
+  width: 3px;
+  height: 7px;
+  transform: translateY(-1px) rotate(45deg);
+  border-right: 2px solid #211509;
+  border-bottom: 2px solid #211509;
+}
+.ib-new .item-sheet .reusable-label,
+.ib-new .item-sheet .stack-limit {
+  color: #d1aa7b;
+  font-size: 12px;
+}
+.ib-new .item-sheet .stack-options,
+.ib-new .item-sheet .stack-limit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.ib-new .item-sheet .stack-limit input {
+  width: 56px;
+  text-align: center;
+}
+.ib-new .item-sheet .stack-limit input::placeholder {
+  color: #ab8964;
+}
+.ib-new .item-sheet .stack-max {
+  color: #c09868;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ib-new .item-sheet .qty-value {
+  white-space: nowrap;
+}
+
+/* 上方资料固定，简介、等级物品各自滚动。 */
+.ib-new .background-sheet .equip-body {
+  overflow: hidden;
+  padding: 10px 12px 8px;
+  gap: 6px;
+}
+.ib-new .background-sheet .equip-body .equip-divider {
+  margin: 0;
+}
+.ib-new .background-sheet .equip-body .item-desc-block {
+  min-height: 0;
+  flex: 0 1 100px;
+  padding: 0;
+}
+.ib-new .background-sheet .equip-body :is(.item-desc-display, .editor-sample, .rewards-scroll) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #996c40 #20160f;
+  scrollbar-gutter: stable;
+}
+.ib-new .background-sheet .equip-body :is(.item-desc-display, .editor-sample) {
+  height: 100%;
+  padding: 3px 9px;
+  resize: none;
+}
+.ib-new .background-sheet .equip-body .bg-section-title {
+  padding: 0 4px;
+  font-size: 14px;
+}
+.ib-new .background-sheet .equip-body .rewards-scroll {
+  flex: 1 1 116px;
+}
+.ib-new .background-sheet .bg-level-block {
+  margin: 0 5px 8px;
+}
+.ib-new .background-sheet .rewards-scroll .equip-divider {
+  display: none;
+}
+.ib-new .background-sheet .bg-level-hd {
+  color: #d1aa7b;
+}
+
+/* 一排放下三个按钮，窄卡优先保留完整文字。 */
+.ib-new .item-sheet .footer-actions:has(> :nth-child(3)) button {
+  font-size: 14px;
+  gap: 4px;
+}
 @container item (max-width: 455px) {
-  .ib-new .item-sheet .footer-actions:has(> :nth-child(3):last-child) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ib-new .footer-actions > :nth-child(3):last-child {
-    grid-column: 1/-1;
+  .ib-new .item-sheet .item-tags-row:has(.cost-input) .tags-area {
+    flex-basis: 100%;
   }
   .ib-new .item-sheet .activity-row:has(.activity-actions) {
     flex-wrap: wrap;
@@ -271,23 +464,36 @@ dialog .ib-new button:active {
     font-size: 14px;
     gap: 4px;
   }
+  .ib-new .item-sheet .item-sheet-footer {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .ib-new .item-sheet .footer-actions {
+    gap: 5px;
+  }
 }
-@container item (max-width: 375px) {
-  .ib-new .footer-actions button[aria-expanded]:not(:last-child:nth-child(3)) .ib-icon:first-child {
+@container item (max-width: 413px) {
+  .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) .ib-icon:first-child,
+  .ib-new .item-sheet .item-sheet-footer:has(.footer-stellar) .footer-actions .ib-icon:first-child {
     display: none;
   }
-  .ib-new .item-sheet .item-sheet-footer:has(.footer-stellar) {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .ib-new .item-sheet-footer:has(.footer-stellar) .footer-actions {
-    flex-basis: 100%;
-  }
-  .ib-new .footer-stellar {
-    margin-left: auto;
+  .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) button {
+    gap: 2px;
+    padding-inline: 3px;
   }
   .ib-new .item-sheet .activity-add-row button {
     font-size: 12px;
     gap: 2px;
+  }
+}
+@container item (max-width: 359px) {
+  .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) button {
+    font-size: 13px;
+  }
+  .ib-new .item-sheet .footer-actions button[aria-expanded] .ib-icon:last-child {
+    width: 12px;
+  }
+  .ib-new .item-sheet .footer-actions .ib-icon:first-child {
+    display: none;
   }
 }

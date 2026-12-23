@@ -51,6 +51,12 @@
           <article class="sample updated">
             <h2>新版</h2>
             <div class="card limbuscompany sheet item ib-new"></div>
+            <div class="closed-card" hidden>
+              <button type="button" data-tool="reopen">
+                <span data-ico="reset"></span>
+                重新打开物品卡
+              </button>
+            </div>
           </article>
           <article class="sample previous">
             <h2>原版</h2>
@@ -88,6 +94,55 @@
         </div>
       </form>
     </dialog>
+    <!-- 仅供离线预览，FVTT 中复用已有的窗口控件。 -->
+    <template id="window-tools">
+      <div class="window-tools">
+        <button
+          type="button"
+          class="ib-tool"
+          data-window="copy"
+          data-ico="document"
+          aria-label="复制物品 ID"
+          title="左键复制示例 ID，右键复制 UUID"
+        ></button>
+        <button
+          type="button"
+          class="ib-tool"
+          data-window="more"
+          data-ico="more"
+          aria-label="更多"
+          title="更多"
+          aria-controls="window-menu"
+          aria-expanded="false"
+        ></button>
+        <button
+          type="button"
+          class="ib-tool"
+          data-window="close"
+          data-ico="cross"
+          aria-label="关闭"
+          title="关闭"
+        ></button>
+        <div id="window-menu" hidden>
+          <button type="button" class="ib-tool" data-window="image">查看物品图标</button>
+          <button type="button" class="ib-tool" data-window="reset">重置当前样例</button>
+        </div>
+      </div>
+    </template>
+    <template id="stack-limit">
+      <label class="stack-limit" title="每组物品的数量上限，留空表示不限">
+        上限
+        <input
+          type="number"
+          name="system.stackLimit"
+          aria-label="堆叠上限"
+          placeholder="不限"
+          min="1"
+          step="1"
+          inputmode="numeric"
+        />
+      </label>
+    </template>
     <!-- script -->
   </body>
 </html>

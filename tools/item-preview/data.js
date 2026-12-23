@@ -117,7 +117,7 @@ const samples = {
     '黎明事务所',
     '烙印工坊/黎明事务所',
     '收尾人 · 事务所',
-    '<p>黎明事务所的收尾人擅长使用烙印工坊打造的武器。</p><p>剑刃上的火光在夜色中划出一道金线。</p>',
+    '<p>黎明事务所的收尾人擅长使用烙印工坊打造的武器。</p><p>剑刃上的火光在夜色中划出一道金线。</p><p>新人第一次出勤前，先要学会控制武器的温度。练习结束后，记得检查剑柄的隔热层，换掉烧焦的绷带。</p><p>事务所的灯常常亮到深夜。推门进去，桌上总会留一碗热汤。</p>',
   ],
 };
 function itemRef(key, name, id = key) {
@@ -143,6 +143,8 @@ function sampleData(key, type) {
     description: effect,
     category,
     quantity: 4,
+    stackable: false,
+    stackLimit: null,
     capacity: { w: type === 'container' ? 2 : 1, h: isWeapon ? 3 : type === 'container' ? 2 : 1 },
     cost: { equipment: 1650, coat: 870, material: 25, consumable: 120, container: 380 }[key] ?? 520,
     rarity: type === 'material' ? 'common' : type === 'equipment' ? 'artistic' : 'epic',
@@ -195,7 +197,7 @@ function sampleData(key, type) {
     ['needle', '紧急恢复针剂'],
   ];
   return {
-    item: { name, img: art[key] },
+    item: { name, img: art[key], id: ('preview' + key).padEnd(16, '0').slice(0, 16) },
     system,
     typeLabel: labels[type],
     isEditable: true,

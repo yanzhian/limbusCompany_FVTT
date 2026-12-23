@@ -73,6 +73,7 @@ function promptSample(title, content, ok, done, destructive = false) {
   dialog.showModal();
 }
 function show(typeKey, variant = typeKey) {
+  setCardClosed(false);
   type = typeKey;
   key = variant;
   panel = '';
@@ -121,12 +122,21 @@ function render(scroll = 'keep') {
   });
   const html = templates[type === 'material' ? 'consumable' : type](data);
   for (const root of $$('.card')) {
-    const h = $('.equip-body', root)?.scrollTop || 0;
+    const modern = root.classList.contains('ib-new');
+    const h = ($('.rewards-scroll', root) ?? $('.equip-body', root))?.scrollTop || 0;
+    const intro = $('.background-sheet :is(.item-desc-display,.editor-sample)', root)?.scrollTop || 0;
     root.innerHTML = html;
     root.classList.toggle('item-sheet-locked', locked);
-    prepButtons(root, root.classList.contains('ib-new'), !!copy);
-    if (type === 'consumable') $('.item-activate', root).disabled = data.system.quantity <= 0;
-    const scroller = $('.equip-body', root);
+    prepButtons(root, modern, !!copy);
+    if (modern) {
+      setupItemHeader(root);
+      if (type === 'consumable') setupStackLimit(root, system);
+      if (type === 'background') {
+        setupBackground(root);
+        if (scroll !== 'top') $('.item-desc-display,.editor-sample', root).scrollTop = intro;
+      }
+    } else if (type === 'consumable') $('.item-activate', root).disabled = system.quantity <= 0;
+    const scroller = $('.rewards-scroll', root) ?? $('.equip-body', root);
     scroller.scrollTop = scroll === 'end' ? scroller.scrollHeight : scroll === 'top' ? 0 : h;
   }
 }
@@ -321,9 +331,62 @@ function onButton(btn) {
   if (a.contains('res-change-remove-btn')) data.egoResChanges.splice(btn.dataset.idx, 1);
   render();
 }
+function setCardClosed(closed) {
+  $('.updated .card').hidden = closed;
+  $('.closed-card').hidden = !closed;
+}
+function setMenu(open) {
+  const menu = $('#window-menu');
+  menu.hidden = !open;
+  $('[data-window=more]').setAttribute('aria-expanded', String(open));
+}
+async function copySampleId(uuid) {
+  const value = uuid ? 'Item.' + data.item.id : data.item.id;
+  const title = uuid ? '示例 UUID' : '示例 ID';
+  try {
+    await navigator.clipboard.writeText(value);
+    tell('已复制' + title);
+  } catch {
+    // 某些浏览器不允许本地 HTML 访问剪贴板。
+    promptSample(title, '<input readonly aria-label="' + title + '" value="' + esc(value) + '">', '关闭');
+    $('#dialog-content input').select();
+  }
+}
+function windowAction(action) {
+  switch (action) {
+    case 'more':
+      return setMenu($('#window-menu').hidden);
+    case 'copy':
+      return copySampleId(false);
+    case 'close':
+      setCardClosed(true);
+      $('[data-tool=reopen]').focus();
+      return;
+    case 'image':
+      return promptSample(data.item.name, '<img alt="" src="' + data.item.img + '">', '关闭');
+    case 'reset':
+      delete states[key];
+      show(type, key);
+      tell('已重置当前样例');
+      return;
+  }
+}
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('[data-window=copy]')) return;
+  e.preventDefault();
+  setMenu(false);
+  copySampleId(true);
+});
 document.addEventListener('click', (e) => {
   if (dialog.open) return;
   const btn = e.target.closest('button,[role=button]');
+  if (btn?.dataset.window !== 'more') setMenu(false);
+  if (btn?.dataset.window) return windowAction(btn.dataset.window);
+  if (btn?.dataset.tool === 'reopen') {
+    setCardClosed(false);
+    $('.updated .sheet-lock-icon').focus();
+    return;
+  }
   if (btn?.dataset.type) return show(btn.dataset.type);
   if (btn?.dataset.variant) return show(type, btn.dataset.variant);
   if (btn?.dataset.tool === 'compare') return compare();
@@ -351,6 +414,11 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (dialog.open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches('input,textarea,select')) return;
+  if (e.key === 'Escape' && !$('#window-menu').hidden) {
+    setMenu(false);
+    $('[data-window=more]').focus();
+    return;
+  }
   if (e.target.matches('[role=button]') && [' ', 'Enter'].includes(e.key)) {
     e.preventDefault();
     e.target.click();
@@ -404,6 +472,18 @@ $('#spread').onchange = (e) => {
     return;
   }
   if (!t.name) return;
+  if (type === 'consumable' && t.name === 'system.stackable') {
+    data.system.stackable = t.checked;
+    $('.stack-limit').hidden = !t.checked;
+    return;
+  }
+  if (t.name === 'system.stackLimit') {
+    if (!t.validity.valid || (t.value && !Number.isSafeInteger(t.valueAsNumber))) {
+      tell('堆叠上限请填写正整数，留空表示不限');
+      t.value = data.system.stackLimit ?? '';
+    } else data.system.stackLimit = t.value ? t.valueAsNumber : null;
+    return;
+  }
   if (t.name === 'name') data.item.name = t.value;
   else if (t.name === 'system.type') return show('skill', t.value === 'basic' ? 'skill' : t.value);
   else {

@@ -319,6 +319,7 @@ aside:after {
 .updated h2:after {
   background: linear-gradient(90deg, #cc9d5b, #76513366);
 }
+.closed-card,
 .card {
   position: relative;
   background: #0b0707;
@@ -855,4 +856,23 @@ dialog h3 {
   footer .wrap {
     min-height: 42px;
   }
+}
+.closed-card {
+  display: grid;
+  place-items: center;
+  background: #0c08069e;
+}
+.closed-card button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f2c487;
+  padding: 12px 18px;
+  border: 1px solid #78532d;
+  background: #281b12;
+  font-size: 15px;
+}
+.closed-card .ib-icon {
+  width: 17px;
+  height: 17px;
 }

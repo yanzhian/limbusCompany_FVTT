@@ -1,10 +1,10 @@
-// 可移植到物品卡的部分。只在按钮内添加图形，保留现有 class、数据属性和点击目标。
+// 可移植到物品卡的部分。保留现有操作的 class、数据属性和点击目标。
 const paths = {
   lock: 'M6 10V7a6 6 0 0 1 12 0v3M4 10h16v12H4zM12 15v2',
-  unlock: 'M6 10V7a6 6 0 0 1 12 0M4 10h16v12H4zM12 15v2',
+  unlock: 'M10 10V7a6 6 0 0 1 12 0M2 10h15v12H2zM9.5 15v2',
   send: 'M3 3h18v13h-8l-6 5v-5H3zM7 8h10M7 12h6',
-  clash: 'M3 2l4 1 11 12-3 3L3 6zM15 9l6-7-1 5-3 4m-8 3-3 4-1-1 3-4M3 14l7 7M14 21l7-7M6 18l-4 4m16-4 4 4',
-  spark: 'M14 2 4 14h7l-1 8 10-13h-7z',
+  document: 'M5 3h14v18H5zM9 7h6v5H9zM9 16h6',
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
   book: 'M12 6Q8 2 2 4v15q5-2 10 2 5-4 10-2V4q-6-2-10 2v15M6 9l3 1m6 0 3-1',
   edit: 'M12 4H4v16h16v-8M10 15l1-5 8-8 3 3-8 9zM17 4l3 3',
   vfx: 'M10 4q1.2 7.4 8 9-6.8 1.3-8 9-1-7.7-8-9 7-1.6 8-9Zm9-3v6m-3-3h6m-3 13v5m-2.5-2.5h5',
@@ -38,10 +38,10 @@ function prepButtons(root, modern, canPaste) {
   }
   root.querySelectorAll('button').forEach((b) => (b.type = 'button'));
   if (!modern) return;
+  root.querySelectorAll('.item-activate,.item-start-clash').forEach((btn) => btn.remove());
   const actions = {
     'item-send-chat': 'send',
-    'item-activate': 'spark',
-    'item-start-clash': 'clash',
+
     'activity-edit-toggle': 'edit',
     'vfx-edit-toggle': 'vfx',
     'skillbook-learn-btn': 'book',
@@ -95,4 +95,46 @@ function prepButtons(root, modern, canPaste) {
       btn.insertAdjacentHTML('beforeend', icon(open ? 'down' : 'up'));
     }
   }
+}
+
+// 窗口工具在真实 FVTT 中由 window-header.mjs 收纳。这里只挂载可交互的离线替身。
+function setupItemHeader(root) {
+  const bar = root.querySelector('.item-sheet-titlebar');
+  bar.prepend(bar.querySelector('.sheet-lock-icon'));
+  const tools = document.querySelector('#window-tools').content.cloneNode(true);
+  for (const el of tools.querySelectorAll('[data-ico]')) el.innerHTML = icon(el.dataset.ico);
+  bar.append(tools);
+}
+
+function setupStackLimit(root, system) {
+  const toggle = root.querySelector('[name="system.stackable"]');
+  if (toggle) {
+    const label = toggle.closest('label');
+    const row = document.createElement('div');
+    row.className = 'stack-options';
+    label.before(row);
+    row.append(label, document.querySelector('#stack-limit').content.cloneNode(true));
+    row.querySelector('input[type=number]').value = system.stackLimit ?? '';
+    row.querySelector('.stack-limit').hidden = !toggle.checked;
+  } else if (system.stackable && system.stackLimit) {
+    const qty = root.querySelector('.qty-value');
+    const limit = document.createElement('span');
+    limit.className = 'stack-max';
+    limit.textContent = ' / ' + system.stackLimit;
+    limit.title = '堆叠上限';
+    qty.append(limit);
+  }
+}
+
+function setupBackground(root) {
+  const scroll = document.createElement('div');
+  scroll.className = 'rewards-scroll';
+  scroll.setAttribute('aria-label', '等级物品');
+  scroll.tabIndex = 0;
+  const heading = root.querySelector('.bg-section-title');
+  heading.after(scroll);
+  while (scroll.nextElementSibling) scroll.append(scroll.nextElementSibling);
+  const intro = root.querySelector('.item-desc-display,.editor-sample');
+  intro.setAttribute('aria-label', '简介');
+  intro.tabIndex = 0;
 }
