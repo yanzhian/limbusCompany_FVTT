@@ -1,0 +1,293 @@
+/* 物品卡按钮。与营地和商人的黄铜切角一致，底色、描边与文字分层。 */
+.ib-new {
+  --brass: linear-gradient(164deg, #ffe2a6 2%, #d1ac73 27%, #8d6136 54%, #c99a5f 94%);
+  --ink: linear-gradient(#45372a, #231a11 29%, #100b08 74%, #0c0806);
+  container: item / inline-size;
+}
+.ib-new .ib-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  stroke-width: 2.1;
+  pointer-events: none;
+}
+.ib-new .item-sheet .item-sheet-footer {
+  display: flex;
+  gap: 9px;
+  padding: 12px 12px 13px;
+  flex: none;
+  align-items: center;
+  background: linear-gradient(180deg, #20160f90, #0c0806 54%);
+  border-top: 1px solid #74512f;
+}
+.ib-new .item-sheet .footer-actions {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.ib-new .item-sheet .footer-actions:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ib-new .item-sheet .footer-actions:has(> :nth-child(3):last-child) {
+  grid-template-columns: 1fr 0.74fr 1.28fr;
+}
+.ib-new .recipebook-sheet .footer-actions:has(> :nth-child(3):last-child) {
+  grid-template-columns: 1fr 0.97fr 1fr;
+}
+.ib-new .item-sheet .footer-stellar {
+  font-size: 15px;
+  gap: 2px;
+}
+.ib-new .footer-stellar .stellar-icon {
+  width: 19px;
+  height: 19px;
+}
+.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle),
+dialog .ib-new button {
+  --c: 5px;
+  --rim: 1.5px;
+  --cut: polygon(
+    var(--c) 0,
+    calc(100% - var(--c)) 0,
+    100% var(--c),
+    100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%,
+    var(--c) 100%,
+    0 calc(100% - var(--c)),
+    0 var(--c)
+  );
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  width: auto;
+  height: 30px;
+  min-height: 0;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--label, #f5d7aa);
+  background: var(--edge, var(--brass));
+  font: 700 13px/1 var(--font-main);
+  letter-spacing: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: 0 1px 2px #050301;
+  position: relative;
+  isolation: isolate;
+  clip-path: var(--cut);
+  transition:
+    color 0.1s,
+    filter 0.1s;
+}
+.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle)::before,
+dialog .ib-new button::before {
+  content: '';
+  position: absolute;
+  inset: var(--rim);
+  z-index: -1;
+  clip-path: var(--cut);
+  background: var(--face, var(--ink));
+  box-shadow:
+    inset 0 0 0 1px #140c06,
+    inset 0 2px 0 #fff3c424;
+  pointer-events: none;
+}
+.ib-new .item-sheet :is(button, .ego-form-toggle) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.ib-new .item-sheet .footer-actions button,
+dialog .ib-new #answer button {
+  --c: 7px;
+  --rim: 2px;
+  font-size: 15px;
+  height: 40px;
+  padding: 0 6px;
+  gap: 7px;
+}
+.ib-new .item-sheet .footer-actions button[aria-expanded] .ib-icon:last-child {
+  width: 14px;
+  stroke-width: 2.7;
+}
+.ib-new
+  .item-sheet
+  :is(.item-start-clash, .item-activate, .skillbook-learn-btn, .bg-edit-rewards-btn, .rb-toggle-edit),
+dialog .ib-new .main-action {
+  --label: #ffe5a7;
+  --edge: linear-gradient(160deg, #fff0b8, #ffc249 29%, #cd7926 62%, #ffd378);
+  --face: linear-gradient(#794618, #4a260b 35%, #271407 85%, #341b09);
+}
+.ib-new .item-sheet :is(.sheet-lock-icon, .ego-form-toggle) {
+  height: 30px;
+  --c: 5px;
+}
+.ib-new .item-sheet .sheet-lock-icon {
+  width: 32px;
+  padding: 0;
+}
+.ib-new .item-sheet .sheet-lock-icon .ib-icon {
+  width: 16px;
+  height: 16px;
+}
+.ib-new .item-sheet .ego-form-toggle {
+  width: auto;
+  padding: 0 11px;
+  --label: #b4dffc;
+  --edge: #7baaca;
+  --face: linear-gradient(#274960, #08151a);
+}
+.ib-new .item-sheet .ego-form-toggle.corrode {
+  --label: #ffc1c6;
+  --edge: #da818f;
+  --face: linear-gradient(#592531, #1b0a0f);
+}
+.ib-new .item-sheet :is(.sheet-lock-icon.unlocked, button[aria-expanded='true']) {
+  --label: #ffdc67;
+  --edge: #ffd13c;
+  --face: linear-gradient(#624118, #2c1c07);
+}
+.ib-new .item-sheet-titlebar .sheet-type-label {
+  font-size: 14px;
+  color: #e8c392;
+  font-weight: 700;
+}
+.ib-new .item-sheet .item-sheet-titlebar {
+  flex: none;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #58412b;
+}
+.ib-new .item-sheet :is(.activity-actions, .rb-row-actions) {
+  gap: 4px;
+}
+.ib-new .item-sheet :is(.activity-row, .rb-row) {
+  padding-block: 5px;
+  gap: 5px;
+}
+.ib-new .item-sheet .activity-name {
+  overflow-wrap: anywhere;
+}
+.ib-new .item-sheet .activity-actions button {
+  padding-inline: 7px;
+  font-size: 13px;
+  height: 28px;
+}
+.ib-new .item-sheet .activity-add-row {
+  margin-top: 8px;
+  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ib-new .item-sheet .activity-add-row button {
+  padding: 0 5px;
+  max-width: none;
+}
+.ib-new .item-sheet .ib-compact {
+  width: 26px;
+  height: 26px;
+  --c: 4px;
+  padding: 0;
+}
+.ib-new .item-sheet .ib-compact .ib-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+.ib-new
+  .item-sheet
+  :is(
+    .vfx-delete,
+    .rb-delete,
+    .activity-delete-btn,
+    .bg-item-remove,
+    .bg-level-remove,
+    .sin-cost-remove-btn,
+    .res-change-remove-btn
+  ),
+dialog .ib-new button.danger {
+  --label: #ffd1b2;
+  --edge: linear-gradient(160deg, #f0af90, #a04731);
+  --face: linear-gradient(#65291b, #260e0b);
+}
+.ib-new .item-sheet .bg-item-remove {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 20px;
+  height: 20px;
+  --c: 3px;
+}
+.ib-new .item-sheet .bg-add-level {
+  display: flex;
+  margin: 4px 10px 10px;
+  width: calc(100% - 20px);
+}
+.ib-new .item-sheet .vfx-import {
+  width: 100%;
+}
+.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle):is(:hover, :focus-visible):not(:disabled),
+dialog .ib-new button:is(:hover, :focus-visible) {
+  --edge: #ffd049;
+  --rim: 2px;
+  color: #fff0c9;
+  filter: brightness(1.23);
+  outline: none;
+}
+.ib-new .item-sheet :is(button, .sheet-lock-icon, .ego-form-toggle):active:not(:disabled),
+dialog .ib-new button:active {
+  --face: linear-gradient(#150d08, #482907);
+  color: #ffd56c;
+  transform: translateY(1px);
+}
+.ib-new .item-sheet button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  filter: saturate(0.4);
+}
+@container item (max-width: 455px) {
+  .ib-new .item-sheet .footer-actions:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ib-new .footer-actions > :nth-child(3):last-child {
+    grid-column: 1/-1;
+  }
+  .ib-new .item-sheet .activity-row:has(.activity-actions) {
+    flex-wrap: wrap;
+  }
+  .ib-new .item-sheet .activity-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .ib-new .item-sheet .footer-actions button {
+    font-size: 14px;
+    gap: 4px;
+  }
+}
+@container item (max-width: 375px) {
+  .ib-new .footer-actions button[aria-expanded]:not(:last-child:nth-child(3)) .ib-icon:first-child {
+    display: none;
+  }
+  .ib-new .item-sheet .item-sheet-footer:has(.footer-stellar) {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ib-new .item-sheet-footer:has(.footer-stellar) .footer-actions {
+    flex-basis: 100%;
+  }
+  .ib-new .footer-stellar {
+    margin-left: auto;
+  }
+  .ib-new .item-sheet .activity-add-row button {
+    font-size: 12px;
+    gap: 2px;
+  }
+}

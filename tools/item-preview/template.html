@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>物品卡 · 按钮预览</title>
+    <!-- style -->
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 54 54" width="50" height="50" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M13 6 42 6 47 11V42L42 47H13L8 42V11Z" fill="#231409" />
+            <path d="M14 10H40L43 13V40L40 43H14L12 40V13Z" opacity=".4" stroke-width="1" />
+            <path d="M27 11 30 23 40 27 30 30 27 42 24 30 14 27 24 23Z" fill="currentColor" stroke="none" />
+            <path d="M15 21v-7h8m8 0h8v7M15 32v7h8m8 0h8v-7M4 14v25m47-25v25" stroke-width="1.5" />
+          </svg>
+          <h1>物品卡</h1>
+          <i></i>
+          <span>按钮预览</span>
+        </div>
+        <div class="controls">
+          <button data-tool="compare" aria-pressed="true">
+            <span data-ico="split"></span>
+            新旧对照
+          </button>
+          <span class="bar"></span>
+          <button data-tool="reset" title="重置预览" aria-label="重置预览">
+            <span data-ico="reset"></span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <aside>
+        <div class="cap">物品类型</div>
+        <nav id="types" aria-label="物品类型"></nav>
+      </aside>
+      <section class="stage">
+        <div class="toolbar">
+          <div id="variants" aria-label="切换样例"></div>
+          <div class="width-tool">
+            <label for="width">卡宽</label>
+            <input id="width" type="range" min="340" max="540" step="10" value="460" />
+            <output for="width" id="measure">460 px</output>
+          </div>
+        </div>
+        <div id="spread">
+          <article class="sample updated">
+            <h2>新版</h2>
+            <div class="card limbuscompany sheet item ib-new"></div>
+          </article>
+          <article class="sample previous">
+            <h2>原版</h2>
+            <div class="card limbuscompany sheet item"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>
+          <kbd>←</kbd>
+          <kbd>→</kbd>
+          切换物品
+        </span>
+        <span>
+          <kbd>L</kbd>
+          切换编辑锁
+        </span>
+        <span>
+          <kbd>C</kbd>
+          新旧对照
+        </span>
+        <small>离线预览 · 操作仅影响样例</small>
+      </div>
+    </footer>
+    <div id="notice" role="status"></div>
+    <dialog>
+      <form method="dialog" class="ib-new">
+        <h3></h3>
+        <div id="dialog-content"></div>
+        <div id="answer">
+          <button value="cancel" formnovalidate>取消</button>
+          <button value="ok" class="main-action">确认</button>
+        </div>
+      </form>
+    </dialog>
+    <!-- script -->
+  </body>
+</html>
