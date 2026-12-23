@@ -35,6 +35,7 @@ const styles = [
   between('.limbuscompany .rb-toolbar {', '/* ══ 窗口标题栏整合'),
   between('.limbuscompany .spread-box {', '/* ── 容量扩散'),
   between('.skill-sheet .equip-header { position: relative;', '/* Title 卡标题条里的训练等级'),
+  between('.dice-type-badge.duality-badge,', '/* 快捷操作由底部 HUD'),
 ]
   .join('\n')
   .replace(/\/\*[\s\S]*?\*\//g, '');

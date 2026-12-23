@@ -36,13 +36,98 @@
 .ib-new .recipebook-sheet .footer-actions:has(> :nth-child(3):last-child) {
   grid-template-columns: 1fr 0.97fr 1fr;
 }
-.ib-new .item-sheet .footer-stellar {
+/* 物品资料区 */
+.ib-new .item-sheet .equip-icon-col :is(.item-sheet-icon, .skill-slot-img) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ib-new .item-sheet .equip-icon-col .item-sheet-icon:hover {
+  opacity: 1;
+  filter: brightness(1.15) drop-shadow(0 0 4px #f8c78480);
+}
+.ib-new .item-sheet :is(.item-name-display, .dice-formula-display) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ib-new .equipment-sheet .equip-name-row {
+  align-items: baseline;
+  gap: 8px;
+}
+.ib-new .equipment-sheet .footer-stellar {
+  flex: none;
+  align-self: flex-start;
+  min-height: 30px;
+  margin-left: auto;
   font-size: 15px;
-  gap: 2px;
+  gap: 4px;
 }
 .ib-new .footer-stellar .stellar-icon {
   width: 19px;
   height: 19px;
+}
+/* 消耗品、材料共用模板，分类始终从类型下方另起一行。 */
+.ib-new .consumable-sheet .equip-type-row {
+  flex-wrap: wrap;
+}
+.ib-new .consumable-sheet .equip-sep,
+.ib-new .consumable-sheet .equip-category:empty {
+  display: none;
+}
+.ib-new .consumable-sheet .equip-type-row :is(.equip-category, .equip-category-input) {
+  flex-basis: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ib-new .consumable-sheet .reusable-badge {
+  white-space: nowrap;
+}
+
+/* 特性单列排在骰子公式与训练等级之间。等级也参与布局，长名字不会被遮挡。 */
+.ib-new .skill-sheet .skill-sin-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.ib-new .skill-sheet .equip-header .skill-train-badge {
+  position: relative;
+  inset: auto;
+  order: 2;
+  flex: none;
+}
+.ib-new .skill-sheet .skill-specials {
+  order: 1;
+  display: grid;
+  flex: none;
+  align-content: start;
+  gap: 4px;
+  margin: 3px 0 0;
+}
+.ib-new .skill-specials .dice-type-badge {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 19px;
+  text-align: center;
+}
+.ib-new .skill-specials .no-equip-toggle {
+  font-size: 12px;
+  gap: 6px;
+  min-height: 18px;
+}
+@container item (max-width: 429px) {
+  .ib-new .skill-sheet .equip-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .ib-new .skill-sheet .skill-specials {
+    order: 3;
+    flex: 0 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 7px;
+  }
 }
 .ib-new .item-sheet :is(button, .ego-form-toggle):not(:where(.ib-tool)),
 dialog .ib-new button {
@@ -473,8 +558,7 @@ dialog .ib-new button:active {
   }
 }
 @container item (max-width: 413px) {
-  .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) .ib-icon:first-child,
-  .ib-new .item-sheet .item-sheet-footer:has(.footer-stellar) .footer-actions .ib-icon:first-child {
+  .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) .ib-icon:first-child {
     display: none;
   }
   .ib-new .item-sheet .footer-actions:has(> :nth-child(3)) button {

@@ -218,6 +218,18 @@ function pasted(vfx) {
 
 function onButton(btn) {
   const a = btn.classList;
+  if (a.contains('stellar-cost-edit'))
+    return promptSample(
+      '星芒费用',
+      '<input aria-label="星芒费用" type="number" min="0" required name="cost" value="' +
+        esc(data.system.stellarCost) +
+        '">',
+      '确认',
+      ({ cost }) => {
+        data.system.stellarCost = Number(cost);
+        render();
+      },
+    );
   if (a.contains('sheet-lock-icon') || a.contains('bg-edit-rewards-btn') || a.contains('rb-toggle-edit'))
     return toggleEdit();
   if (a.contains('activity-edit-toggle') || a.contains('vfx-edit-toggle')) {

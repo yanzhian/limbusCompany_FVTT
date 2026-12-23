@@ -31,7 +31,7 @@ function prepButtons(root, modern, canPaste) {
   lock.innerHTML = icon(editing ? 'unlock' : 'lock');
   lock.setAttribute('aria-label', lock.title);
   for (const el of root.querySelectorAll(
-    '.sheet-lock-icon,.ego-form-toggle,.skill-train-badge:not(.locked)',
+    '.sheet-lock-icon,.ego-form-toggle,.skill-train-badge:not(.locked),.stellar-cost-edit',
   )) {
     el.setAttribute('role', 'button');
     el.tabIndex = 0;
@@ -104,6 +104,30 @@ function setupItemHeader(root) {
   const tools = document.querySelector('#window-tools').content.cloneNode(true);
   for (const el of tools.querySelectorAll('[data-ico]')) el.innerHTML = icon(el.dataset.ico);
   bar.append(tools);
+
+  // 移动原有元素，保留费用输入、复选框、提示及表单字段名。
+  const stellar = root.querySelector('.equipment-sheet .footer-stellar');
+  if (stellar) {
+    root.querySelector('.equip-name-row').append(stellar);
+    const cost = stellar.querySelector('.stellar-cost-edit,.stellar-edit-input');
+    cost.title = '编辑星芒费用';
+    cost.setAttribute('aria-label', '星芒费用');
+  }
+  const header = root.querySelector('.skill-sheet .equip-header');
+  if (!header) return;
+  // 特性移到右侧后，中间的编辑空间变窄，字段名需与下拉框共同换行。
+  for (const select of header.querySelectorAll('.skill-sin-row label + select')) {
+    select.previousElementSibling.append(select);
+  }
+  const badges = header.querySelectorAll('.skill-cat-dice-row .dice-type-badge');
+  const controls = header.querySelector('.skill-flag-row');
+  if (!controls && !badges.length) return;
+  const flags = controls ?? document.createElement('div');
+  flags.classList.add('skill-specials');
+  flags.setAttribute('role', 'group');
+  flags.setAttribute('aria-label', '技能特性');
+  flags.append(...badges);
+  header.append(flags);
 }
 
 function setupStackLimit(root, system) {
