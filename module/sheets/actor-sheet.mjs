@@ -1,4 +1,4 @@
-import { SANITY, clampSanity, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
+import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
 import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-ui.mjs";
 /**
  * actor-sheet.mjs — 角色卡界面
@@ -2118,17 +2118,17 @@ export class LimbusActorSheet extends ActorSheet {
         break;
       }
 
-      // ── 沉沦：理智 -强度，层数 -1 ────────────────────────────────────────
       case "sinking": {
-        const oldSan = actor.system.sanity?.value ?? SANITY.base;
-        const newSan = clampSanity(oldSan - intensity);
-        await actor.setSanity(oldSan - intensity);
-        await actor.reduceBuffStacks("sinking");
+        if (stacks <= 0 || buff.whenAdded === "下回合") return;
+        await ClashManager._reduceBuffStacks(actor, "sinking");
+        const { sanityDmg, sinkingGloomDmg, oldSan, newSan } = await ClashManager.applySinking(actor, intensity);
+        const details = [];
+        if (sanityDmg) details.push(`理智 -${sanityDmg}（${oldSan} → ${newSan}）`);
+        if (sinkingGloomDmg || !sanityDmg) details.push(`受到 ${sinkingGloomDmg} 点【忧郁】伤害`);
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: `<div class="limbuscompany chat-clash">
-            <strong>${actor.name}</strong>【沉沦】触发：理智 -${intensity}。
-            （理智 ${oldSan} → ${newSan}）
+            <strong>${actor.name}</strong>【沉沦】触发，${details.join("，")}。
           </div>`,
         });
         break;

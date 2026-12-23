@@ -264,3 +264,109 @@ test("无理智模式屏蔽理智和恐慌增减，复活清除搜索状态", as
   await npc._preUpdate(patch);
   assert.deepEqual(patch, { system: { hp: { value: 10 } }, flags: { [system]: { npcSearched: [] } } });
 });
+
+function sinkingTarget({ intensity = 5, stacks = 2, gloom = "x1.0" } = {}) {
+  const target = Object.assign(new LimbusActor(), fixture().actor);
+  target.system.egoResistances = { gloom };
+  target.system.buffs = [{ id: "sink", type: "sinking", intensity, stacks, whenAdded: "本回合" }];
+  target.setSanity = () => assert.fail("非理智生物不应触发理智或恐慌结算");
+  return target;
+}
+
+test("非理智生物受击时沉沦按忧郁抗性扣血、公开抗性，混乱按最终体力只检查一次", async (t) => {
+  const npc = sinkingTarget({ gloom: "x2" });
+  npc.system.chaosThresholds = [{ percent: 75, triggered: false }];
+  const checks = [];
+  npc.checkAndTriggerChaos = async (hp, old) => checks.push([hp, old]);
+  ClashManager._beginTakeAgg();
+  t.after(() => { ClashManager._takeAgg = null; });
+  const result = await ClashManager._applyAndSendTake(npc, 4, { category: "slash" });
+  assert.equal(result.sanityDmg, 0);
+  assert.equal(result.sinkingGloomDmg, 10);
+  assert.equal(result.finalHp, 26);
+  assert.equal(npc.system.hp.value, 26);
+  assert.equal(npc.system.sanity.value, 32);
+  assert.equal(npc.system.buffs[0].stacks, 1);
+  assert.deepEqual(checks, [[26, 40]]);
+  assert.deepEqual(observationState(npc).observation.known, ["slash", "gloom"]);
+  const rows = ClashManager._takeAgg.get(npc.id).triggers;
+  assert.match(rows.at(-1).v, /10.*【忧郁】/);
+  assert.doesNotMatch(JSON.stringify(rows), /理智|侵蚀度/);
+});
+
+test("触发多层沉沦和理智下限时相同，按一次强度结算，独立判定混乱", async () => {
+  const npc = sinkingTarget({ stacks: 3, gloom: "x0.5" });
+  const checks = [];
+  npc.checkAndTriggerChaos = async (hp, old, opts) => checks.push([hp, old, opts.source]);
+  const effect = { type: "triggerBuff", trigBuff: "sinking", target: "target", trigStacks: 2 };
+  const item = { id: "skill", system: { activities: [{ trigger: "命中时", effect }] } };
+  const msgs = [];
+  await ClashManager._applyActivities(item, "命中时", { owner: game.actors.get("pc"), other: npc, _actMsgs: msgs });
+  assert.equal(npc.system.buffs[0].stacks, 1);
+  assert.equal(npc.system.hp.value, 37);
+  assert.deepEqual(checks, [[37, 40, "sinking"]]);
+  assert.match(msgs[0].msgs[0], /3 点【忧郁】伤害/);
+  assert.doesNotMatch(msgs[0].msgs[0], /理智/);
+});
+
+test("旧 NPC 模板手动触发沉沦可致死，不会提早消耗下回合状态", async () => {
+  const npc = sinkingTarget({ stacks: 1 });
+  npc.type = "character";
+  npc.flags.core = { sheetClass };
+  npc.system.hp.value = 3;
+  npc.system.chaosThresholds = [];
+  const sheet = new LimbusFullscreenNPCSheet(npc);
+  const event = { currentTarget: { closest: () => ({ dataset: { buffId: "sink" } }) } };
+  const messages = [];
+  ChatMessage.create = async ({ content }) => messages.push(content);
+  npc.system.buffs[0].whenAdded = "下回合";
+  await sheet._onBuffTrigger(event);
+  assert.equal(npc.system.hp.value, 3);
+  assert.equal(messages.length, 0);
+  npc.system.buffs[0].whenAdded = "本回合";
+  await sheet._onBuffTrigger(event);
+  assert.equal(isRemains(npc), true);
+  assert.equal(npc.system.buffs.length, 0);
+  assert.match(messages[0], /3 点【忧郁】伤害/);
+  assert.doesNotMatch(messages[0], /理智/);
+});
+
+test("有理智角色只在沉沦结算后理智为 −45 时承受忧郁伤害", async () => {
+  const npc = sinkingTarget({ stacks: 3 });
+  npc.flags[system].npcCreature = false;
+  npc.system.sanity.value = -38;
+  npc.setSanity = async (value) => { npc.system.sanity.value = value; };
+  for (const [sanity, loss, hp] of [[-43, 0, 39], [-45, 5, 33], [-45, 5, 27]]) {
+    const result = await ClashManager._applyAndSendTake(npc, 1, { silent: true });
+    assert.equal(npc.system.sanity.value, sanity);
+    assert.equal(result.sinkingGloomDmg, loss);
+    assert.equal(npc.system.hp.value, hp);
+  }
+});
+
+test("GM 代理尚未回写时，忧郁伤害从已扣除主伤害的体力继续计算", async () => {
+  const npc = sinkingTarget();
+  const sent = [];
+  game.user = pl;
+  game.socket = { emit: (_, msg) => sent.push(msg.data) };
+  npc.canUserModify = () => false;
+  const result = await ClashManager._applyAndSendTake(npc, 7, { silent: true });
+  assert.equal(result.finalHp, 28);
+  assert.equal(sent.at(-1)["system.hp.value"], 28);
+  assert.ok(sent.at(-1)["flags." + system + ".npcHits.gloom"]);
+  assert.equal(sent.some(p => "system.sanity.value" in p), false);
+});
+
+test("下回合的沉沦排在前面时，只消耗本回合的条目，忧郁免疫不揭露抗性", async () => {
+  const npc = sinkingTarget({ stacks: 1, gloom: "x0" });
+  const pending = { id: "next", type: "sinking", intensity: 20, stacks: 2, whenAdded: "下回合" };
+  npc.system.buffs.unshift(pending);
+  await ClashManager._applyAndSendTake(npc, 1, { silent: true });
+  assert.deepEqual(npc.system.buffs, [pending]);
+  assert.equal(npc.system.hp.value, 39);
+  assert.deepEqual(observationState(npc).observation.known, []);
+  npc.system.egoResistances.gloom = "x2";
+  await ClashManager._applyAndSendTake(npc, 1, { silent: true });
+  assert.equal(npc.system.hp.value, 38);
+  assert.deepEqual(npc.system.buffs, [pending]);
+});

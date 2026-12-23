@@ -1,3 +1,4 @@
+import { LIMBUSCOMPANY } from "../config.mjs";
 import { SANITY, clampSanity } from "./sanity.mjs";
 /**
  * custom-buffs.mjs — 自定义 BUFF 扩展通道
@@ -556,7 +557,7 @@ registerCustomBuff("seismicBlast", {
 
 registerCustomBuff("sinking", {
   label: "沉沦",
-  description: "[受到伤害时]：失去数值等同于本效果强度的固定理智值点数。\n效果生效后，本效果的层数减少 1 层。",
+  description: LIMBUSCOMPANY.BUFF_DESCRIPTIONS.sinking,
 });
 
 registerCustomBuff("burn", {

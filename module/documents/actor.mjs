@@ -1290,10 +1290,11 @@ export class LimbusActor extends Actor {
    * 减少指定类型 BUFF 的层数，层数归零时自动移除。
    * @param {string} type   BUFF type 键
    * @param {number} amount 减少量，默认 1
+   * @param {string} [buffId] 指定已触发的条目，防止扣到同名的下回合状态
    */
-  async reduceBuffStacks(type, amount = 1) {
+  async reduceBuffStacks(type, amount = 1, buffId) {
     const buffs = [...(this.system.buffs ?? [])];
-    const idx   = buffs.findIndex(b => b.type === type);
+    const idx   = buffs.findIndex(b => b.type === type && (buffId == null || b.id === buffId));
     if (idx === -1) return;
     const next = Math.max(0, (buffs[idx].stacks ?? 1) - amount);
     // 自定义 BUFF 可选 keepAtZero：层数为 0 时不自动清除（仅归零，仍显示在状态栏）
