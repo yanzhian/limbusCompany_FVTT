@@ -248,7 +248,7 @@ aside:after {
 .stage:has(.previous[hidden]) {
   justify-self: center;
   width: 100%;
-  max-width: 540px;
+  max-width: max(540px, calc(var(--width) * var(--zoom, 1)));
 }
 .toolbar {
   justify-content: space-between;
@@ -291,13 +291,65 @@ aside:after {
 }
 #spread {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
+  align-items: flex-start;
   gap: clamp(18px, 2.3vw, 40px);
   margin-top: 18px;
 }
+.stage.pan #spread {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #986637 #20160f;
+  margin-inline: -2px;
+  padding: 0 2px 12px;
+  margin-bottom: -12px;
+}
 .sample {
   width: var(--width);
+  flex: none;
   min-width: 0;
+}
+.updated {
+  position: relative;
+  width: calc(var(--width) * var(--zoom, 1));
+}
+.previous {
+  width: calc(var(--width) * var(--fit, 1));
+}
+.previous .card {
+  zoom: var(--fit, 1);
+}
+.updated .card,
+.updated .closed-card,
+#card-zoom {
+  zoom: var(--zoom, 1);
+}
+.sample h2 output {
+  color: var(--sand);
+  font: 600 13px var(--font-mono);
+  letter-spacing: 0;
+}
+#card-zoom {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  display: grid;
+  place-items: end;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  color: #c79a60;
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+  clip-path: polygon(75% 0, 100% 0, 100% 100%, 0 100%, 0 75%);
+}
+.card[hidden] + #card-zoom {
+  display: none;
+}
+#card-zoom:is(:hover, :focus-visible, :active) {
+  color: #ffdc86;
+  background: #624118;
 }
 .sample h2 {
   font-size: 15px;
@@ -776,12 +828,9 @@ dialog h3 {
   }
   #spread {
     flex-direction: column;
-    align-items: center;
+    align-items: safe center;
     gap: 22px;
     margin-top: 8px;
-  }
-  .sample {
-    max-width: 100%;
   }
   .stage {
     max-width: 540px;

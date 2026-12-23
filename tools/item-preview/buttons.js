@@ -115,7 +115,7 @@ function setupItemHeader(root) {
   }
   const header = root.querySelector('.skill-sheet .equip-header');
   if (!header) return;
-  // 特性移到右侧后，中间的编辑空间变窄，字段名需与下拉框共同换行。
+  // 窄卡上字段名与下拉框共同换行。
   for (const select of header.querySelectorAll('.skill-sin-row label + select')) {
     select.previousElementSibling.append(select);
   }
@@ -127,7 +127,7 @@ function setupItemHeader(root) {
   flags.setAttribute('role', 'group');
   flags.setAttribute('aria-label', '技能特性');
   flags.append(...badges);
-  header.append(flags);
+  header.after(flags);
 }
 
 function setupStackLimit(root, system) {

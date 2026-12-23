@@ -49,8 +49,23 @@
         </div>
         <div id="spread">
           <article class="sample updated">
-            <h2>新版</h2>
+            <h2>新版 <output id="zoom-label" hidden></output></h2>
             <div class="card limbuscompany sheet item ib-new"></div>
+            <div
+              id="card-zoom"
+              role="slider"
+              tabindex="0"
+              aria-label="新版物品卡缩放"
+              aria-valuemin="75"
+              aria-valuemax="150"
+              aria-valuenow="100"
+              aria-valuetext="100%"
+              title="拖动、滚轮或方向键缩放，双击恢复 100%"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1 15 15 1M6 15 15 6M11 15 15 11" stroke="currentColor" stroke-width="1.75" />
+              </svg>
+            </div>
             <div class="closed-card" hidden>
               <button type="button" data-tool="reopen">
                 <span data-ico="reset"></span>
@@ -59,7 +74,7 @@
             </div>
           </article>
           <article class="sample previous">
-            <h2>原版</h2>
+            <h2>原版 <output id="fit-label" hidden></output></h2>
             <div class="card limbuscompany sheet item"></div>
           </article>
         </div>

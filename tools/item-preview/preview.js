@@ -150,17 +150,79 @@ function compare(visible = $('.previous').hidden) {
   setWidth();
   render(panel ? 'end' : 'keep');
 }
+// 卡宽控制排版，缩放只改变显示比例，不重建表单。
+const stage = $('.stage');
+const grip = $('#card-zoom');
+let zoom = 100;
+let drag = null;
 function setWidth() {
-  const spread = $('#spread');
-  const style = getComputedStyle(spread);
+  const style = getComputedStyle($('#spread'));
   const sideBySide = !$('.previous').hidden && style.flexDirection === 'row';
-  const space = sideBySide ? (spread.clientWidth - parseFloat(style.columnGap)) / 2 : spread.clientWidth;
+  const available = stage.clientWidth;
+  const space = sideBySide ? (available - parseFloat(style.columnGap)) / 2 : available;
   const slider = $('#width');
   slider.max = Math.max(340, Math.min(540, Math.floor(space / 10) * 10));
-  const w = slider.value;
+  const w = Math.min(slider.valueAsNumber, Math.floor(space));
   document.documentElement.style.setProperty('--width', w + 'px');
   $('#measure').value = w + ' px';
+  // 对照时让原版等比适应剩余宽度，保持两张卡的排版宽度一致。
+  const scale = zoom / 100;
+  const fit = sideBySide && w ? Math.min(1, (space * 2) / w - scale) : 1;
+  stage.style.setProperty('--fit', fit);
+  $('#fit-label').hidden = Math.round(fit * 100) === 100;
+  $('#fit-label').value = Math.round(fit * 100) + '%';
+  stage.classList.toggle('pan', w * scale > available);
 }
+
+function setZoom(value) {
+  zoom = Math.max(+grip.ariaValueMin, Math.min(+grip.ariaValueMax, Math.round(value)));
+  stage.style.setProperty('--zoom', zoom / 100);
+  setWidth();
+  grip.ariaValueNow = zoom;
+  grip.ariaValueText = zoom + '%';
+  $('#zoom-label').hidden = zoom === 100;
+  $('#zoom-label').value = grip.ariaValueText;
+}
+grip.onpointerdown = (e) => {
+  if (e.button !== 0 || drag) return;
+  e.preventDefault();
+  grip.focus({ preventScroll: true });
+  grip.setPointerCapture(e.pointerId);
+  const { width, height } = $('.updated .card').getBoundingClientRect();
+  drag = { x: e.clientX, y: e.clientY, width, height, zoom };
+};
+grip.onpointermove = (e) => {
+  if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
+  const dx = (e.clientX - drag.x) / drag.width;
+  const dy = (e.clientY - drag.y) / drag.height;
+  setZoom(drag.zoom * (1 + (Math.abs(dx) > Math.abs(dy) ? dx : dy)));
+};
+grip.onlostpointercapture = () => {
+  drag = null;
+  grip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
+grip.ondblclick = () => setZoom(100);
+grip.onwheel = (e) => {
+  if (e.ctrlKey || !e.deltaY) return;
+  e.preventDefault();
+  setZoom(zoom - Math.sign(e.deltaY) * 5);
+};
+grip.onkeydown = (e) => {
+  const values = {
+    ArrowUp: zoom + 5,
+    ArrowRight: zoom + 5,
+    ArrowDown: zoom - 5,
+    ArrowLeft: zoom - 5,
+    Home: +grip.ariaValueMin,
+    End: +grip.ariaValueMax,
+    Enter: 100,
+  };
+  if (!(e.key in values)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setZoom(values[e.key]);
+  grip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
 function editLine(title, entry, onSave) {
   promptSample(
     title,
@@ -407,7 +469,7 @@ document.addEventListener('click', (e) => {
     locked = true;
     copy = null;
     $('#width').value = '460';
-    setWidth();
+    setZoom(100);
     show(type, key);
     tell('已重置样例');
     return;
@@ -444,7 +506,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 $('#width').oninput = setWidth;
-new ResizeObserver(setWidth).observe($('#spread'));
+new ResizeObserver(setWidth).observe(stage);
 $('#spread').onsubmit = (e) => e.preventDefault();
 $('#spread').oninput = (e) => {
   const t = e.target;
