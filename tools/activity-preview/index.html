@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>次元斩 · 效果触发编辑器</title>
+    <!-- CSS -->
+  </head>
+  <body>
+    <div class="desk" aria-hidden="true"></div>
+    <main class="lc-item-ui" id="window" aria-label="效果触发编辑器">
+      <header class="bar">
+        <span class="seal" data-icon="burst"></span>
+        <h1>效果触发编辑器</h1>
+        <i class="rule"></i>
+        <div class="tools">
+          <button
+            type="button"
+            data-act="restore"
+            title="恢复示例"
+            aria-label="恢复示例"
+            data-icon="reset"
+          ></button>
+          <button type="button" data-act="close" title="关闭" aria-label="关闭" data-icon="cross"></button>
+        </div>
+      </header>
+      <div class="body">
+        <aside id="rail">
+          <div id="identity"></div>
+          <div class="list-title">触发规则 <span id="qty"></span><i class="rule"></i></div>
+          <div id="library"></div>
+          <div id="addbar">
+            <button class="ib-action" type="button" data-act="create">
+              <i data-icon="plus"></i>新建规则
+            </button>
+            <button
+              class="ib-action"
+              type="button"
+              data-act="paste"
+              title="粘贴规则"
+              aria-label="粘贴规则"
+              data-icon="paste"
+            ></button>
+          </div>
+        </aside>
+        <section class="editor">
+          <div id="heading"></div>
+          <div id="form"></div>
+          <div class="output">
+            <div class="output-title"><span data-icon="eye"></span>效果预览<i class="rule"></i></div>
+            <div id="summary" aria-live="polite"></div>
+          </div>
+          <footer>
+            <div id="status" role="status"></div>
+            <button type="button" class="ib-action" data-act="cancel"><i data-icon="cross"></i>取消</button>
+            <button type="button" class="ib-action save" data-act="save" title="保存规则 (Ctrl + S)">
+              <i data-icon="check"></i>保存规则
+            </button>
+          </footer>
+        </section>
+      </div>
+    </main>
+    <div id="popup" hidden></div>
+    <div id="overlay" hidden>
+      <section role="dialog" aria-modal="true" class="lc-item-ui" id="modal"></section>
+    </div>
+    <div class="lc-item-ui" id="launcher" hidden>
+      <button class="ib-action" data-act="open"><i data-icon="edit"></i>编辑激活效果</button>
+    </div>
+    <div role="status" id="toast" hidden></div>
+    <!-- JS -->
+  </body>
+</html>
