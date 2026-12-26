@@ -3,6 +3,9 @@
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { isUnit } from "./actor-types.mjs";
+import { damagePatch, isCreature } from "./npc.mjs";
+import { SANITY, clampSanity } from "./sanity.mjs";
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
 import { ClashTotalFX }   from "./clash-total-fx.mjs";
 import { ClashKnockback } from "./knockback.mjs";
@@ -16,7 +19,7 @@ import {
 
 export class ClashManager {
   static _egoSanityAfterCost(current, cost) {
-    return Math.max(5, current - cost);
+    return clampSanity(current - cost);
   }
 
 
@@ -433,13 +436,13 @@ export class ClashManager {
       });
     };
     if (typeof actor.reduceBuffStacks === "function") {
-      const r = await actor.reduceBuffStacks(type, amount);
+      const r = await actor.reduceBuffStacks(type, amount, before?.id);
       if (before) await notify();
       return r;
     }
     // 兜底：直接操作 buffs 数组
     const buffs = [...(actor.system?.buffs ?? [])];
-    const idx   = buffs.findIndex(b => b.type === type);
+    const idx   = before ? buffs.indexOf(before) : buffs.findIndex(b => b.type === type);
     if (idx === -1) return;
     const next = Math.max(0, (buffs[idx].stacks ?? 1) - amount);
     const keepAtZero = resolveBuffHandler(buffs[idx])?.keepAtZero ?? false;
@@ -544,18 +547,51 @@ export class ClashManager {
    * @param {string} source 伤害来源标识，透传给 modifyIncomingDamage / beforeChaos
    * @returns {Promise<number>} 实际掉的血量
    */
-  static async _applyTickDamage(actor, amount, { source = "tick" } = {}) {
+  static async _applyTickDamage(actor, amount, { source = "tick", category, sinType, hpAfterHit } = {}) {
     if (!actor || !(amount > 0)) return 0;
     const mods  = ClashManager.applyTickDamageMods(actor, amount, source);
     const dmg   = Math.max(0, Math.round(mods.damage));
     if (dmg <= 0) return 0;
-    const oldHp = actor.system?.hp?.value ?? 0;
+    // 承受中触发时，GM 代理的主伤害可能尚未同步。用主伤害后的体力接着算，混乱由外层合并判定。
+    const oldHp = hpAfterHit ?? actor.system?.hp?.value ?? 0;
     const newHp = ClashManager.applyHpFloor(oldHp, oldHp - dmg, mods.hpFloor);
-    await ClashManager._safeDocUpdate(actor, { "system.hp.value": newHp });
-    if (actor.checkAndTriggerChaos) {
+    if (newHp >= oldHp) return 0;
+    await ClashManager._safeDocUpdate(actor, damagePatch(actor, newHp, category, sinType));
+    if (hpAfterHit == null && actor.checkAndTriggerChaos) {
       await actor.checkAndTriggerChaos(newHp, oldHp, { silent: true, source });
     }
     return oldHp - newHp;
+  }
+
+  /** 受击、技能和手动触发共用。调用方消耗层数，多层触发仍按一次强度结算忧郁。 */
+  static async applySinking(actor, intensity, { stacks = 1, hpAfterHit } = {}) {
+    const hasSanity = actor.hasSanity ?? !isCreature(actor);
+    const sanityDmg = hasSanity ? intensity * stacks : 0;
+    const oldSan = actor.system.sanity?.value ?? SANITY.base;
+    // 只有沉沦判定视为理智下限，不写入非理智角色的理智值，也不触发恐慌。
+    const newSan = hasSanity ? clampSanity(oldSan - sanityDmg) : SANITY.min;
+    if (sanityDmg > 0) {
+      if (typeof actor.setSanity === "function") await actor.setSanity(newSan);
+      else await ClashManager._safeDocUpdate(actor, { "system.sanity.value": newSan });
+    }
+    let sinkingGloomDmg = 0;
+    if (newSan === SANITY.min && intensity > 0 && stacks > 0) {
+      const mult = ClashManager._parseResistance(actor.system.egoResistances?.gloom);
+      sinkingGloomDmg = await ClashManager._applyTickDamage(actor, Math.round(intensity * mult), {
+        source: "sinking", sinType: "gloom", hpAfterHit,
+      });
+    }
+    return { sanityDmg, sinkingGloomDmg, oldSan, newSan };
+  }
+
+  static _sinkingRows({ sanityDmg, sinkingGloomDmg }) {
+    const rows = [];
+    if (sanityDmg) rows.push({ k: "沉沦触发", v: `${sanityDmg} 点侵蚀度（理智 −${sanityDmg}）` });
+    if (sinkingGloomDmg) {
+      const reason = sanityDmg ? "理智见底，额外承受" : "承受";
+      rows.push({ k: "沉沦触发", v: `${reason} <b>${sinkingGloomDmg}</b> 点【忧郁】伤害` });
+    }
+    return rows;
   }
 
   /**
@@ -1252,7 +1288,7 @@ export class ClashManager {
               ? ClashManager._parseResistance(tgtActor.system?.egoResistances?.[sinType] ?? "x1.0")
               : 1.0;
             const dmg = Math.max(0, Math.round(roll.total * physMult * sinMult));
-            return ClashManager._applyTickDamage(tgtActor, dmg, { source: "tremor" });
+            return ClashManager._applyTickDamage(tgtActor, dmg, { source: "tremor", category, sinType });
           },
         });
         if (typeof line === "string" && line) msgs.push(line);
@@ -1295,22 +1331,22 @@ export class ClashManager {
     let gainNote = "";
     let lossNote = "";
 
-    if (winner?.type === "character") {
+    if (isUnit(winner) && !isCreature(winner)) {
       const prevWins  = (winner.getFlag?.("limbusCompany_FVTT", "clashWinsThisRound") ?? 0);
       await winner.setFlag?.("limbusCompany_FVTT", "clashWinsThisRound", prevWins + 1);
       const gain      = Math.round(10 * Math.pow(1.2, prevWins));
-      const oldSanity = winner.system?.sanity?.value ?? 50;
+      const oldSanity = winner.system?.sanity?.value ?? SANITY.base;
       await winner.setSanity?.(oldSanity + gain);
       const roundNote = prevWins > 0 ? `，本轮第 ${prevWins + 1} 次拼点胜利` : "";
       gainNote = `<span style="color:#6EE06E">⬆ ${winner.name} 理智 +${gain}${roundNote}</span>`;
     }
 
-    if (loser?.type === "character") {
+    if (isUnit(loser) && !isCreature(loser)) {
       const winLv   = winner?.system?.level  ?? 0;
       const losLv   = loser.system?.level    ?? 0;
       const extra   = Math.max(0, losLv - winLv);
       const loss    = 10 + extra;
-      const oldSanity = loser.system?.sanity?.value ?? 50;
+      const oldSanity = loser.system?.sanity?.value ?? SANITY.base;
       await loser.setSanity?.(oldSanity - loss);
       const lvNote = extra > 0 ? `，等级差 +${extra}（${losLv}-${winLv}）` : "";
       lossNote = `<span style="color:#E84444">⬇ ${loser.name} 理智 -${loss}（基础 10${lvNote}）</span>`;
@@ -1700,7 +1736,7 @@ export class ClashManager {
             const sys = tgt.system;
             let have = 0;
             if      (cost.attrType === "hp")     have = sys.hp?.value     ?? 0;
-            else if (cost.attrType === "sanity")  have = sys.sanity?.value ?? 0;
+            else if (cost.attrType === "sanity")  have = (sys.sanity?.value ?? SANITY.base) - SANITY.min;
             else if (cost.attrType === "ap")      have = sys.ap?.value     ?? 0;
             if (have < need) { forcedFail = true; break; }
           }
@@ -1885,7 +1921,7 @@ export class ClashManager {
             if (cost.attrType === "hp") {
               await tgt.update({ "system.hp.value": Math.max(0, (sys.hp?.value ?? 0) - need) });
             } else if (cost.attrType === "sanity") {
-              await tgt.update({ "system.sanity.value": Math.max(5, Math.min(95, (sys.sanity?.value ?? 50) - need)) });
+              await tgt.update({ "system.sanity.value": clampSanity((sys.sanity?.value ?? SANITY.base) - need) });
             } else if (cost.attrType === "ap") {
               await tgt.update({ "system.ap.value": Math.max(0, (sys.ap?.value ?? 0) - need) });
             }
@@ -2052,15 +2088,15 @@ export class ClashManager {
           case "sanityAdj": {
             const { mode, value: rawVal } = await ClashManager._evalSignedValue(eff.value, eff.intensity);
             const val    = _scaleVal(rawVal, mode);
-            const cur    = effTgt.system?.sanity?.value ?? 50;
+            const cur    = effTgt.system?.sanity?.value ?? SANITY.base;
             const target = mode === "absolute" ? val : cur + val;
             if (typeof effTgt.setSanity === "function" && effTgt.canUserModify?.(game.user, "update")) {
               await effTgt.setSanity(target);
             } else {
-              await ClashManager._safeDocUpdate(effTgt, { "system.sanity.value": Math.max(5, Math.min(95, target)) });
+              await ClashManager._safeDocUpdate(effTgt, { "system.sanity.value": clampSanity(target) });
             }
             descStr = mode === "absolute"
-              ? `【${effTgt.name}】理智 调整为 ${Math.max(5, Math.min(95, target))}`
+              ? `【${effTgt.name}】理智 调整为 ${clampSanity(target)}`
               : `【${effTgt.name}】理智 ${val >= 0 ? "+" : ""}${val}`;
             break;
           }
@@ -2248,27 +2284,9 @@ export class ClashManager {
               totalDmg = actualStacks * intensity;
               dmgNote  = `，受到 ${totalDmg} 点伤害（${actualStacks}×${intensity}）`;
             } else if (buffType === "sinking" && intensity > 0) {
-              // 【沉沦】：为目标造成 强度等级的理智伤害；理智因此跌至下限 5 时，
-              // 额外造成 强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算，非 HP_DMG_BUFFS 通用公式）
-              const sanityDmg = actualStacks * intensity;
-              if (typeof effTgt.setSanity === "function") {
-                await effTgt.setSanity((effTgt.system?.sanity?.value ?? 50) - sanityDmg);
-              } else {
-                const curSanity = effTgt.system?.sanity?.value ?? 50;
-                await ClashManager._safeDocUpdate(effTgt, {
-                  "system.sanity.value": Math.max(5, Math.min(95, curSanity - sanityDmg)),
-                });
-              }
-              dmgNote = `，理智 -${sanityDmg}`;
-              if ((effTgt.system?.sanity?.value ?? 50) === 5) {
-                const gloomMult = ClashManager._parseResistance(effTgt.system?.egoResistances?.gloom ?? "x1.0");
-                const gloomDmg  = Math.max(0, Math.round(intensity * gloomMult));
-                if (gloomDmg > 0) {
-                  const curHp = effTgt.system?.hp?.value ?? 0;
-                  await ClashManager._safeDocUpdate(effTgt, { "system.hp.value": Math.max(0, curHp - gloomDmg) });
-                  dmgNote += `，理智见底额外受到 ${gloomDmg} 点【忧郁】伤害`;
-                }
-              }
+              const { sanityDmg, sinkingGloomDmg } = await ClashManager.applySinking(effTgt, intensity, { stacks: actualStacks });
+              if (sanityDmg) dmgNote = `，理智 -${sanityDmg}`;
+              if (sinkingGloomDmg || !sanityDmg) dmgNote += `，受到 ${sinkingGloomDmg} 点【忧郁】伤害`;
             }
             if (totalDmg > 0) {
               const curHp = effTgt.system?.hp?.value ?? 0;
@@ -2405,11 +2423,6 @@ export class ClashManager {
             // system 也可能没刷新，取不到就退化成按 id 还原，会把「另一个槽也变成了
             // 同一个强化形态」的那一格一起改掉——基础技能格因此变成了守备技能。
             const replaced = await relOwner.replaceSkillSlot?.(item.id, newItem.id);
-            // 换了几个槽位，6 袋/HUD 里就替换几处
-            if (replaced) {
-              relOwner.sheet?._replaceCombatBagSkill?.(item.id, newItem.id,
-                Array.isArray(replaced) ? replaced.length : 1);
-            }
             // 临时转换：登记还原任务，**每个被换掉的槽位各记一条**。
             // 只有真的发生了替换才登记——若槽位里本来就是目标技能（比如已被另一条
             // "永久转换"换上去了），replaceSkillSlot 返回 false，这里什么都不记，
@@ -2916,7 +2929,7 @@ export class ClashManager {
     let egoCostHtml = "";
     if (isEgo) {
       const sinCost    = sys.sinCost    ?? [];
-      const sanityCost = sys.sanityCost ?? 0;
+      const sanityCost = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
       // 罪孽消耗两形态共用；理智消耗已按形态投影在 sys.sanityCost 上。
       // 没配置侵蚀形态的旧 EGO 沿用老规矩：恐慌时免理智。
       const hasCorrode            = ClashManager._hasCorrodeForm(sys);
@@ -2933,7 +2946,7 @@ export class ClashManager {
           <strong>${amount}</strong>${suffix}<span style="font-size:.7rem;color:#9A8462;">(${cur})</span>
         </span>`;
       }).join("");
-      const sanCur  = actor.system?.sanity?.value ?? 50;
+      const sanCur  = actor.system?.sanity?.value ?? SANITY.base;
       const sanPart = effectiveSanityCost > 0
           ? `<span style="color:#C89E70;margin-left:4px;">
                理智 ${sanCur} → ${ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost)}
@@ -2975,9 +2988,9 @@ export class ClashManager {
         const bonus    = parseInt(bonusStr) || 0;
         const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
 
-        // ── EGO 检查罪孽资源，结算理智时保留至少 5 点──
+        // ── EGO 检查罪孽资源，扣除理智不低于 -45──
         if (isEgo) {
-          const sanityCost      = sys.sanityCost ?? 0;
+          const sanityCost      = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
           const effectiveSinCost = sys.sinCost ?? [];
           const effectiveSanityCost =
             (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
@@ -2986,7 +2999,7 @@ export class ClashManager {
             resolve(false);
             return;
           }
-          const sanCur = actor.system?.sanity?.value ?? 50;
+          const sanCur = actor.system?.sanity?.value ?? SANITY.base;
           // 扣除罪孽资源
           await SinResourceHUD.consumeSins(effectiveSinCost);
           // 扣除理智（恐慌时跳过）
@@ -3173,7 +3186,7 @@ export class ClashManager {
     }
 
     for (const actor of game.actors.contents) {
-      if (actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       if (actor.id === target.id || actor.id === initFlags.attackerId) continue;
 
       const buff = ClashManager._coverBuffOf(actor);
@@ -3547,7 +3560,7 @@ export class ClashManager {
             callback: async (dlg) => {
               // ── 防守方使用 EGO 时的前置检查（含恐慌调整）────────────────
               if (isEgo) {
-                const sanityCost       = sys.sanityCost ?? 0;
+                const sanityCost       = isCreature(defActor) ? 0 : sys.sanityCost ?? 0;
                 const effectiveSinCost = sys.sinCost ?? [];
                 const effectiveSanityCost =
                   (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
@@ -3556,7 +3569,7 @@ export class ClashManager {
                   resolve(false);
                   return;
                 }
-                const sanCur = defActor.system?.sanity?.value ?? 50;
+                const sanCur = defActor.system?.sanity?.value ?? SANITY.base;
                 await SinResourceHUD.consumeSins(effectiveSinCost);
                 if (effectiveSanityCost > 0) {
                   await defActor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
@@ -4750,6 +4763,7 @@ export class ClashManager {
             targetActorId: ubCounter.targetActor?.id ?? "",
             attackerId:    atkActor?.id ?? "",
             damage:        ubCounter.finalDmg,
+            category: initFlags.category, sinType: initFlags.sinType,
           } : null,
           // 整局重掷所需：重新骰一次双方，再跑一遍完整流程（仅 GM）
           redoData: {
@@ -5057,10 +5071,7 @@ export class ClashManager {
   static async _applyTempConvertRevert(actor, rec) {
     const slot = rec?.slot?.kind ? rec.slot : (actor.findSkillSlot?.(rec?.to) ?? null);
     if (!slot?.kind) return false;
-    const ok = await actor.setSkillSlot?.(slot, rec.from);
-    // 一条记录只对应一个槽位，6 袋/HUD 里也只还原一处
-    if (ok) actor.sheet?._replaceCombatBagSkill?.(rec.to, rec.from, 1);
-    return ok;
+    return actor.setSkillSlot?.(slot, rec.from);
   }
 
   /**
@@ -5992,8 +6003,7 @@ export class ClashManager {
       // 触发行：与承受结算卡同一套写法
       const trg = [];
       if (take?.ruptureDmg)      trg.push({ k: "破裂触发", v: `附加 <b>${take.ruptureDmg}</b> 点固定伤害` });
-      if (take?.sanityDmg)       trg.push({ k: "沉沦触发", v: `${take.sanityDmg} 点侵蚀度（理智 −${take.sanityDmg}）` });
-      if (take?.sinkingGloomDmg) trg.push({ k: "沉沦触发", v: `理智见底，额外承受 <b>${take.sinkingGloomDmg}</b> 点【忧郁】伤害` });
+      trg.push(...ClashManager._sinkingRows(take));
       if (take?.tremorTriggered) {
         const lines = take.tremorMsgs?.length ? take.tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
         for (const l of lines) trg.push({ k: "震颤引爆", v: l });
@@ -6114,7 +6124,7 @@ export class ClashManager {
 
   /* ─── 阶段七：承受结算（应用伤害 + 发送聊天框） ─────────────────────── */
 
-  static async handleApplyDamage(targetActorId, damage, takeEffects = [], attackerId = "") {
+  static async handleApplyDamage(targetActorId, damage, takeEffects = [], attackerId = "", hit = {}) {
     // 优先使用 flags 记录的 base actor（更新后 linked tokens 自动同步）
     const baseActor = game.actors.get(targetActorId);
     const selToken  = canvas.tokens?.controlled?.[0];
@@ -6132,7 +6142,7 @@ export class ClashManager {
     // attacker 一定要传：BUFF 的 onTakeDamage 靠它认「伤害来源」，
     // 不给的话【蝶】这类「为伤害来源恢复理智」的效果会报「没有可恢复的目标」
     const attacker = attackerId ? (game.actors.get(attackerId) ?? null) : null;
-    await ClashManager._applyAndSendTake(actor, damage, { hookMsgs, takeEffects, attacker });
+    await ClashManager._applyAndSendTake(actor, damage, { hookMsgs, takeEffects, attacker, category: hit?.category, sinType: hit?.sinType });
 
     // 若选中的是非 linked token actor（与 base actor 为不同文档），额外同步该 token 的 HP
     if (selActor && selActor !== actor && selActor.isToken) {
@@ -6297,8 +6307,7 @@ export class ClashManager {
     const label = takeLabel && takeLabel !== "承受结算" ? takeLabel : "承受";
     if (res.damage > 0) rec.triggers.push({ k: label, v: `承受 <b>${res.damage}</b> 点` });
     if (res.ruptureDmg)      rec.triggers.push({ k: "破裂触发", v: `附加 <b>${res.ruptureDmg}</b> 点固定伤害` });
-    if (res.sanityDmg)       rec.triggers.push({ k: "沉沦触发", v: `${res.sanityDmg} 点侵蚀度（理智 −${res.sanityDmg}）` });
-    if (res.sinkingGloomDmg) rec.triggers.push({ k: "沉沦触发", v: `理智见底，额外承受 <b>${res.sinkingGloomDmg}</b> 点【忧郁】伤害` });
+    rec.triggers.push(...ClashManager._sinkingRows(res));
     if (res.tremorTriggered) {
       const lines = res.tremorMsgs?.length ? res.tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
       for (const l of lines) rec.triggers.push({ k: "震颤引爆", v: l });
@@ -6344,7 +6353,7 @@ export class ClashManager {
 
     // ── 受到伤害时 BUFF ────────────────────────────────────────────────────
 
-    let ruptureDmg = 0, sanityDmg = 0, tremorTriggered = false, sinkingBuff = null;
+    let ruptureDmg = 0, sinkingIntensity = 0, tremorTriggered = false;
     let tremorMsgs = [];
     let shieldBefore = 0;
     if (hpLockValue == null) {
@@ -6375,12 +6384,12 @@ export class ClashManager {
         await ClashManager._tickFieldResources("rupture", ruptureBuff.intensity ?? 0, 1);
       }
 
-      // 【沉沦】：增加强度点侵蚀度（降低理智），层数-1
-      sinkingBuff = ClashManager._getBuff(actor, "sinking");
+      // 先消耗一层，主伤害落地后再结算沉沦。
+      const sinkingBuff = ClashManager._getBuff(actor, "sinking");
       if (sinkingBuff && sinkingBuff.stacks > 0) {
-        sanityDmg = sinkingBuff.intensity ?? 0;
+        sinkingIntensity = sinkingBuff.intensity ?? 0;
         await ClashManager._reduceBuffStacks(actor, "sinking");
-        await ClashManager._tickFieldResources("sinking", sinkingBuff.intensity ?? 0, 1);
+        await ClashManager._tickFieldResources("sinking", sinkingIntensity, 1);
       }
 
       // 【震颤】：受到震颤引爆攻击时，混乱阈值前移强度值，层数-1
@@ -6398,40 +6407,30 @@ export class ClashManager {
     const oldHp    = sys.hp?.value ?? 0;
     const newHp    = hpLockValue != null ? hpLockValue : Math.max(0, oldHp - totalDmg);
 
+    // 更新 HP —— 承受方可能不属于当前玩家（如攻击方客户端结算反击伤害），
+    // 必须走 _safeDocUpdate 由 GM 代理，否则会抛 lacks permission
+    await ClashManager._safeDocUpdate(actor, damage > 0 ? damagePatch(actor, newHp, category, sinType) : { "system.hp.value": newHp });
+    await ClashManager._dispatchAllyHpDamage(actor, oldHp - newHp, attacker);
+
+    const { sanityDmg, sinkingGloomDmg } = sinkingIntensity > 0
+      ? await ClashManager.applySinking(actor, sinkingIntensity, { hpAfterHit: newHp })
+      : { sanityDmg: 0, sinkingGloomDmg: 0 };
+    const finalHp = newHp - sinkingGloomDmg;
+
     // 提前判断混乱阈值（用于聊天框显示，含升级逻辑）
     const _CHAOS_TYPES  = CONFIG.LIMBUSCOMPANY?.CHAOS_TYPES ?? ["chaos", "chaos_plus", "chaos_double_plus"];
     const _CHAOS_NAMES  = CONFIG.LIMBUSCOMPANY?.CHAOS_NAMES ?? ["陷入混乱", "陷入混乱+", "陷入混乱++"];
     const thresholds    = sys.chaosThresholds ?? [];
-    const chaosCount    = thresholds.filter(t => !t.triggered && newHp <= maxHp * t.percent / 100).length;
+    const chaosCount    = thresholds.filter(t => !t.triggered && finalHp <= maxHp * t.percent / 100).length;
     const chaosTriggered = chaosCount > 0;
     const existingChaosType  = (sys.buffs ?? []).find(b => _CHAOS_TYPES.includes(b.type))?.type;
     const currentChaosLevel  = existingChaosType ? (_CHAOS_TYPES.indexOf(existingChaosType) + 1) : 0;
     const newChaosLevel      = Math.min(3, currentChaosLevel + chaosCount);
     const chaosName          = _CHAOS_NAMES[newChaosLevel - 1] ?? "陷入混乱";
 
-    // 更新 HP —— 承受方可能不属于当前玩家（如攻击方客户端结算反击伤害），
-    // 必须走 _safeDocUpdate 由 GM 代理，否则会抛 lacks permission
-    await ClashManager._safeDocUpdate(actor, { "system.hp.value": newHp });
-    await ClashManager._dispatchAllyHpDamage(actor, oldHp - newHp, attacker);
-
-    // 沉沦：更新理智值（setSanity 内部会检查恐慌状态）；
-    // 若理智因此跌至下限 5，额外造成【沉沦】强度等级的【忧郁】罪孽伤害（按目标忧郁抗性结算）
-    let sinkingGloomDmg = 0;
-    if (sanityDmg > 0 && typeof actor.setSanity === "function") {
-      await actor.setSanity((actor.system.sanity?.value ?? 50) - sanityDmg);
-      if ((actor.system.sanity?.value ?? 50) === 5) {
-        const gloomMult = ClashManager._parseResistance(actor.system?.egoResistances?.gloom ?? "x1.0");
-        sinkingGloomDmg = Math.max(0, Math.round((sinkingBuff?.intensity ?? 0) * gloomMult));
-        if (sinkingGloomDmg > 0) {
-          const curHp2 = actor.system.hp?.value ?? 0;
-          await ClashManager._safeDocUpdate(actor, { "system.hp.value": Math.max(0, curHp2 - sinkingGloomDmg) });
-        }
-      }
-    }
-
     // 触发混乱效果（silent=true：混乱信息已在取血消息中展示，无需额外聊天框，避免双次 ChatMessage.create 触发 Foundry 清理竞态）
     if (chaosTriggered && actor.checkAndTriggerChaos) {
-      await actor.checkAndTriggerChaos(newHp, oldHp, { silent: true });
+      await actor.checkAndTriggerChaos(finalHp, oldHp, { silent: true });
     }
 
     // ── 自定义 BUFF onTakeDamage 钩子 ────────────────────────────────────
@@ -6448,9 +6447,6 @@ export class ClashManager {
       for (const line of _hookLines) hookMsgs.push(line);
     }
 
-    // 沉沦忧郁追加伤害发生在 HP 结算之后，需将最终 HP 一并传给聊天框显示
-    // （生命值锁定时 sinkingGloomDmg 恒为 0，finalHp 与 newHp 一致，仍钉死为 hpLockValue）
-    const finalHp = Math.max(0, newHp - sinkingGloomDmg);
     // 结算过程中触发的 [陷入混乱时] 收进本次承受（环境桶在函数开头登记）
     const _chaosRows = (ClashManager._ambientActMsgs ?? [])
       .flatMap(e => (e.msgs ?? []).map(m => ({ k: e.trigger ?? "效果", v: m })));
@@ -6491,12 +6487,7 @@ export class ClashManager {
     if (ruptureDmg > 0) {
       triggers.push({ k: "破裂触发", v: `附加 <b>${ruptureDmg}</b> 点固定伤害` });
     }
-    if (sanityDmg > 0) {
-      triggers.push({ k: "沉沦触发", v: `${sanityDmg} 点侵蚀度（理智 −${sanityDmg}）` });
-    }
-    if (sinkingGloomDmg > 0) {
-      triggers.push({ k: "沉沦触发", v: `理智见底，额外承受 <b>${sinkingGloomDmg}</b> 点【忧郁】伤害` });
-    }
+    triggers.push(...ClashManager._sinkingRows({ sanityDmg, sinkingGloomDmg }));
     if (tremorTriggered) {
       const lines = tremorMsgs?.length ? tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
       for (const l of lines) triggers.push({ k: "震颤引爆", v: l });
@@ -6699,6 +6690,8 @@ export class ClashManager {
           atkActorId:     atkActor?.id ?? "",
           damageToDefActor,
           damageToAtkActor,
+          hitDef: { category: atkCategory, sinType: atkSinType },
+          hitAtk: { category: defItem.system?.counterType ?? "", sinType: defSinType },
           bleedMsgs:      ClashManager._takeBleedBuf(),
           reactionCheck:  ClashManager._takeReactionCheck(),
           skillLaunches:  ClashManager._takeSkillLaunches(),
@@ -6872,6 +6865,7 @@ export class ClashManager {
       flags: {
         limbusCompany_FVTT: {
           type:          "clash-block",
+          category: atkCategory, sinType: atkSinType,
           targetActorId: defActor?.id ?? "",
           atkActorId:    atkActor?.id ?? "",
           damage:        finalDamage,
@@ -7307,10 +7301,9 @@ export class ClashManager {
     if (!canvas?.tokens?.placeables) return;
     for (const token of canvas.tokens.placeables) {
       const actor = token.actor;
-      if (!actor) continue;
-      // 仅 character 参与反应（camp/loot/merchant 等容器型 Actor 的
+      // 仅玩家角色和 NPC 参与反应（camp/loot/merchant 等容器型 Actor 的
       // 嵌入物品——如营地仓库存放的装备——不应触发反应）
-      if (actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       // 只处理当前用户拥有控制权的 actor，避免多端重复弹框
       if (!actor.isOwner) continue;
       for (const item of actor.items) {
@@ -7555,7 +7548,7 @@ export class ClashManager {
       const pct = parseFloat(str) / 100;
       let max = 0;
       if (attrType === "hp")     max = actor.system?.hp?.max     ?? 100;
-      if (attrType === "sanity") max = 95;
+      if (attrType === "sanity") max = SANITY.max;
       if (attrType === "ap")     max = actor.system?.ap?.max     ?? 3;
       return Math.round(pct * max);
     }

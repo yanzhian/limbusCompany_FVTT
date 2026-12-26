@@ -296,8 +296,10 @@
     aspect-ratio: 1;
     border-radius: 50%;
     font: 700 min(4.1cqw,4.1vh)/1 Arial,sans-serif;
-    background: #4c4a4b;
-    color: var(--lc-text);
+    background: radial-gradient(circle at 27% 23%, #fff3, transparent 45%, #08061166), var(--san-color, #4c4a4b);
+    text-shadow: 0 1px 3px #160e10;
+    color: #ffecd2;
+    white-space: nowrap;
   }
   /* 四枚页签共用切角与内衬，状态只改变颜色。 */
   .lc-tabs {
@@ -496,6 +498,7 @@
     text-shadow:0 1px 2px #060300;
     cursor: help;
   }
+  [data-buff-turn="下回合"] { opacity: 0.5; }
   .lc-effects [data-buff-type="shield"] { color:#65ceff; }
   .lc-effects > [data-buff-name]:is(:hover,:focus-visible) {
     background: radial-gradient(ellipse,#ffc25940,transparent 72%);
@@ -1837,4 +1840,26 @@
 
 @keyframes lc-shield-wave {
   to { transform:translateX(-6vmin); }
+}
+
+/* 技能栏的学习点入口与分类、筛选共用原有工具栏宽度。 */
+.lc-sheet .skill-library .catalog-header:has(.learn-points-btn) {
+  gap: .48cqw;
+  --control-wide: 10.6cqw;
+  h2 { font-size: min(2.38cqw, 2.36vh); }
+  [data-ui="skill-menu"] { font-size: min(1.52cqw, 1.6vh); }
+  [data-ui="skill-menu"] button { padding: 0 .28cqw; }
+  .filter-btn { flex-basis: 4.8cqw; }
+  .learn-points-btn {
+    font-size: min(1.52cqw, 1.6vh);
+    gap: .5cqw;
+    white-space: nowrap;
+    cursor: pointer;
+    span { max-width: 3.4cqw; overflow: hidden; text-overflow: ellipsis; }
+  }
+  .learn-points-btn:is(.can-train,:hover,:focus-visible) {
+    --metal: linear-gradient(#fff2ad,#f49931,#ffd563);
+    --face: linear-gradient(#653b14,#221005);
+    color: #ffdb65;
+  }
 }

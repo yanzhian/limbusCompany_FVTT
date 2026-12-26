@@ -15,7 +15,7 @@
     {{!-- 顶部：图标（100×100）+ 右侧信息列 --}}
     <div class="equip-header">
       <div class="equip-icon-col">
-        {{#if isEditable}}
+        {{#if (and isEditable (not isLocked))}}
           <img src="{{item.img}}" class="item-sheet-icon" data-edit="img" title="更换图标" alt="icon">
         {{else}}
           <img src="{{item.img}}" class="item-sheet-icon" alt="icon">

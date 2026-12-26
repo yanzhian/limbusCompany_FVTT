@@ -446,6 +446,8 @@ export class ConsumableData extends foundry.abstract.TypeDataModel {
       // 可堆叠：这件东西才有「数量」的说法（丹药、弹药、饮料这类）。
       // 关掉就是一件即一件——买卖时不问数量，货架上也不显示 ×N。
       stackable: new fields.BooleanField({ required: true, initial: true }),
+      // 留空时沿用旧物品的不限量行为。
+      stackLimit: new fields.NumberField({ required: false, nullable: true, integer: true, min: 1, initial: null }),
       reusable: new fields.BooleanField({ required: true, initial: false }),
       infinite: new fields.BooleanField({ required: true, initial: false }),
       tags:     new fields.StringField({ required: false, initial: "" }),
@@ -666,7 +668,7 @@ export class PanicData extends foundry.abstract.TypeDataModel {
       description: new fields.HTMLField({ required: false, initial: "" }),
       tags:        new fields.StringField({ required: false, initial: "" }),
       // 恐慌类型：这张卡是给哪个槽位用的。
-      //   lowMorale 士气低落 —— 理智首次跌破 30 时触发，一场遭遇战只触发一次
+      //   lowMorale 士气低落 —— 理智首次降至 -20 或以下 时触发，一场遭遇战只触发一次
       //   panic     陷入恐慌 —— 走坚定/恐慌鉴定那一套，规则另计
       // 空字符串＝未指定（老数据）：两个槽位都能选，避免历史恐慌卡凭空消失
       // blank:true 必须显式给出——StringField 一旦带 choices，Foundry 默认

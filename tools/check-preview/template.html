@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>黎明事务所 · 属性鉴定</title>
+  <!-- styles -->
+  <body>
+    <div id="prompt" role="dialog" aria-labelledby="prompt-title" class="dialog window-app limbus-check-dialog-window">
+      <div class="window-header">
+        <div id="prompt-title" class="window-title"></div>
+        <button class="close" aria-label="关闭"></button>
+      </div>
+      <div class="window-content">
+        <div class="dialog-content"></div>
+        <div class="dialog-buttons">
+          <button data-button="cancel">取消</button>
+          <button data-button="roll">鉴定</button>
+        </div>
+      </div>
+    </div>
+    <main hidden>
+      <header>
+        <img class="avatar" src="asset:player/test.png" alt="" />
+        <div>
+          <small>黎明事务所　/　兰斯洛特</small>
+          <h1 id="title">力量鉴定</h1>
+        </div>
+        <button id="history">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 6v6l4 3" /></svg
+          >鉴定记录
+        </button>
+      </header>
+      <section id="setup">
+        <nav aria-label="鉴定属性"></nav>
+        <div id="adjust">
+          <label
+            ><img src="asset:icons/Base_icon/Sanity.webp" alt="" />理智值<input
+              id="san"
+              type="number"
+              min="-45"
+              max="45"
+              value="0"
+              title="离线模拟理智值，范围 −45 至 45"
+          /></label>
+        </div>
+      </section>
+      <section id="stage" hidden>
+        <div id="caption"></div>
+        <div id="coins"></div>
+        <div id="verdict" role="status"></div>
+      </section>
+      <footer>
+        <div id="summary"></div>
+        <button id="back" hidden>返回</button
+        ><button id="roll">开始鉴定</button>
+      </footer>
+    </main>
+    <dialog>
+      <div class="line">
+        <h2>鉴定记录</h2>
+        <button id="close" aria-label="关闭">×</button>
+      </div>
+      <div id="log"></div>
+    </dialog>
+    <!-- script -->
+  </body>
+</html>

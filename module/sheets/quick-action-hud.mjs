@@ -11,52 +11,19 @@
  *   - HP 球 / 状态栏 / 理智球
  */
 
+import { isUnit } from "../helpers/actor-types.mjs";
+import { SANITY, sanityColors } from "../helpers/sanity.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
-import { CustomBuffRegistry } from "../helpers/custom-buffs.mjs";
+import { CombatBag } from "../helpers/combat-bag.mjs";
+import { hideMissingBuffIcons, resolveBuffMeta } from "../helpers/buff-display.mjs";
 import { refreshReadySlots } from "../helpers/ready-sparkle.mjs";
 import { closeTitleCardUnlessLocked, toggleTitleCardLock,
          attachHoverableTitleCard, buildBuffTitleCard } from "./item-sheet.mjs";
 
 /* ─── 常量 ────────────────────────────────────────────────────────────────── */
 
-const BUFF_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-const BUFF_ICON_MAP  = {
-  strong:        "强壮.webp",        weak:          "虚弱.webp",
-  endure:        "忍耐.webp",        breach:        "破绽.webp",
-  swift:         "迅捷.webp",        bind:          "束缚.webp",
-  guard:         "守护.webp",        fragile:       "易损.webp",
-  clashPowerUp:  "拼点威力提升.webp", clashPowerDown:"拼点威力降低.webp",
-  atkLevelUp:    "攻击等级提升.webp", atkLevelDown:  "攻击等级降低.webp",
-  defLevelUp:    "防御等级提升.webp", defLevelDown:  "防御等级降低.webp",
-  burn:          "烧伤.webp",        bleed:         "流血.webp",
-  tremor:        "震颤.webp",        rupture:       "破裂.webp",
-  sinking:       "沉沦.webp",        breathing:     "呼吸法.webp",
-  charge:        "充能.webp",        chaos:         "陷入混乱.webp",
-  panic:         "陷入恐慌.webp",
-};
-
-function _buffIcon(type, fallback = "") {
-  return BUFF_ICON_MAP[type] ? (BUFF_ICON_BASE + BUFF_ICON_MAP[type]) : (fallback || "");
-}
-
 function _buffLabel(type) {
-  const labels = {
-    strong:"强壮", weak:"虚弱", endure:"忍耐", breach:"破绽",
-    swift:"迅捷", bind:"束缚", guard:"守护", fragile:"易损",
-    clashPowerUp:"拼点威力提升", clashPowerDown:"拼点威力降低",
-    atkLevelUp:"攻击等级提升",   atkLevelDown:"攻击等级降低",
-    defLevelUp:"防御等级提升",   defLevelDown:"防御等级降低",
-    burn:"烧伤", bleed:"流血", tremor:"震颤", rupture:"破裂",
-    sinking:"沉沦", breathing:"呼吸法", charge:"充能",
-    chaos:"陷入混乱", panic:"陷入恐慌", custom:"自定义",
-  };
-  return labels[type] ?? type;
-}
-
-function _buffIconPath(type, name = "") {
-  if (BUFF_ICON_MAP[type]) return BUFF_ICON_BASE + BUFF_ICON_MAP[type];
-  const customName = name || type;
-  return customName ? `${BUFF_ICON_BASE}Custom_buffs/${customName}.webp` : "";
+  return type === "custom" ? "自定义" : resolveBuffMeta(type).label;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -83,35 +50,6 @@ const QA_BUFF_PER_ROW = 16;
    边框叠在其上层——见模板 .qa-skill-art / .qa-skill-frame）。
    取图逻辑放在 ClashManager._skillFrameIcon（罪孽→文件名映射集中一处）。 */
 const SKILL_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Skill/";
-/* 理智值配色：按数值在三个锚点之间线性插值
-   95 = #4F7A9C（蓝，清醒）／50 = #6A6A6A（灰，中间）／5 = #BF2B2A（红，濒临恐慌） */
-const SANITY_STOPS = [
-  { v:  5, c: [0xBF, 0x2B, 0x2A] },
-  { v: 50, c: [0x6A, 0x6A, 0x6A] },
-  { v: 95, c: [0x4F, 0x7A, 0x9C] },
-];
-const _hex = ([r, g, b]) =>
-  "#" + [r, g, b].map(n => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0")).join("");
-
-/**
- * 理智值 → 圆底色 / 描边色。
- * @param {number} value 理智值（超出 5–95 会被夹取到端点色）
- * @returns {{ bg: string, border: string }} 描边取底色的 0.62 倍亮度
- */
-function _sanityColors(value) {
-  const v = Math.max(SANITY_STOPS[0].v, Math.min(SANITY_STOPS[2].v, Number(value) || 0));
-  let rgb = SANITY_STOPS[2].c;
-  for (let i = 0; i < SANITY_STOPS.length - 1; i++) {
-    const a = SANITY_STOPS[i], b = SANITY_STOPS[i + 1];
-    if (v >= a.v && v <= b.v) {
-      const t = (v - a.v) / (b.v - a.v);
-      rgb = a.c.map((ch, k) => ch + (b.c[k] - ch) * t);
-      break;
-    }
-  }
-  return { bg: _hex(rgb), border: _hex(rgb.map(ch => ch * 0.62)) };
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
    EGO 环绕布局
    七边形有 7 条边，底部两条已被生命值（左下）与理智值（右下）占用，
@@ -183,7 +121,7 @@ export class QuickActionHUD extends Application {
     if (!hud) return;
 
     const user = game.user;
-    const usable = actor => actor?.type === "character" && (user.isGM || actor.isOwner);
+    const usable = actor => isUnit(actor) && (user.isGM || actor.isOwner);
     const bound = !user.isGM && user.character;
     const controlled = canvas?.tokens?.controlled ?? [];
     hud._hasSelection = controlled.some(token => usable(token.actor));
@@ -338,11 +276,12 @@ export class QuickActionHUD extends Application {
       : Math.ceil(activeBuffs.length / QA_BUFF_PER_ROW) * QA_BUFF_PER_ROW;
     const buffSlots = Array.from({ length: slotCount }, (_, i) => {
       const buff = activeBuffs[i] ?? null;
-      const handler = buff ? CustomBuffRegistry.get(buff.type) : null;
+      const meta = buff && resolveBuffMeta(buff);
       return {
         index: i, buff,
-        icon:        buff ? _buffIcon(buff.type, buff.icon) : "",
-        description: handler?.description ?? "",
+        label: buff?.name || meta?.label || "",
+        icon: meta?.icon ?? "",
+        description: meta?.description ?? "",
       };
     });
 
@@ -356,10 +295,9 @@ export class QuickActionHUD extends Application {
 
     // 基础技能：取战斗袋前3槽（若无则取已装备前3）
     const bagState    = actor.sheet?._combatBagState;
-    const basicSlotIds = bagState
-      ? [bagState.slots[0], bagState.slots[1], bagState.slots[2]]
-      : (sys.skills?.basic ?? []).slice(0, 3);
-    const basicSkills = basicSlotIds.map((id, i) => {
+    const basicSlotIds = bagState?.slots ?? sys.skills?.basic ?? [];
+    const basicSkills = Array.from({length: 3}, (_, i) => {
+      const id = basicSlotIds[i];
       const item = id ? actor.items.get(id) : null;
       return {
         slotIndex: i,
@@ -393,9 +331,9 @@ export class QuickActionHUD extends Application {
       return { grade, item, x: pos.x, y: pos.y };
     }).filter(Boolean);
 
-    // 理智值：数值越低越偏红，越高越偏蓝（见 _sanityColors 锚点）
-    const sanValue  = sys.sanity?.value ?? 50;
-    const sanColors = _sanityColors(sanValue);
+    // 理智值：数值越低越偏红，越高越偏蓝（见 sanityColors 锚点）
+    const sanValue  = sys.sanity?.value ?? SANITY.base;
+    const sanColors = sanityColors(sanValue);
 
     // ── "下一回合"按钮显示条件 ───────────────────────────────────────────
     // 玩家：必须处于已开始的遭遇战中、且当前正轮到本角色行动；
@@ -417,6 +355,7 @@ export class QuickActionHUD extends Application {
       chaosLines,
       panicFear:      sys.panicCounters?.fear    ?? 0,
       panicResolve:   sys.panicCounters?.resolve ?? 0,
+      noSanity:       actor.hasSanity === false,
       sanValue:       sanValue,
       sanColor:       sanColors.bg,
       sanBorder:      sanColors.border,
@@ -462,6 +401,7 @@ export class QuickActionHUD extends Application {
 
   activateListeners(html) {
     super.activateListeners(html);
+    hideMissingBuffIcons(html[0]);
     this._replaySlotSlide(html);
 
     // ── 【大招就绪】星芒：技能槽与 EGO 槽都参与 ───────────────────────────
@@ -728,16 +668,8 @@ export class QuickActionHUD extends Application {
     if (!actor?.sheet) return;
     if (actor.sheet._combatBagState) return;  // 已存在，不重新初始化
 
-    const basicIds = (actor.system.skills?.basic ?? []).filter(Boolean);
-    if (!basicIds.length) return;
-
-    const bag1 = [...basicIds].sort(() => Math.random() - 0.5);
-    const bag2 = [...basicIds].sort(() => Math.random() - 0.5);
-    actor.sheet._combatBagState = {
-      equipped:    basicIds,
-      slots:       bag1.slice(0, 6),
-      pool:        bag2,
-    };
+    const basic = actor.system.skills?.basic ?? [];
+    if (basic.some(Boolean)) actor.sheet._combatBagState = new CombatBag(basic);
   }
 
   // 注：原 _advanceBagStateManually() 已移除。
@@ -1117,7 +1049,7 @@ export class QuickActionHUD extends Application {
             const stacks    = parseInt(html.find("[name='stacks']").val())    || 0;
             const name      = type === "custom" ? (custom || "自定义") : _buffLabel(type);
             await actor.addBuff({ type, name, intensity, stacks, whenAdded,
-              icon: _buffIconPath(type, name) });
+              icon: resolveBuffMeta({ type, name }).icon });
           },
         },
         cancel: { label: "取消" },

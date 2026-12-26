@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商店</title>
+<link rel="stylesheet" href="inventory-grid.css">
+<link rel="stylesheet" href="merchant.css">
+<link rel="stylesheet" href="item-menu.css">
+</head>
+<body class="lc-camp">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <pattern id="camp-stripe" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="18" fill="#886121"/>
+    </pattern>
+  </defs>
+</svg>
+<div id="stage" class="framed">
+  <div id="world">
+    <button id="token" title="双击商人，进入商店"><span></span></button>
+    <button class="action" id="enter">进入商店</button>
+  </div>
+  <main id="sheet">
+    <section id="merchant" aria-label="商人">
+      <div id="scene" title="双击拉近或还原镜头"><div class="portrait"></div></div>
+      <div class="controls">
+        <button id="leave" class="square" data-icon="close" title="关闭商店" aria-label="关闭商店"></button>
+        <button id="editLock" data-gm class="square" data-icon="lock" title="解锁店名" aria-label="解锁店名"></button>
+        <button id="more" class="square" title="更多操作" aria-label="更多操作" aria-expanded="false">⋮</button>
+        <h1 id="shopName"></h1><input id="rename" maxlength="16" aria-label="店名" hidden>
+        <button id="switch" class="square" title="切换立绘" aria-label="切换立绘">
+          <svg viewBox="0 0 48 48" fill="currentColor"><path d="M3 25C5 6 26 2 39 15l5-6-1 20-20-5 7-4Q15 13 3 25M45 23C43 42 22 46 9 33l-5 6 1-20 20 5-7 4q15 7 27-5"/></svg>
+        </button>
+        <nav id="menu" hidden>
+          <button data-do="chat">聊天框</button>
+          <button data-do="actor"><i data-icon="user"></i>切换玩家</button>
+          <button data-do="history"><i data-icon="history"></i>交易记录</button>
+          <button data-do="sort"><i data-icon="sort"></i>整理背包</button>
+          <button data-gm data-do="restock" id="restock" aria-pressed="false"><i data-icon="stash"></i><span>补货模式</span></button>
+          <button data-gm data-do="config"><i data-icon="settings"></i>商人设置</button>
+          <button data-gm data-do="manage" id="manage" hidden><i data-icon="plus"></i>上架商品</button>
+          <a data-gm href="#pl" target="_blank" rel="noopener" title="在新标签页查看玩家视角"><i data-icon="user"></i>预览 PL 视角</a>
+          <button data-do="expand"><i data-icon="expand"></i>切换全屏</button>
+        </nav>
+      </div>
+      <section id="directory" hidden aria-label="离线物品目录">
+        <header>
+          <h2>物品目录</h2>
+          <input type="search" id="itemSearch" placeholder="搜索物品或类别" aria-label="搜索物品或类别">
+          <button data-do="directory" data-icon="close" aria-label="收起物品目录"></button>
+        </header>
+        <div id="itemList"></div>
+        <small>拖到货架指定位置，或双击自动上架</small>
+      </section>
+      <div class="identity"><h2 id="npc"></h2><span id="status"></span></div>
+      <div class="seal">
+        <button id="deal" class="bevel" disabled>成交</button>
+        <button id="catalog" class="bevel" data-do="directory" aria-expanded="false" hidden>物品目录</button>
+        <button id="editStock" data-do="editStock" hidden>编辑商品</button>
+        <button id="finish" data-do="restock" hidden>退出补货</button>
+      </div>
+      <section id="shelf">
+        <div class="heading">
+          <h2><i data-icon="transfer"></i>交易柜台</h2>
+          <button id="find" data-icon="search" title="搜索或筛选" aria-label="搜索或筛选"></button>
+          <div id="filters" hidden>
+            <input id="search" type="search" aria-label="搜索商品" placeholder="搜索商品">
+            <select id="filter" aria-label="商品分类"></select>
+          </div>
+          <span id="shopCash" class="cash" title="商人持有的眼"></span>
+        </div>
+        <div class="shelfFrame">
+          <div class="viewport" id="shopView"><div id="shopGrid" data-side="shop"></div></div>
+          <div id="track" tabindex="0" role="scrollbar" aria-label="滚动货架" aria-controls="shopView" aria-valuemin="0" hidden><span></span></div>
+        </div>
+      </section>
+    </section>
+    <section id="customer" aria-label="玩家信息">
+      <svg class="lc-frame" viewBox="0 0 1014 1076" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M11 25H936L980 69V367L948 399H11 M919 399V974L890 1002H102"/>
+      </svg>
+      <header class="profile"><span id="origin"></span><button id="player" data-do="actor" title="切换玩家"></button></header>
+      <div id="vitals"></div>
+      <div id="pockets">
+        <div class="viewport" id="bagView" aria-label="物品栏"><div id="bagGrid" data-side="bag"></div></div>
+        <section aria-label="装备栏">
+          <div id="gear" data-side="bag"></div>
+          <div id="selected"></div>
+        </section>
+      </div>
+      <footer>
+        <span id="playerCash" class="cash" title="持有的眼"></span>
+        <span class="stellar" title="星光">26<em>/26</em></span>
+        <span id="capacity" title="背包占格"></span>
+      </footer>
+    </section>
+  </main>
+  <div id="tip" hidden></div>
+  <div id="veil" hidden><section role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <div class="dialogHead"><h2 id="dialogTitle"></h2><button data-do="dismiss" data-icon="close" aria-label="关闭弹窗"></button></div>
+    <form id="form"></form>
+  </section></div>
+  <div id="toast" role="status" hidden></div>
+</div>
+<script src="catalog.js"></script>
+<script src="engine.js"></script>
+<script src="icons.js"></script>
+<script src="images.js"></script>
+<script src="item-menu.js"></script>
+<script src="preview-box.js"></script>
+<script src="market.js"></script>
+<script src="merchant.js"></script>
+</body>
+</html>

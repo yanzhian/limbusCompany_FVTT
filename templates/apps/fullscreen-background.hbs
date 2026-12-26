@@ -1,0 +1,113 @@
+<div class="lc-secondary">
+  <header><div class="mark">✦</div><h1>添加背景</h1><small>{{actorName}}</small>
+    <button class="frame exit" aria-label="关闭">✕</button>
+  </header>
+  <main>
+    <div class="steps">
+      {{#each steps}}
+      <button data-step="{{number}}" class="{{#if current}}current{{/if}}" {{#if future}}disabled{{/if}}><em>0{{number}}</em>{{name}}</button>
+      {{/each}}
+    </div>
+    {{#if (eq step 1)}}
+    <div class="split">
+      <aside>
+        <div class="filters">
+          <input type="search" class="bgw-search-input" data-target="bg" value="{{bgSearch}}" placeholder="搜索背景">
+          <select aria-label="分类"><option value="">全部分类</option>
+            {{#each bgCategories}}<option value="{{name}}" {{#if active}}selected{{/if}}>{{name}}</option>{{/each}}
+          </select>
+        </div>
+        <div class="list">
+          {{#each bgList}}
+          <button class="row bgw-list-item {{#if (eq uuid ../selectedBgUuid)}}active{{/if}}" data-bg-uuid="{{uuid}}">
+            <img src="{{img}}" alt=""><span class="origin-label">{{#if subtitle}}{{subtitle}}{{else}}{{name}}{{/if}}</span><small>{{category}}</small>
+          </button>
+          {{else}}<p>没有匹配的背景</p>{{/each}}
+        </div>
+      </aside>
+      <article class="origin-detail">
+        {{#with profile}}
+        <section class="profile">
+          <button class="seal bgw-list-item" data-bg-uuid="{{uuid}}" title="查看背景物品"><img class="bgw-list-icon" src="{{img}}" alt="{{name}}"></button>
+          <div class="origin-info">
+            {{#if tags}}<div class="origin-tags">{{#each tags}}<span>{{this}}</span>{{/each}}</div>{{/if}}
+            <div class="origin-title"><h1>{{name}}</h1><small>{{subtitle}}</small></div>
+            <div class="copy" tabindex="0" aria-label="背景简介">{{{description}}}</div>
+          </div>
+        </section>
+        {{else}}<p>未找到可用的背景，请检查搜索条件与合集权限。</p>{{/with}}
+        {{#if profile}}
+        <section class="origin-rewards">
+          <h3>等级物品</h3>
+          <div class="reward-scroll" tabindex="0" aria-label="等级物品">
+            <small>初始物品</small>
+            {{> gearIcons items=startingItems}}
+            {{#each levelRewards}}
+            <small>等级 {{level}}</small>
+            {{> gearIcons items=items}}
+            {{/each}}
+          </div>
+        </section>
+        {{/if}}
+      </article>
+    </div>
+    {{/if}}
+    {{#if (eq step 2)}}
+    <article>
+      <h2>分配属性　<small>剩余 <b>{{remaining}}</b> / {{budget}}</small></h2>
+      <p>每项属性为 {{attrMin}} 至 {{attrMax}} 点，先减少一项即可增加其他属性。</p>
+      <div class="stats">
+        {{#each attrs}}
+        <section><h2>{{label}}</h2>
+          <div><button class="frame bgw-attr-minus" data-attr="{{key}}" {{#unless minus}}disabled{{/unless}}>−</button>
+          <strong>{{value}}</strong>
+          <button class="frame bgw-attr-plus" data-attr="{{key}}" {{#unless plus}}disabled{{/unless}}>＋</button></div>
+          <div class="meter">{{#each bars}}<i></i>{{/each}}</div>
+        </section>
+        {{/each}}
+      </div>
+    </article>
+    {{/if}}
+    {{#if (eq step 3)}}
+    <div class="pair">
+      {{#each columns}}
+      <article class="panic-column">
+        <h2>{{title}}</h2>
+        <input type="search" class="bgw-search-input" data-target="{{slot}}" value="{{search}}" placeholder="搜索恐慌卡">
+        {{#each rows}}
+        <button class="row bgw-panic-item bgw-list-item {{#if active}}active{{/if}}" data-slot="{{../slot}}" data-item-uuid="{{uuid}}">
+          <img src="{{img}}" alt="">{{name}}
+        </button>
+        {{else}}<p>未找到恐慌卡</p>{{/each}}
+      </article>
+      {{/each}}
+    </div>
+    {{/if}}
+    {{#if (eq step 4)}}
+    <article>
+      <h2>确认背景　<b>{{bgName}}</b></h2>
+      <h3>角色属性</h3><p>{{#each summary}}{{label}} <b>{{value}}</b>　　 {{/each}}</p>
+      <h3>恐慌卡</h3><p>士气低落　<b>{{cards.[0].name}}</b>　　 陷入恐慌　<b>{{cards.[1].name}}</b></p>
+      <h3>初始物品</h3>
+      {{> gearIcons items=startingItems}}
+      {{#unless canNext}}<p>背景或恐慌卡已失效，请返回重新选择。</p>{{/unless}}
+    </article>
+    {{/if}}
+  </main>
+  <footer>
+    {{#unless (eq step 1)}}<button class="frame bgw-back">‹　上一步</button>{{/unless}}
+    <small>{{#if (eq step 1)}}背景档案{{else}}{{bgName}}{{/if}}</small>
+    {{#if (eq step 2)}}<button class="restore">重置属性</button>{{/if}}
+    {{#if (eq step 4)}}<button class="frame primary bgw-finish" {{#unless canNext}}disabled{{/unless}}>确认添加</button>
+    {{else}}<button class="frame primary bgw-next" {{#unless canNext}}disabled{{/unless}}>下一步　›</button>{{/if}}
+  </footer>
+</div>
+{{#*inline "gearIcons"}}
+<div class="gear">
+  {{#each items}}
+  <div class="bgw-item-chip" data-item-uuid="{{uuid}}" title="{{name}}">
+    <img src="{{img}}" alt="{{name}}">
+  </div>
+  {{else}}<small>无初始物品</small>{{/each}}
+</div>
+{{/inline}}

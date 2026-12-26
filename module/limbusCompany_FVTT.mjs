@@ -8,12 +8,13 @@
  *   Hooks.once("ready")    → 系统就绪通知
  */
 
+import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
 import { registerTurnBanner } from "./helpers/turn-banner.mjs";
 import { registerRulebook } from "./helpers/rulebook.mjs";
 import { VfxStage }         from "./helpers/vfx/vfx-stage.mjs";
-import { LimbusActor, CharacterData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
+import { LimbusActor, CharacterData, NPCData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
 import {
   LimbusItem,
   EquipmentData,
@@ -26,11 +27,17 @@ import {
   PanicData,
   BackgroundData,
 } from "./documents/item.mjs";
+import { LimbusFullscreenNPCSheet } from "./sheets/fullscreen-npc.mjs";
+import { isUnit } from "./helpers/actor-types.mjs";
+import { applyObservation, isCreature, isRemains } from "./helpers/npc.mjs";
 import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
+import { LimbusFullscreenMerchantSheet } from "./sheets/fullscreen-merchant.mjs";
+import { LimbusFullscreenCampSheet } from "./sheets/fullscreen-camp.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
+import { LimbusFullscreenLootSheet } from "./sheets/fullscreen-loot.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
 import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
 import { GMConsole }          from "./sheets/gm-console.mjs";
@@ -124,7 +131,8 @@ Hooks.once("init", () => {
     await ClashTotalFX.handleSocketMsg(msg);
     ClashVFX.handleSocketMsg(msg);
     await LimbusMerchantSheet.handleSocketMsg(msg);
-    await LimbusCampSheet.handleSocketMsg(msg);
+    if (msg.type === "campGrid") await LimbusFullscreenCampSheet.handleGridMessage(msg);
+    else await LimbusCampSheet.handleSocketMsg(msg);
     await LimbusLootSheet.handleSocketMsg(msg);
   });
 
@@ -139,6 +147,7 @@ Hooks.once("init", () => {
   // ── 注册 TypeDataModel（数据模型） ────────────────────────────────────
   CONFIG.Actor.dataModels = {
     character: CharacterData,
+    npc:       NPCData,
     merchant:  MerchantData,
     camp:      CampData,
     loot:      LootData,
@@ -169,10 +178,26 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.CharacterFullscreen",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["npc"], makeDefault: true, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+
+  // 旧世界的 character 仍可使用已选的 NPC 模板，保留原有玩家卡默认值。
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["character"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+  Hooks.on("createChatMessage", applyObservation);
+
   Actors.registerSheet("limbusCompany_FVTT", LimbusMerchantSheet, {
     types:       ["merchant"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Merchant",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenMerchantSheet, {
+    types:       ["merchant"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.MerchantFullscreen",
   });
 
   Actors.registerSheet("limbusCompany_FVTT", LimbusCampSheet, {
@@ -181,10 +206,38 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.Camp",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenCampSheet, {
+    types:       ["camp"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.CampFullscreen",
+  });
+
+  // 只给新建且选用全屏模板的设施初始化尺寸。
+  Hooks.on("preCreateActor", (actor, data) => {
+    if (actor.type === "loot" && !data.system?.gridSize && !data.system?.lootContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.loot;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenLootSheet")
+        actor.updateSource({ "system.gridSize": { width: 12, height: 5 } });
+    }
+    if (actor.type === "merchant" && !data.system?.shelfSize && !data.system?.shelfContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.merchant;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenMerchantSheet")
+        actor.updateSource({ "system.shelfSize": { width: 12, height: 5 } });
+    }
+    if (actor.type !== "camp" || data.system?.warehouseSize) return;
+    const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.camp;
+    if (sheetId === "limbusCompany_FVTT.LimbusFullscreenCampSheet")
+      actor.updateSource({ "system.warehouseSize": { width: 12, height: 12 } });
+  });
+
   Actors.registerSheet("limbusCompany_FVTT", LimbusLootSheet, {
     types:       ["loot"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Loot",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenLootSheet, {
+    types: ["loot"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.LootFullscreen",
   });
 
   // ── 注册 Item Sheet ────────────────────────────────────────────────────
@@ -291,8 +344,17 @@ Hooks.once("ready", () => {
   for (const hook of ["deleteActor", "deleteToken"]) {
     Hooks.on(hook, () => QuickActionHUD.onControlToken());
   }
+  const pendingItemHUD = new Set();
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
-    Hooks.on(hook, item => { if (item.parent) QuickActionHUD.onActorUpdate(item.parent); });
+    Hooks.on(hook, item => {
+      const actor = item.parent;
+      if (!actor || pendingItemHUD.has(actor)) return;
+      pendingItemHUD.add(actor);
+      queueMicrotask(() => {
+        pendingItemHUD.delete(actor);
+        QuickActionHUD.onActorUpdate(actor);
+      });
+    });
   }
   Hooks.on("updateSetting", setting => {
     if (setting.key === "limbusCompany_FVTT.globalSins") QuickActionHUD.onCombatChange();
@@ -548,12 +610,12 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       // 只落挂在后面那几份
       if (damage > 0 || !(flags.unbreakable || flags.extraDmg)) {
         await ClashManager.handleApplyDamage(targetActorId, damage, flags.takeEffects ?? [],
-          flags.attackerId ?? "");
+          flags.attackerId ?? "", flags.weightSpread ?? flags.directRedo?.initFlags);
       }
       // 【不可摧毁】拼点失败反击：和拼点伤害同一个按钮一起结算
       const ub = flags.unbreakable;
       if (ub?.targetActorId && (ub.damage ?? 0) > 0) {
-        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "");
+        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "", ub);
       }
       // [追加伤害]：时间上在主伤害之后，排在最后记账
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
@@ -591,8 +653,8 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
       // 反击是一次交锋两边同时挨打：各自的伤害来源就是对面
-      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "");
-      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "");
+      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "", flags.hitDef);
+      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "", flags.hitAtk);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -621,7 +683,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
-      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "");
+      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "", flags);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -636,7 +698,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
 /* ─── 角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
 
 Hooks.on("updateActor", async (actor, changed, options) => {
-  if (actor.type !== "character") return;
+  if (!isUnit(actor)) return;
   if (options?.fromTokenSync) return;
 
   const hasActorDataChange =
@@ -673,7 +735,7 @@ Hooks.on("updateToken", async (token, changed, options) => {
   if (token.actorLink) return; // 链接 Token 会自动写回 Actor
 
   const baseActor = game.actors?.get(token.actorId);
-  if (!baseActor || baseActor.type !== "character") return;
+  if (!isUnit(baseActor)) return;
 
   const hasSystemDelta =
     Boolean(changed?.delta?.system) ||
@@ -695,7 +757,8 @@ Hooks.on("controlToken", () => {
 });
 
 /** Actor 数据变化 → 刷新 HUD（若追踪的就是该 actor） */
-Hooks.on("updateActor", (actor) => {
+Hooks.on("updateActor", (actor, changed, options) => {
+  LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
   QuickActionHUD.onActorUpdate(actor);
   SquadHUD.onActorUpdate(actor);
 });
@@ -704,7 +767,7 @@ Hooks.on("updateActor", (actor) => {
 const _refreshOpenCampSheets = (item) => {
   if (item?.parent?.type !== "character") return;
   for (const app of Object.values(ui.windows)) {
-    if (app instanceof LimbusCampSheet) app.render(false);
+    if (app instanceof LimbusCampSheet) app._scheduleInventoryRefresh();
   }
 };
 Hooks.on("createItem", _refreshOpenCampSheets);
@@ -712,9 +775,10 @@ Hooks.on("deleteItem", _refreshOpenCampSheets);
 Hooks.on("updateItem", _refreshOpenCampSheets);
 
 /** Token 数据变化（非链接 Token）→ 也刷新 HUD */
-Hooks.on("updateToken", (token) => {
+Hooks.on("updateToken", (token, changed, options) => {
   const actor = token.actor;
   if (actor) {
+    LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
     QuickActionHUD.onActorUpdate(actor);
     SquadHUD.onActorUpdate(actor);
   }
@@ -738,12 +802,13 @@ for (const hook of ["createCombatant", "updateCombatant", "deleteCombatant"]) {
 Hooks.on("combatStart", (combat) => {
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    // 开战长休会回满体力，不应复活已经作为战利品的 NPC。
+    if (!isUnit(actor) || !actor.isOwner || isRemains(actor)) continue;
     actor.longRest().then(async () => {
       // longRest 已重置 HP/理智/AP/混乱阈值
       // 但战斗开始时不重置 HP，仅重置其他值
       await actor.update({
-        "system.sanity.value":         50,
+        "system.sanity.value":         SANITY.base,
         "system.ap.value":             3,
         "system.chaosThresholds":      actor.system.getDefaultChaosThresholds?.() ?? [],
         "system.panicCounters.fear":    0,
@@ -788,7 +853,7 @@ Hooks.on("deleteCombat", async (combat) => {
     // 每回合 BUFF 获得额度（maxGainPerRound）重置
     await actor.unsetFlag("limbusCompany_FVTT", "buffRoundGain");
     await actor.unsetFlag("limbusCompany_FVTT", "lowMoraleFiredEncounter");
-    if (actor.type === "character") {
+    if (isUnit(actor)) {
       await actor.update({ "system.panicCounters.fear": 0, "system.panicCounters.resolve": 0 });
     }
   }
@@ -829,7 +894,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
 
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    if (!isUnit(actor)) continue;
     const buffs = actor.system.buffs ?? [];
 
     // 每轮重置拼点胜利计数 & 每回合效果触发次数
@@ -881,18 +946,18 @@ Hooks.on("updateCombat", async (combat, changed) => {
     const updatedBuffs = [...mergedMap.values()];
     await actor.update({ "system.buffs": updatedBuffs });
 
-    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 50
-    if (panicWasActive && !panicActivating) {
-      await actor.update({ "system.sanity.value": 50 });
+    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 0
+    if (!isCreature(actor) && panicWasActive && !panicActivating) {
+      await actor.update({ "system.sanity.value": SANITY.base });
       endMsgs.push({
         trigger: "回合结束时", itemName: "恐慌结束",
-        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>50</strong>`],
+        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>0</strong>`],
       });
     }
 
     // 恐慌 BUFF 本回合首次激活：公告并触发恐慌卡效果
     // （具体效果如清空 AP 由恐慌卡的「恐慌触发时」activities 配置）
-    if (panicActivating) {
+    if (!isCreature(actor) && panicActivating) {
       endMsgs.push({
         trigger: "回合结束时", itemName: "陷入恐慌",
         msgs: [`<strong>${actor.name}</strong>【陷入恐慌】！无法使用基础及守备技能，`
@@ -911,8 +976,8 @@ Hooks.on("updateCombat", async (combat, changed) => {
     }
 
 
-    // 陷入恐慌：理智 ≤10 时，回合结束自动做一次坚定/恐慌鉴定
-    if ((actor.system.sanity?.value ?? 50) <= 10) {
+    // 陷入恐慌：理智 ≤-40 时，回合结束自动做一次坚定/恐慌鉴定
+    if ((actor.system.sanity?.value ?? SANITY.base) <= SANITY.panicCheck) {
       await actor.performPanicCheck?.();
     }
 
@@ -1044,7 +1109,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
   await ClashManager._flushPanicAgg();
 
   // 回合结束/开始的触发汇总不再各发一条，统一并进下面那张先攻骰掷卡。
-  // 没有先攻卡可挂时（第 0→1 轮、或全场没有 character）才退回单独发。
+  // 没有先攻卡可挂时（第 0→1 轮、或全场没有参战角色）才退回单独发。
   const _hasInitCard = (changed.round ?? 0) > 1;
   if (!_hasInitCard) {
     await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
@@ -1059,7 +1124,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
     const initiativeRows    = [];
     for (const combatant of combat.combatants) {
       const actor = combatant.actor;
-      if (!actor || actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       const roll = await actor.rollSpeedInitiative({ updateCombatant: false, chatMessage: false });
       const finalTotal = roll.finalTotal ?? roll.total;
       initiativeUpdates.push({ _id: combatant.id, initiative: finalTotal });
@@ -1150,7 +1215,7 @@ function _installTokenDoubleClickOpenActorSheet() {
       const baseActorId = this.document?.actorId ?? tokenActor?.id;
       const baseActor = game.actors?.get(baseActorId) ?? tokenActor;
 
-      if (baseActor?.type === "character" && baseActor.testUserPermission(game.user, "OBSERVER")) {
+      if (isUnit(baseActor) && (baseActor.testUserPermission(game.user, "OBSERVER") || isCreature(baseActor) || isRemains(baseActor))) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
         this.release?.();
@@ -1183,7 +1248,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 自带一份 actor 副本，type 一样，但取原型更稳）
   const _isFacility = (tokenObj) => {
     const base = game.actors?.get(tokenObj.document?.actorId) ?? tokenObj.actor;
-    return ["loot", "camp", "merchant"].includes(base?.type);
+    return ["loot", "camp", "merchant"].includes(base?.type) || isCreature(base) || isRemains(base);
   };
   tokenProto.__limbusIsFacility = _isFacility;
 
@@ -1235,9 +1300,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 这就是"根本点不到那个 Token"。每次刷新后把设施 Token 重新打开成可交互。
   Hooks.on("refreshToken", (token) => {
     try {
-      if (!_isFacility(token)) return;
-      if (token.eventMode === "none") token.eventMode = "static";
-      token.cursor = "pointer";
+      _wireFacilityToken(token);
     } catch { /* 刷新期取不到 actor 就算了，下一帧还会再来 */ }
   });
 
@@ -1251,12 +1314,30 @@ function _installTokenDoubleClickOpenActorSheet() {
    * 所以这里连回调带权限一起换成我们自己的。
    */
   const _wireFacilityToken = (t) => {
-    if (!_isFacility(t)) return;
+    if (!_isFacility(t)) {
+      // NPC 复活或切回普通模式后，交回原有控制与双击权限。
+      t.mouseInteractionManager?.__limbusUnwireNPC?.();
+      return;
+    }
+    const { eventMode, cursor } = t;
     if (t.eventMode === "none") t.eventMode = "static";
     t.cursor = "pointer";
 
     const mim = t.mouseInteractionManager;
     if (!mim || mim.__limbusFacilityWired) return;
+    if (isUnit(t.actor)) {
+      const keys = ["clickLeft", "clickLeft2", "hoverIn", "dragStart"];
+      const permissions = keys.map(k => mim.permissions?.[k]);
+      const doubleClick = mim.callbacks?.clickLeft2;
+      mim.__limbusUnwireNPC = () => {
+        if (mim.permissions) keys.forEach((k,i) => { mim.permissions[k] = permissions[i]; });
+        if (mim.callbacks) mim.callbacks.clickLeft2 = doubleClick;
+        t.eventMode = eventMode;
+        t.cursor = cursor;
+        delete mim.__limbusFacilityWired;
+        delete mim.__limbusUnwireNPC;
+      };
+    }
     if (mim.permissions) {
       mim.permissions.clickLeft  = () => true;
       mim.permissions.clickLeft2 = () => true;
@@ -1280,6 +1361,11 @@ function _installTokenDoubleClickOpenActorSheet() {
     mim.__limbusFacilityWired = true;
   };
 
+  Hooks.on("updateActor", (actor, changed) => {
+    if (!isUnit(actor) || !(changed.system?.hp || changed.flags?.limbusCompany_FVTT?.npcCreature != null || changed.flags?.core)) return;
+    for (const token of actor.getActiveTokens(false)) _wireFacilityToken(token);
+  });
+
   // 进场景时先扫一遍：refreshToken 只在"有变化"时触发，
   // 已经画好躺在那儿的设施 Token 等不到它。
   Hooks.on("canvasReady", () => {
@@ -1301,14 +1387,14 @@ function _installTokenDoubleClickOpenActorSheet() {
 /* ─── Token linked 迁移（GM 启动时自动修复）────────────────────────────── */
 
 /**
- * 将所有 character 类型 Actor 的 prototypeToken.actorLink 置为 true，
+ * 将所有玩家与 NPC 类型 Actor 的 prototypeToken.actorLink 置为 true，
  * 并对所有场景中已放置的非 linked Token 做同样处理。
  * 幂等：已经是 linked 的不会重复写入。
  */
 async function _migrateTokenLinks() {
   // ── 1. 修复角色原型 Token ─────────────────────────────────────────────
   const actorUpdates = game.actors.contents
-    .filter(a => a.type === "character" && !a.prototypeToken?.actorLink)
+    .filter(a => isUnit(a) && !a.prototypeToken?.actorLink)
     .map(a => ({ _id: a.id, "prototypeToken.actorLink": true }));
 
   if (actorUpdates.length > 0) {
@@ -1483,9 +1569,11 @@ async function _preloadTemplates() {
   const templatePaths = [
     // Actor sheets
     "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-merchant.hbs",
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-camp.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/header.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-items.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-skills.hbs",
@@ -1514,6 +1602,7 @@ async function _preloadTemplates() {
     // Squad HUD
     "systems/limbusCompany_FVTT/templates/squad-hud.hbs",
     // Loot sheet
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-loot.hbs",
     "systems/limbusCompany_FVTT/templates/actor/loot-sheet.hbs",
   ];
   return loadTemplates(templatePaths);

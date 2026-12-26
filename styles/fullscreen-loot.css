@@ -1,0 +1,398 @@
+/* 左下透出场景，补货只占右侧中段，留出 FVTT 侧栏。 */
+.lc-merchant-window .lc-merchant.lc-loot {
+  background: transparent;
+  &:not(.restocking) {
+    box-shadow:
+      inset var(--gutter-x) 0 #0e0b0c,
+      inset calc(-1 * var(--gutter-x)) 0 #0e0b0c,
+      inset 0 var(--gutter-y) #0e0b0c,
+      inset 0 calc(-1 * var(--gutter-y)) #0e0b0c;
+  }
+  &:not(.restocking):has([data-ui="scene"] img) {
+    background: #0e0b0c;
+  }
+  [data-ui="merchant"] {
+    background:
+      linear-gradient(#0e0b0c 56%, transparent 69%, transparent 94%, #0e0b0c),
+      linear-gradient(90deg, #0e0b0c, transparent 12% 86%, #0e0b0c);
+  }
+  [data-ui="scene"] {
+    inset: auto 0 0;
+    height: 450px;
+    display: grid;
+    place-items: center;
+  }
+  [data-ui="scene"] img {
+    width: 170px;
+    height: 170px;
+  }
+  [data-ui="menu"] {
+    left: 100px;
+    top: 48px;
+  }
+  .loot-contents {
+    position: absolute;
+    left: 127px;
+    top: 114px;
+    width: 780px;
+  }
+  .loot-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  h1 {
+    font-size: 54px;
+    color: #efcda0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bevel {
+    width: 174px;
+    height: 49px;
+    font-size: 21px;
+    letter-spacing: 1px;
+    flex: none;
+  }
+  .coins .bevel {
+    width: 144px;
+    height: 44px;
+  }
+  .coins [data-act="take"] {
+    width: 95px;
+  }
+  .coins .cash {
+    margin-right: auto;
+    font-size: 27px;
+  }
+  .viewport.lc-camp[data-ui="lootView"] {
+    width: var(--loot-width);
+    height: 325px;
+    margin: 16px auto;
+    overflow: auto;
+  }
+  [data-grid="loot"] .tile img {
+    --fit: 0.78;
+  }
+  [data-grid="loot"] .tile b {
+    font-size: 16px;
+  }
+  [data-grid="loot"] .large strong {
+    font-size: 13px;
+  }
+  [data-grid="loot"] .grade {
+    font-size: clamp(12px, 17cqmin, 21px);
+  }
+  [data-grid="loot"] .tile.unknown {
+    background: radial-gradient(ellipse at 50% 6%, #423226, #1e1712 85%);
+    border: 2px solid #16100c;
+    box-shadow: inset 0 0 0 1px #775436;
+  }
+  [data-grid="loot"] .unknown img {
+    filter: brightness(0) opacity(0.68);
+  }
+  [data-grid="loot"] .unknown:is(:hover, .busy) {
+    border-color: #f9c574;
+  }
+  [data-grid="loot"] .unknown.busy::before,
+  [data-grid="loot"] .unknown.busy::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    width: 46px;
+    height: 46px;
+    animation: lc-decode 0.8s linear infinite;
+    z-index: 4;
+    pointer-events: none;
+    background: repeating-conic-gradient(#ffc466 0 12deg, transparent 12deg 20deg);
+    mask: radial-gradient(closest-side, transparent 80%, black 82%);
+  }
+  [data-grid="loot"] .unknown.busy::after {
+    width: 33px;
+    height: 33px;
+    mask: none;
+    background: none;
+    border: 2px solid #fff0bb;
+    border-inline-color: transparent;
+    animation-direction: reverse;
+    animation-duration: 0.55s;
+  }
+  .loot-supply {
+    pointer-events: auto;
+    width: 535px;
+    align-self: center;
+    background: #100c09;
+    padding: 30px;
+    display: grid;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    gap: 18px;
+    height: 910px;
+    border: 1px solid #896339;
+    font-size: 20px;
+  }
+  .loot-supply h2 {
+    font-size: 34px;
+  }
+  .loot-supply label {
+    display: grid;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .loot-supply .bevel {
+    width: 100%;
+    height: 49px;
+  }
+  .loot-supply [data-act="stock"] {
+    width: 145px;
+  }
+  .loot-supply :is(input, select) {
+    width: 100%;
+    height: 43px;
+    background: #21170f;
+    border: 1px solid #75522c;
+    padding: 4px 10px;
+    color: #ffdfb2;
+  }
+  .loot-list {
+    overflow: auto;
+    border-block: 1px solid #785432;
+    overscroll-behavior: contain;
+  }
+  .loot-list p {
+    padding: 24px 0;
+    color: #b89978;
+  }
+  .loot-row {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 48px 1fr 78px 28px;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid #654327;
+  }
+  .loot-row img {
+    width: 48px;
+    height: 48px;
+  }
+  .loot-row button {
+    font-size: 26px;
+  }
+  .loot-row span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@keyframes lc-decode {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* 共用确认框 */
+.dialog.window-app.limbus-check-dialog-window,
+.dialog.window-app:has([data-loot-prompt]:not([data-loot-prompt=""])) {
+  --ink: #edcca2;
+  --size: clamp(16px, min(1.28vw, 2.42vh), 26px);
+  box-sizing: border-box;
+  width: min(24em, 96vw) !important;
+  height: auto !important;
+  max-height: 96vh;
+  padding: 1.42em 1.05em .5em;
+  border: .18em solid #968471;
+  border-radius: 0;
+  background: #0c0a0a;
+  color: var(--ink);
+  font: 700 var(--size)/1.25 "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  box-shadow: 0 12px 42px #0009;
+  .window-header {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1.42em;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    overflow: visible;
+    z-index: 1;
+  }
+  .window-title {
+    margin: 0;
+    line-height: 1.25;
+    position: absolute;
+    top: .72em;
+    left: 1.65em;
+    color: inherit;
+    font: inherit;
+    text-shadow: none;
+    padding: .1em 1.2em .1em .3em;
+    width: max-content;
+    min-width: 7.7em;
+    background: #966336;
+    clip-path: polygon(0 0, calc(100% - .75em) 0, 100% 100%, 0 100%);
+  }
+  .window-header, .window-header .close { color: var(--ink); }
+  .window-header .close {
+    margin-left: auto;
+    font-size: 0;
+    width: calc(1.6 * var(--size));
+    text-align: center;
+  }
+  .window-header .close::before { content: "✕"; font: 700 var(--size)/1 sans-serif; }
+  .window-header .close:hover { color: #fff1ca; }
+  .window-content {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    min-height: 0;
+    gap: .75em;
+    overflow: auto;
+  }
+  .dialog-content {
+    flex: none;
+    background: #21160e;
+    color: inherit;
+    border: 1px solid #95826a;
+    padding: 1.36em .8em .9em;
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+  [data-loot-prompt] { font: inherit; color: inherit; background: transparent; }
+  [data-loot-prompt="share"] {
+    min-height: 6.5em;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    p { margin: 0; color: inherit; font: inherit; }
+    p:last-child {
+      margin-top: 1.25em;
+      color: #bd8957 !important;
+      font: 500 .88em/1.5 "Microsoft YaHei",sans-serif !important;
+    }
+  }
+  label {
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    display: grid;
+    grid-template-columns: 3.2em auto;
+    align-items: center;
+  }
+  [data-loot-prompt] input:is([type="number"],[type="text"]) {
+    background: #382718;
+    color: inherit;
+    padding: 0 .45em;
+    border: none;
+    height: 1.7em;
+    border-radius: 0;
+    font: inherit;
+    width: 8.8em !important;
+    min-width: 0;
+  }
+  [data-loot-prompt="settings"] {
+    display: grid;
+    grid-template-columns: 8.6em 1fr;
+    row-gap: .48em;
+    label:nth-child(-n+2) { grid-column: 1/-1; }
+    input:is([name="width"],[name="height"]) { width: 3.4em !important; }
+  }
+  [data-loot-prompt="take"] {
+    display: flex;
+    min-height: 3.1em;
+    align-items: center;
+    label { flex-wrap: wrap; }
+    span { color: #c49360; font-size: .7em; }
+  }
+  .dialog-buttons {
+    display: flex;
+    flex: none;
+    justify-content: space-evenly;
+    background: none;
+    padding: 0;
+    gap: 0;
+    font: inherit;
+    border: 0;
+  }
+  .dialog-buttons button[data-button] {
+    flex: 0 0 35%;
+    background: #1c1a19;
+    border: 2px solid var(--ink);
+    color: var(--ink);
+    height: calc(1.92 * var(--size));
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 0;
+    margin: 0;
+    padding: 0;
+    i { display: none; }
+    &::before { content: var(--confirm-label, "√ 确认"); font: 700 var(--size)/1 sans-serif; }
+    &:is([data-button="cancel"],[data-button="no"]) {
+      order: -1;
+      &::before { content: "× 取消"; }
+    }
+    &:is(:hover,:focus-visible) { background: #50361e; color: #ffe6b2; }
+  }
+}
+
+.dialog.window-app.limbus-check-dialog-window {
+  --size: clamp(14px, 4vw, 17px);
+  width: min(416px, 96vw) !important;
+  .dialog-content { padding: 1.62em .72em .64em; }
+  --confirm-label: "√ 鉴定";
+  .check-levels {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: .25em;
+    margin: .5em 0 .7em;
+  }
+  .check-levels button, .check-adjust button {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .check-levels img { width: 100%; border: 0; }
+  .check-levels button:hover img { transform: translateY(-2px); }
+  .check-adjust {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr 1.7em 5em 1.7em;
+    gap: .18em;
+    padding-right: 1em;
+    button, input {
+      font: 700 1.35em/1 sans-serif;
+      height: 1.32em;
+      color: inherit;
+      text-align: center;
+    }
+    input {
+      width: 100%;
+      border-radius: 0;
+      border: 0;
+      appearance: textfield;
+      background: #382617;
+    }
+    input::-webkit-inner-spin-button { appearance: none; }
+    button { border: 1px solid var(--ink); background: #391411; }
+    button[data-step="1"] { background: #172c15; }
+    button:hover { filter: brightness(1.4); }
+  }
+}

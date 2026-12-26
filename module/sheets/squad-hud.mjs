@@ -8,6 +8,7 @@
  * 快捷键：Z = 切换队伍1，X = 切换队伍2（在 limbusCompany_FVTT.mjs 注册）
  */
 
+import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
 import { attachReadySparkle, clearReadySparkles, readySkillIds } from "../helpers/ready-sparkle.mjs";
 
 const BUFF_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
@@ -125,16 +126,16 @@ export class SquadHUD extends Application {
       const sys    = actor.system;
       const hpVal  = sys.hp?.value    ?? 0;
       const hpMax  = Math.max(1, sys.hp?.max ?? 1);
-      const sanVal = sys.sanity?.value ?? 50;
+      const sanVal = sys.sanity?.value ?? SANITY.base;
       const apVal  = sys.ap?.value    ?? 0;
 
       const hpPct  = Math.round(Math.max(0, Math.min(100, hpVal / hpMax * 100)));
-      const sanPct = Math.round(Math.max(0, Math.min(100, (sanVal - 5) / 90 * 100)));
+      const sanPct = Math.round(sanityPercent(sanVal));
 
       // HP 颜色阶段
       const hpClass = hpPct > 60 ? "hp-high" : hpPct > 30 ? "hp-mid" : "hp-low";
       // 理智颜色阶段
-      const sanClass = sanVal <= 5 ? "san-panic" : sanVal <= 20 ? "san-low" : "san-normal";
+      const sanClass = sanVal <= SANITY.min ? "san-panic" : sanVal <= -30 ? "san-low" : "san-normal";
 
       // AP 硬币（行动值无上限，至少画 3 个）
       const apCoins = Array.from({ length: Math.max(3, apVal) }, (_, i) => ({ active: i < apVal }));
@@ -151,7 +152,7 @@ export class SquadHUD extends Application {
       return {
         id: actor.id, name: actor.name, img: actor.img,
         hp:  { value: hpVal,  max: hpMax,  pct: hpPct,  cls: hpClass  },
-        san: { value: sanVal, pct: sanPct, cls: sanClass },
+        san: actor.hasSanity === false ? null : { value: sanVal, pct: sanPct, cls: sanClass, color: sanityColors(sanVal).bg },
         apCoins, buffs,
       };
     });

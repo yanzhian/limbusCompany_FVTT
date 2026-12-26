@@ -6,7 +6,18 @@
  *   - LimbusActor    : Actor 文档类（封装游戏逻辑方法）
  */
 
+import { isUnit } from "../helpers/actor-types.mjs";
+import { isCreature, isRemains } from "../helpers/npc.mjs";
+import { SANITY, clampSanity } from "../helpers/sanity.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, isTremorFamilyType, TREMOR_DEPENDENT_TYPES } from "../helpers/custom-buffs.mjs";
+import { conversionCostPatch, moveConversionPatch, skillSlotCost, skillSlotId } from "../helpers/skill-stellar.mjs";
+
+function warnStellar({ cost, current, max }) {
+  const key = "LIMBUSCOMPANY.Warning.NotEnoughStellar";
+  const msg = game.i18n.format(key, { cost, current, max });
+  ui.notifications.warn(msg && msg !== key ? msg : `星芒不足，无法装备（需要 ${cost} 星芒，当前 ${current}/${max}）`);
+}
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CharacterData — TypeDataModel（角色数据模型）
@@ -57,9 +68,10 @@ export class CharacterData extends foundry.abstract.TypeDataModel {
         rollTotal: new fields.NumberField({ required: true, integer: true, min: 1, initial: 10 }),
       }),
 
-      // ── 理智值（范围 5–95，默认 50） ───────────────────────────────────
+      // ── 理智值（范围 -45 到 45，默认 0） ───────────────────────────────────
       sanity: new fields.SchemaField({
-        value: new fields.NumberField({ required: true, integer: true, min: 5, max: 95, initial: 50 }),
+        value: new fields.NumberField({ required: true, integer: true, min: SANITY.min, max: SANITY.max, initial: SANITY.base }),
+        signed: new fields.BooleanField({ required: true, initial: true }),
       }),
 
       // ── 速度（派生自敏捷，存储实际值供显示） ──────────────────────────
@@ -335,6 +347,12 @@ export class CharacterData extends foundry.abstract.TypeDataModel {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  NPC 与玩家共享角色规则，独立注册以便扩展 NPC 专属字段。
+// ═══════════════════════════════════════════════════════════════════════════
+
+export class NPCData extends CharacterData {}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  MerchantData — TypeDataModel（NPC商人数据模型）
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -495,6 +513,37 @@ export class LootData extends foundry.abstract.TypeDataModel {
 // ═══════════════════════════════════════════════════════════════════════════
 
 export class LimbusActor extends Actor {
+  get hasSanity() {
+    return !isCreature(this);
+  }
+
+
+  // 先于 NumberField 清洗迁移，防止旧 50、95 都被截到 45。
+  // 只处理完整旧角色，避免把局部更新中的正数再次减 50。
+  static migrateData(source = {}) {
+    const sanity = source.system?.sanity;
+    if (source.type === "character" && source._id && source.system?.hp &&
+        sanity?.value != null && sanity.signed == null) {
+      if (sanity.value >= 5) sanity.value = clampSanity(sanity.value - 50);
+      sanity.signed = true;
+    }
+    return super.migrateData(source);
+  }
+
+  // Foundry 的懒迁移只更新内存。首次修改理智时将标记与数值一同写回。
+  async _preUpdate(changed, options, user) {
+    if (changed.system?.hp?.value > 0 && isRemains(this) && this.flags?.limbusCompany_FVTT?.npcSearched?.length) {
+      changed.flags ??= {};
+      (changed.flags.limbusCompany_FVTT ??= {}).npcSearched = [];
+    }
+    if (isCreature(this) && changed.system) {
+      delete changed.system.sanity;
+      delete changed.system.panicCounters;
+    }
+    const sanity = changed.system?.sanity;
+    if (isUnit(this) && sanity?.value != null) sanity.signed = true;
+    return super._preUpdate(changed, options, user);
+  }
 
   /**
    * Item Piles v3 creates pile actors without a 'type' field.
@@ -513,7 +562,7 @@ export class LimbusActor extends Actor {
    */
   async _preCreate(data, options, user) {
     await super._preCreate(data, options, user);
-    if (this.type === "character") {
+    if (isUnit(this)) {
       this.updateSource({ "prototypeToken.actorLink": true });
     }
   }
@@ -526,7 +575,7 @@ export class LimbusActor extends Actor {
   /** @override */
   prepareDerivedData() {
     super.prepareDerivedData();
-    if (this.type === "character") this._prepareCharacterData();
+    if (isUnit(this)) this._prepareCharacterData();
   }
 
   // ─── 角色专项派生数据 ──────────────────────────────────────────────────
@@ -539,7 +588,9 @@ export class LimbusActor extends Actor {
     systemData.def.total = systemData.def.base + systemData.def.extra;
 
     // 检查恐慌状态
-    systemData.isInPanic = systemData.sanity.value <= 5;
+    // 仅改变派生值，原本的理智仍保存在源数据中，切回普通 NPC 时恢复。
+    if (isCreature(this)) systemData.sanity.value = SANITY.base;
+    systemData.isInPanic = systemData.sanity.value <= SANITY.min;
 
     // 统计已装备的基础技能数量
     systemData.equippedBasicSkillCount = (systemData.skills.basic ?? []).filter(Boolean).length;
@@ -555,16 +606,12 @@ export class LimbusActor extends Actor {
       const item = itemId ? this.items.get(itemId) : null;
       total += item?.getStellarCost?.() ?? 0;
     }
-    for (const itemId of (sys.skills?.basic ?? [])) {
-      const item = itemId ? this.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
+    for (const [idx, id] of (sys.skills?.basic ?? []).entries()) {
+      total += skillSlotCost(this, { kind: "basic", idx }, id);
     }
-    const defenseId = sys.skills?.defense ?? null;
-    const defense   = defenseId ? this.items.get(defenseId) : null;
-    total += defense?.getStellarCost?.() ?? 0;
-    for (const itemId of Object.values(sys.skills?.ego ?? {})) {
-      const item = itemId ? this.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
+    if (sys.skills?.defense) total += skillSlotCost(this, { kind: "defense" });
+    for (const [grade, id] of Object.entries(sys.skills?.ego ?? {})) {
+      total += skillSlotCost(this, { kind: "ego", grade }, id);
     }
     return total;
   }
@@ -573,16 +620,16 @@ export class LimbusActor extends Actor {
    * 检查是否有足够星芒装备某个物品。
    * 以【上限 - 当前已装备总费用】动态计算剩余星芒，与 UI 显示保持一致，
    * 避免 stellarMotes.value 因数据迁移/直接编辑而与实际状态脱节。
-   * @param {LimbusItem} item
+   * @param {LimbusItem|null} item 卸下时传 null
    * @param {number}     [refund=0]  替换旧物品时可退还的星芒（旧物品仍在 equipped 列表中，需补偿）
    * @returns {{ canEquip: boolean, cost: number, current: number, max: number }}
    */
   checkStellarCost(item, refund = 0) {
-    const cost    = item.getStellarCost?.() ?? 0;
+    const cost    = item?.getStellarCost?.() ?? 0;
     const max     = 30 + (this.system.level ?? 1);
     const spent   = this._calcEquippedStellarCost();
-    const current = Math.max(0, max - spent);
-    return { canEquip: (current + refund) >= cost, cost, current, max };
+    const current = Math.max(0, max - spent + refund);
+    return { canEquip: current >= cost, cost, current, max };
   }
 
   /**
@@ -621,18 +668,12 @@ export class LimbusActor extends Actor {
 
     const prevItem = prevId ? this.items.get(prevId) : null;
     const refund   = prevItem?.getStellarCost?.() ?? 0;
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      const msg = game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max });
-      ui.notifications.warn(msg);
-      return;
-    }
-
-    // 先卸下该槽位原有装备（返还星芒）
-    if (prevId) await this.unequipFromGrid(slotIndex);
-
-    await this.spendStellarMotes(cost);
-    return this.update({ [`system.equipment.slot${slotIndex}`]: itemId });
+    const budget = this.checkStellarCost(item, refund);
+    if (!budget.canEquip) return warnStellar(budget);
+    return this.update({
+      [`system.equipment.slot${slotIndex}`]: itemId,
+      "system.stellarMotes.value": budget.current - budget.cost,
+    });
   }
 
   /**
@@ -643,8 +684,8 @@ export class LimbusActor extends Actor {
     const itemId = this.system.equipment[`slot${slotIndex}`];
     if (!itemId) return;
     const item = this.items.get(itemId);
-    if (item) await this.gainStellarMotes(item.getStellarCost?.() ?? 0);
-    return this.update({ [`system.equipment.slot${slotIndex}`]: null });
+    const { current } = this.checkStellarCost(null, item?.getStellarCost?.() ?? 0);
+    return this.update({ [`system.equipment.slot${slotIndex}`]: null, "system.stellarMotes.value": current });
   }
 
 
@@ -687,51 +728,37 @@ export class LimbusActor extends Actor {
     if (!item || item.type !== "skill") return;
     if (this._rejectNoEquip(item)) return;
 
-    const skillType = item.system.type;
-
-    // 提前计算旧技能退款（用于星芒校验）
-    let prevId = null;
-    if (skillType === "defense") {
-      prevId = this.system.skills.defense;
-    } else if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (!grade) return;
-      prevId = this.system.skills.ego[grade];
+    const kind = item.system.type;
+    if (kind === "defense") return this._changeSkillSlot({ kind }, item);
+    if (kind === "ego" && item.system.egoDiceRating) {
+      return this._changeSkillSlot({ kind, grade: item.system.egoDiceRating }, item);
     }
-    const refund = prevId ? (this.items.get(prevId)?.getStellarCost?.() ?? 0) : 0;
-
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      const msg = game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max });
-      ui.notifications.warn(msg);
-      return;
+    if (kind === "basic") {
+      const idx = this.system.skills.basic.findIndex(id => !id);
+      if (idx < 0) return ui.notifications.warn(game.i18n.localize("LIMBUSCOMPANY.Warning.SlotFull"));
+      return this.equipSkillToSlot(itemId, idx);
     }
+  }
 
-    if (skillType === "defense") {
-      if (prevId) await this.unequipSkill(prevId);
-      await this.spendStellarMotes(cost);
-      return this.update({ "system.skills.defense": itemId });
-    }
-
-    if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (prevId) await this.unequipSkill(prevId);
-      await this.spendStellarMotes(cost);
-      return this.update({ [`system.skills.ego.${grade}`]: itemId });
-    }
-
-    // 基础技能：找第一个空槽（无替换，无退款）
-    if (skillType === "basic") {
-      const slots = [...(this.system.skills.basic ?? [null, null, null, null, null, null])];
-      const emptyIdx = slots.findIndex(s => !s);
-      if (emptyIdx === -1) {
-        ui.notifications.warn(game.i18n.localize("LIMBUSCOMPANY.Warning.SlotFull"));
-        return;
-      }
-      slots[emptyIdx] = itemId;
-      await this.spendStellarMotes(cost);
-      return this.update({ "system.skills.basic": slots });
-    }
+  /** 手动换装按来源技能退款，槽位、余额和转换记录一起更新。 */
+  async _changeSkillSlot(slot, item) {
+    const prevId = skillSlotId(this, slot);
+    const id = item?.id ?? null;
+    if (prevId === id) return;
+    const budget = this.checkStellarCost(item, skillSlotCost(this, slot, prevId));
+    if (!budget.canEquip) return warnStellar(budget);
+    const patch = {
+      ...moveConversionPatch(this, slot),
+      "system.stellarMotes.value": budget.current - budget.cost,
+    };
+    if (slot.kind === "basic") {
+      const basic = [...this.system.skills.basic];
+      basic[slot.idx] = id;
+      patch["system.skills.basic"] = basic;
+    } else if (slot.kind === "ego") {
+      patch[`system.skills.ego.${slot.grade}`] = id;
+    } else patch["system.skills.defense"] = id;
+    return this.update(patch);
   }
 
   /**
@@ -742,7 +769,10 @@ export class LimbusActor extends Actor {
    */
   async equipSkillToSlot(itemId, targetSlot, fromSlot = -1) {
     const item = this.items.get(itemId);
-    if (!item || item.type !== "skill" || item.system.type !== "basic") return;
+    if (!Number.isInteger(targetSlot) || targetSlot < 0 || targetSlot > 5) return;
+    if (!Number.isInteger(fromSlot) || fromSlot < -1 || fromSlot > 5) return;
+    if (!item || item.type !== "skill") return;
+    if (fromSlot < 0 && item.system.type !== "basic") return;
     // 槽位间移动不算"装备"，衍生技能一旦上场就允许挪位
     if (fromSlot < 0 && this._rejectNoEquip(item)) return;
 
@@ -750,11 +780,14 @@ export class LimbusActor extends Actor {
 
     // ── 槽位间移动（来自另一个基础技能槽） ─────────────────────────────
     if (fromSlot >= 0 && fromSlot <= 5) {
-      if (fromSlot === targetSlot) return;
+      if (fromSlot === targetSlot || slots[fromSlot] !== itemId) return;
       const displaced = slots[targetSlot] ?? null;  // 目标槽原有技能
       slots[targetSlot] = itemId;
       slots[fromSlot]   = displaced;                // 交换（为 null 即清空）
-      return this.update({ "system.skills.basic": slots });
+      return this.update({
+        "system.skills.basic": slots,
+        ...moveConversionPatch(this, { kind: "basic", idx: fromSlot }, { kind: "basic", idx: targetSlot }),
+      });
     }
 
     // ── 来自技能列表 ────────────────────────────────────────────────────
@@ -764,57 +797,13 @@ export class LimbusActor extends Actor {
       return;
     }
 
-    // 星芒检查（含目标槽旧技能的退款）
-    const prevId   = slots[targetSlot];
-    const refund   = prevId ? (this.items.get(prevId)?.getStellarCost?.() ?? 0) : 0;
-    const { canEquip, cost, current, max } = this.checkStellarCost(item, refund);
-    if (!canEquip) {
-      ui.notifications.warn(game.i18n.format("LIMBUSCOMPANY.Warning.NotEnoughStellar", { cost, current, max }));
-      return;
-    }
-
-    // 目标槽已有技能则先卸下（退还星芒）
-    if (prevId) await this.unequipSkill(prevId);
-
-    // 重新读取（unequipSkill 会触发 update）
-    const refreshed = [...(this.system.skills.basic ?? [null, null, null, null, null, null])];
-    refreshed[targetSlot] = itemId;
-    await this.spendStellarMotes(cost);
-    return this.update({ "system.skills.basic": refreshed });
+    return this._changeSkillSlot({ kind: "basic", idx: targetSlot }, item);
   }
 
-  /**
-   * 卸下技能（通过物品 ID 查找并清除对应槽位）
-   * @param {string} itemId
-   */
-  async unequipSkill(itemId) {
-    const item = this.items.get(itemId);
-    if (!item) return;
-    const cost = item.getStellarCost?.() ?? 0;
-
-    const skillType = item.system.type;
-    if (skillType === "defense" && this.system.skills.defense === itemId) {
-      await this.gainStellarMotes(cost);
-      return this.update({ "system.skills.defense": null });
-    }
-
-    if (skillType === "ego") {
-      const grade = item.system.egoDiceRating;
-      if (grade && this.system.skills.ego[grade] === itemId) {
-        await this.gainStellarMotes(cost);
-        return this.update({ [`system.skills.ego.${grade}`]: null });
-      }
-    }
-
-    if (skillType === "basic") {
-      const slots = [...(this.system.skills.basic ?? [])];
-      const idx   = slots.indexOf(itemId);
-      if (idx !== -1) {
-        slots[idx] = null;
-        await this.gainStellarMotes(cost);
-        return this.update({ "system.skills.basic": slots });
-      }
-    }
+  /** 转换后卡面类型可能与实际装配槽不同，同一衍生形态也可能出现在多格。 */
+  async unequipSkill(itemId, slot = this.findSkillSlot(itemId)) {
+    if (!itemId || !slot || skillSlotId(this, slot) !== itemId) return;
+    return this._changeSkillSlot(slot, null);
   }
 
   // ─── 升级系统 ──────────────────────────────────────────────────────────
@@ -1063,7 +1052,7 @@ export class LimbusActor extends Actor {
 
     return this.update({
       "system.hp.value":            sys.hp.max,
-      "system.sanity.value":        50,
+      "system.sanity.value":        SANITY.base,
       "system.ap.value":            3,
       "system.chaosThresholds":     defaultThresholds,
     });
@@ -1301,10 +1290,11 @@ export class LimbusActor extends Actor {
    * 减少指定类型 BUFF 的层数，层数归零时自动移除。
    * @param {string} type   BUFF type 键
    * @param {number} amount 减少量，默认 1
+   * @param {string} [buffId] 指定已触发的条目，防止扣到同名的下回合状态
    */
-  async reduceBuffStacks(type, amount = 1) {
+  async reduceBuffStacks(type, amount = 1, buffId) {
     const buffs = [...(this.system.buffs ?? [])];
-    const idx   = buffs.findIndex(b => b.type === type);
+    const idx   = buffs.findIndex(b => b.type === type && (buffId == null || b.id === buffId));
     if (idx === -1) return;
     const next = Math.max(0, (buffs[idx].stacks ?? 1) - amount);
     // 自定义 BUFF 可选 keepAtZero：层数为 0 时不自动清除（仅归零，仍显示在状态栏）
@@ -1352,18 +1342,19 @@ export class LimbusActor extends Actor {
 
   /**
    * 设置理智值并检查恐慌状态。
-   * ≤30：士气低落（一场遭遇战只触发一次效果，无需鉴定）。
-   * ≤10：由 updateCombat 回合结束钩子驱动坚定/恐慌鉴定（见 performPanicCheck）。
+   * ≤-20：士气低落（一场遭遇战只触发一次效果，无需鉴定）。
+   * ≤-40：由 updateCombat 回合结束钩子驱动坚定/恐慌鉴定（见 performPanicCheck）。
    * @param {number} value
    */
   async setSanity(value) {
-    const clamped = Math.min(95, Math.max(5, value));
+    if (isCreature(this)) return;
+    const clamped = clampSanity(value);
     await this._safeUpdateSelf({ "system.sanity.value": clamped });
 
     // 士气低落：一场遭遇战只触发一次（无论跨阈值多少次），不重新鉴定。
     // 士气低落不是 BUFF，不写入 system.buffs，也就不会出现在状态栏上——
-    // 只是理智≤30 时的一次性效果触发（恐慌卡 activities）+ 聊天提示。
-    if (clamped <= 30) {
+    // 只是理智≤-20 时的一次性效果触发（恐慌卡 activities）+ 聊天提示。
+    if (clamped <= SANITY.lowMorale) {
       const firedKey = "lowMoraleFiredEncounter";
       const alreadyFired = this.getFlag("limbusCompany_FVTT", firedKey) ?? false;
       if (!alreadyFired) {
@@ -1379,12 +1370,13 @@ export class LimbusActor extends Actor {
   }
 
   /**
-   * 陷入恐慌鉴定（回合结束时，理智 ≤10 自动调用一次）：
+   * 陷入恐慌鉴定（回合结束时，理智 ≤-40 自动调用一次）：
    * 投掷 1 枚 1d10，结果 ≤ 智力 → 坚定+1，否则 → 恐慌+1。
    * 任一计数达到 3 时立即触发对应效果并重置理智（不清空计数——
    * 计数清空交由 clearPanicCountersIfTriggered 在下一回合开始时执行）。
    */
   async performPanicCheck() {
+    if (isCreature(this)) return;
     const int = this.system.attributes?.int ?? 0;
     const roll = new Roll("1d10");
     await roll.evaluate();
@@ -1413,6 +1405,7 @@ export class LimbusActor extends Actor {
    * @param {"fear"|"resolve"} side
    */
   async addPanicCounter(side) {
+    if (isCreature(this)) return;
     const cur = this.system.panicCounters?.[side] ?? 0;
     const next = Math.min(3, cur + 1);
     await this._safeUpdateSelf({ [`system.panicCounters.${side}`]: next });
@@ -1425,6 +1418,7 @@ export class LimbusActor extends Actor {
    * @param {number} value  0-3
    */
   async setPanicCounter(side, value) {
+    if (isCreature(this)) return;
     const clamped = Math.max(0, Math.min(3, value));
     await this._safeUpdateSelf({ [`system.panicCounters.${side}`]: clamped });
     if (clamped < 3) return;
@@ -1433,10 +1427,11 @@ export class LimbusActor extends Actor {
     await ClashManager.withPanicAgg(() => this._resolvePanicOutcome(side));
   }
 
-  /** 恐慌/坚定计数达到 3：触发对应效果 + 重置理智（30 恐慌 / 70 坚定）。 */
+  /** 恐慌/坚定计数达到 3：触发对应效果 + 重置理智（-20 恐慌 / 20 坚定）。 */
   async _resolvePanicOutcome(side) {
     const isFear = side === "fear";
-    await this.setSanity(isFear ? 30 : 70);
+    const reset = isFear ? -20 : 20;
+    await this.setSanity(reset);
     const { ClashManager } = await import("../helpers/clash.mjs");
     await ClashManager.recordPanic(
       this, isFear ? "触发恐慌" : "触发坚定", side,
@@ -1444,13 +1439,14 @@ export class LimbusActor extends Actor {
         fear:    this.system.panicCounters?.fear ?? 0,
         resolve: this.system.panicCounters?.resolve ?? 0,
       },
-      `理智 → ${isFear ? 30 : 70}`
+      `理智 → ${reset}`
     );
     await this.triggerPanicActivities("panic", isFear ? "恐慌触发时" : "坚定触发时");
   }
 
   /** 回合开始时调用：若恐慌/坚定计数存在已点亮的「3」，清空双方计数。 */
   async clearPanicCountersIfTriggered() {
+    if (isCreature(this)) return;
     const { fear = 0, resolve = 0 } = this.system.panicCounters ?? {};
     if (fear >= 3 || resolve >= 3) {
       await this._safeUpdateSelf({ "system.panicCounters.fear": 0, "system.panicCounters.resolve": 0 });
@@ -1494,6 +1490,7 @@ export class LimbusActor extends Actor {
    * @param {string} triggerName  "恐慌触发时" | "坚定触发时"
    */
   async triggerPanicActivities(slot, triggerName = "恐慌触发时") {
+    if (isCreature(this)) return;
     const itemId = this.system.panicSlots?.[slot] ?? "";
     const item   = itemId ? this.items.get(itemId) : null;
     if (!item) return;
@@ -1550,7 +1547,7 @@ export class LimbusActor extends Actor {
    * 命中的每一处都会替换（理论上同一 id 只会出现在一处）。
    * @param {string} oldItemId
    * @param {string} newItemId
-   * @returns {Promise<boolean>} 是否找到并替换了槽位
+   * @returns {Promise<object[]|false>} 被替换的槽位，未命中则为 false
    */
   async replaceSkillSlot(oldItemId, newItemId) {
     if (!oldItemId || !newItemId || oldItemId === newItemId) return false;
@@ -1589,7 +1586,10 @@ export class LimbusActor extends Actor {
       // 跨客户端执行时（如对方触发本方技能的转换效果），当前用户可能没有本
       // Actor 的写权限，复用 ClashManager._safeDocUpdate 经 socket 委托 GM 执行
       const { ClashManager } = await import("../helpers/clash.mjs");
-      await ClashManager._safeDocUpdate(this, updates);
+      // 只传来源槽号。各客户端的抽牌顺序独立，转换后的 ID 以实际写入结果为准。
+      Object.assign(updates, conversionCostPatch(this, slots, newItemId));
+      const lcConvertedSlots = slots.filter(s => s.kind === "basic").map(s => s.idx);
+      await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     }
     // 兼容旧用法：没换到返回 false，换到了返回槽位数组（真值）
     return changed ? slots : false;
@@ -1645,7 +1645,9 @@ export class LimbusActor extends Actor {
     }
 
     const { ClashManager } = await import("../helpers/clash.mjs");
-    await ClashManager._safeDocUpdate(this, updates);
+    Object.assign(updates, conversionCostPatch(this, [slot], itemId));
+    const lcConvertedSlots = slot.kind === "basic" ? [slot.idx] : [];
+    await ClashManager._safeDocUpdate(this, updates, { lcConvertedSlots });
     return true;
   }
 

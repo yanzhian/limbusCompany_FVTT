@@ -54,7 +54,7 @@ img,button svg{pointer-events:none;-webkit-user-drag:none;display:block}
 #sp{position:absolute;top:181px;left:148px;width:73px;height:73px;border-radius:50%;background:#507c9b;font-size:43px;box-shadow:0 0 0 3px #060505}
 #sp{box-shadow:0 0 0 2px #33200e,0 0 0 4px #957047,0 0 0 6px #0d0806,inset 0 0 16px 2px #08040670;isolation:isolate}
 #sp:before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid #e8dabc61;background:repeating-conic-gradient(#f4e6d425 0 1deg,transparent 1deg 10deg),linear-gradient(140deg,#fff3,transparent 75%);z-index:-1}
-#sp span{display:block;transform:scaleX(.76)}
+#sp span{display:grid;place-content:center;white-space:nowrap;transform:scaleX(.76)}
 nav{top:22px;left:1010px;display:flex;gap:11px}
 nav button{width:181px;height:124px;font-size:36px;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:15px;padding-bottom:6px;transition:color .14s}
 nav svg{width:68px;height:58px;color:inherit;transition:transform .16s;filter:drop-shadow(0 2px 0 #5f3d23)}

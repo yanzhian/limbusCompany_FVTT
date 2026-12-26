@@ -1,0 +1,919 @@
+/* 卡片主体及离线对照卡共用布局，缩放时仅调整可用空间。 */
+:is(.lc-item-ui, .lc-item-compare) form.item-sheet {
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  overflow: hidden;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .equip-body {
+  --item-body-padding: 14px 13px 10px;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #9a683a #100c08;
+  padding: var(--item-body-padding);
+  gap: 9px;
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body > * {
+  flex-shrink: 0;
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body :where(.item-desc-block) {
+  flex: 1 0 auto;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .item-desc-display {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #d8b58b;
+  overflow-wrap: anywhere;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-desc-display p {
+  margin: 6px 0 10px;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-desc-display p:last-child {
+  margin-bottom: 6px;
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body .item-name-display {
+  font-size: 20px;
+  line-height: 1.5;
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body .equip-divider {
+  margin: 3px 0;
+  border: 0;
+  height: 1px;
+  background: linear-gradient(90deg, #6f4e2c, #4c321d);
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body .equip-header {
+  gap: 14px;
+}
+/* 技能卡在内层裁切内容，将原有留白移入卡片，保留顶部装饰和圆框左沿。 */
+:is(.lc-item-ui, .lc-item-compare) .skill-sheet .equip-body {
+  padding: 0;
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-card-main {
+  border: 0;
+  padding: var(--item-body-padding);
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-tags-row {
+  margin: 8px 0;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .tag {
+  font-size: 12px;
+  color: #dda364;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet-icon {
+  object-fit: contain;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .equip-header .equip-info-col {
+  gap: 5px;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-desc-block {
+  min-height: 86px;
+}
+:is(.lc-item-ui, .lc-item-compare) .activity-editor-panel {
+  margin-top: 8px;
+}
+:is(.lc-item-ui, .lc-item-compare) .activity-editor-header,
+:is(.lc-item-ui, .lc-item-compare) .activity-trigger-badge,
+:is(.lc-item-ui, .lc-item-compare) .activity-empty {
+  color: #d6ae83;
+  font-size: 12px;
+}
+:is(.lc-item-ui, .lc-item-compare) .activity-name {
+  font-size: 13px;
+}
+:is(.lc-item-ui, .lc-item-compare) .equip-body :where(input:not([type='checkbox']), select):not(.editor *) {
+  padding: 2px 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  min-height: 25px;
+  height: auto;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-name-input {
+  width: 90%;
+  font-size: 16px !important;
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-sheet .skill-train-badge:not(.locked) {
+  position: relative;
+  order: 2;
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-train-badge.locked {
+  pointer-events: none;
+}
+:is(.lc-item-ui, .lc-item-compare) .cg-wrap {
+  margin-inline: auto;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .skill-sin-row,
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .skill-cat-dice-row,
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .weight-row,
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .equip-range-row {
+  flex-wrap: wrap;
+}
+:is(.lc-item-ui, .lc-item-compare) .spread-box {
+  flex-wrap: wrap;
+}
+/* 只收小罪孽外框，保留技能内图的原始尺寸和中心位置。 */
+:is(.lc-item-ui, .lc-item-compare) .skill-icon-frame {
+  --skill-frame-scale: 127.5%;
+  max-width: none;
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-icon-big--ego .skill-icon-frame {
+  --skill-frame-scale: 110%;
+}
+:is(.lc-item-ui, .lc-item-compare) .skill-icon-big--ego .skill-slot-img {
+  clip-path: circle(48%);
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:is(.lc-item-ui, .lc-item-compare) .consumable-sheet .equip-type-row {
+  flex-wrap: wrap;
+}
+:is(.lc-item-ui, .lc-item-compare) .consumable-sheet .equip-category-input {
+  flex-basis: 100%;
+}
+:is(.lc-item-ui, .lc-item-compare) .skillbook-slot .skill-slot-img {
+  max-width: 100%;
+  max-height: 100%;
+}
+:is(.lc-item-ui, .lc-item-compare)
+  .item-sheet
+  :is(.tags-input, .activity-name, .equip-name-row, .rb-main, .equip-category-input) {
+  min-width: 0;
+}
+:is(.lc-item-ui, .lc-item-compare) .rb-main {
+  flex: 1;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .item-tags-row {
+  flex-wrap: wrap;
+}
+:is(.lc-item-ui, .lc-item-compare) .rb-row {
+  flex-wrap: wrap;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .ego-resist-block,
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .ego-cost-block {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+:is(.lc-item-ui, .lc-item-compare) .item-sheet .equip-name-row {
+  max-width: 100%;
+}
+
+/* 物品卡按钮。与营地和商人的黄铜切角一致，底色、描边与文字分层。 */
+.lc-item-ui {
+  --brass: linear-gradient(164deg, #ffe2a6 2%, #d1ac73 27%, #8d6136 54%, #c99a5f 94%);
+  --ink: linear-gradient(#45372a, #231a11 29%, #100b08 74%, #0c0806);
+  container: item / inline-size;
+}
+.lc-item-ui .ib-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  stroke-width: 2.1;
+  pointer-events: none;
+}
+.lc-item-ui .item-sheet .item-sheet-footer {
+  display: flex;
+  gap: 9px;
+  padding: 9px 11px 13px;
+  flex: none;
+  align-items: center;
+  background: linear-gradient(180deg, #20160f90, #0c0806 54%);
+  border-top: 1px solid #74512f;
+}
+.lc-item-ui .item-sheet .footer-actions {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.lc-item-ui .item-sheet .footer-actions:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lc-item-ui .item-sheet .footer-actions:has(> :nth-child(3):last-child) {
+  grid-template-columns: 1fr 1.25fr 1.1fr;
+}
+.lc-item-ui .recipebook-sheet .footer-actions:has(> :nth-child(3):last-child) {
+  grid-template-columns: 1fr 0.97fr 1fr;
+}
+/* 物品资料区 */
+.lc-item-ui .item-sheet .equip-icon-col :is(.item-sheet-icon, .skill-slot-img) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.lc-item-ui
+  .item-sheet
+  :is(.equip-header, .item-tags-row, .skill-card-main, .rewards-scroll, .skillbook-slot, .rb-row, .cg-wrap)
+  img:not(.item-desc-block *) {
+  border: none;
+  box-shadow: none;
+}
+.lc-item-ui .item-desc-display :is(.word, .desc-item-chip) img {
+  width: 1.35em;
+  height: 1.35em;
+  vertical-align: middle;
+  margin: 0 3px;
+  border: none;
+}
+.lc-item-ui .item-sheet .equip-icon-col :is(.item-sheet-icon, .skill-slot-img):hover {
+  opacity: 1;
+  filter: brightness(1.15) drop-shadow(0 0 4px #f8c78480);
+}
+.lc-item-ui .item-sheet :is(.item-name-display, .dice-formula-display) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lc-item-ui .equipment-sheet .equip-name-row {
+  align-items: baseline;
+  gap: 8px;
+}
+.lc-item-ui .equipment-sheet .footer-stellar {
+  flex: none;
+  align-self: flex-start;
+  min-height: 30px;
+  margin-left: auto;
+  font-size: 15px;
+  gap: 4px;
+}
+.lc-item-ui .footer-stellar .stellar-icon {
+  width: 19px;
+  height: 19px;
+}
+/* 消耗品、材料共用模板，分类始终从类型下方另起一行。 */
+.lc-item-ui .consumable-sheet .equip-type-row {
+  flex-wrap: wrap;
+}
+.lc-item-ui .consumable-sheet .equip-sep,
+.lc-item-ui .consumable-sheet .equip-category:empty {
+  display: none;
+}
+.lc-item-ui .consumable-sheet .equip-type-row :is(.equip-category, .equip-category-input) {
+  flex-basis: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lc-item-ui .consumable-sheet .reusable-badge {
+  white-space: nowrap;
+}
+
+/* 技能特性在图标和基础信息下方独占一行，没有特性时不留空位。 */
+.lc-item-ui .skill-sheet .skill-sin-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.lc-item-ui .skill-sheet .equip-header .skill-train-badge {
+  position: relative;
+  inset: auto;
+  order: 2;
+  flex: none;
+}
+.lc-item-ui .skill-sheet .skill-specials {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  margin: 8px 0 0;
+}
+.lc-item-ui .skill-specials .dice-type-badge {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 19px;
+  text-align: center;
+}
+.lc-item-ui .skill-specials .no-equip-toggle {
+  font-size: 12px;
+  gap: 6px;
+  min-height: 18px;
+}
+/* 说明区填满剩余空间。面板展开或内容过长时仍可滚动整个主体。 */
+.lc-item-ui .skill-sheet .skill-card-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.lc-item-ui .skill-card-main > .item-desc-block {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.lc-item-ui .ib-action,
+dialog .lc-item-ui button {
+  --c: 5px;
+  --rim: 1.5px;
+  --cut: polygon(
+    var(--c) 0,
+    calc(100% - var(--c)) 0,
+    100% var(--c),
+    100% calc(100% - var(--c)),
+    calc(100% - var(--c)) 100%,
+    var(--c) 100%,
+    0 calc(100% - var(--c)),
+    0 var(--c)
+  );
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  width: auto;
+  height: 30px;
+  min-height: 0;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--label, #f5d7aa);
+  background: var(--edge, var(--brass));
+  font: 700 13px/1 var(--font-main);
+  letter-spacing: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: 0 1px 2px #050301;
+  position: relative;
+  isolation: isolate;
+  clip-path: var(--cut);
+  transition:
+    color 0.1s,
+    filter 0.1s;
+}
+.lc-item-ui .ib-action::before,
+dialog .lc-item-ui button::before {
+  content: '';
+  position: absolute;
+  inset: var(--rim);
+  z-index: -1;
+  clip-path: var(--cut);
+  background: var(--face, var(--ink));
+  box-shadow:
+    inset 0 0 0 1px #140c06,
+    inset 0 2px 0 #fff3c424;
+  pointer-events: none;
+}
+.lc-item-ui .ib-action > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.lc-item-ui .item-sheet .footer-actions button,
+dialog .lc-item-ui #answer button {
+  --c: 7px;
+  --rim: 2px;
+  font-size: 15px;
+  height: 37px;
+  padding: 0 6px;
+  gap: 7px;
+}
+.lc-item-ui .item-sheet .footer-actions button[aria-expanded] .ib-icon:last-child {
+  width: 14px;
+  stroke-width: 2.7;
+}
+.lc-item-ui .item-sheet :is(.skillbook-learn-btn, .bg-edit-rewards-btn, .rb-toggle-edit),
+dialog .lc-item-ui .main-action {
+  --label: #ffe5a7;
+  --edge: linear-gradient(160deg, #fff0b8, #ffc249 29%, #cd7926 62%, #ffd378);
+  --face: linear-gradient(#794618, #4a260b 35%, #271407 85%, #341b09);
+}
+.lc-item-ui .ego-form-toggle {
+  width: auto;
+  padding: 0 11px;
+  --label: #b4dffc;
+  --edge: #7baaca;
+  --face: linear-gradient(#274960, #08151a);
+}
+.lc-item-ui .ego-form-toggle.corrode {
+  --label: #ffc1c6;
+  --edge: #da818f;
+  --face: linear-gradient(#592531, #1b0a0f);
+}
+.lc-item-ui .item-sheet .ib-action[aria-expanded='true'] {
+  --label: #ffdc67;
+  --edge: #ffd13c;
+  --face: linear-gradient(#624118, #2c1c07);
+}
+.lc-item-ui .item-sheet-titlebar .sheet-type-label {
+  font-size: 14px;
+  color: #e8c392;
+  font-weight: 700;
+}
+.lc-item-ui .item-sheet-titlebar {
+  flex: none;
+  gap: 4px;
+  padding: 3px 6px;
+  position: relative;
+  z-index: 5;
+  border-bottom: 1px solid #58412b;
+}
+.lc-item-ui .item-sheet :is(.activity-actions, .rb-row-actions) {
+  gap: 4px;
+}
+.lc-item-ui .item-sheet :is(.activity-row, .rb-row) {
+  padding-block: 5px;
+  gap: 5px;
+}
+.lc-item-ui .item-sheet .activity-name {
+  overflow-wrap: anywhere;
+}
+.lc-item-ui .item-sheet .activity-actions button {
+  padding-inline: 7px;
+  font-size: 13px;
+  height: 28px;
+}
+.lc-item-ui .item-sheet .activity-add-row {
+  margin-top: 8px;
+  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.lc-item-ui .item-sheet .activity-add-row button {
+  padding: 0 5px;
+  max-width: none;
+}
+.lc-item-ui .item-sheet .ib-compact {
+  width: 26px;
+  height: 26px;
+  --c: 4px;
+  padding: 0;
+}
+.lc-item-ui .item-sheet .ib-compact .ib-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+.lc-item-ui
+  .item-sheet
+  :is(
+    .vfx-delete,
+    .rb-delete,
+    .activity-delete-btn,
+    .bg-item-remove,
+    .bg-level-remove,
+    .sin-cost-remove-btn,
+    .res-change-remove-btn
+  ),
+dialog .lc-item-ui button.danger {
+  --label: #ffd1b2;
+  --edge: linear-gradient(160deg, #f0af90, #a04731);
+  --face: linear-gradient(#65291b, #260e0b);
+}
+.lc-item-ui .item-sheet .bg-item-remove {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 20px;
+  height: 20px;
+  --c: 3px;
+}
+.lc-item-ui .item-sheet .bg-add-level {
+  display: flex;
+  margin: 4px 10px 10px;
+  width: calc(100% - 20px);
+}
+.lc-item-ui .item-sheet .vfx-import {
+  width: 100%;
+}
+.lc-item-ui .ib-action:is(:hover, :focus-visible):not(:disabled),
+dialog .lc-item-ui button:is(:hover, :focus-visible) {
+  --edge: #ffd049;
+  --rim: 2px;
+  color: #fff0c9;
+  background: var(--edge);
+  filter: brightness(1.23);
+  outline: none;
+}
+.lc-item-ui .ib-action:active:not(:disabled),
+dialog .lc-item-ui button:active {
+  --face: linear-gradient(#150d08, #482907);
+  color: #ffd56c;
+  transform: translateY(1px);
+}
+.lc-item-ui .item-sheet .ib-action:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  filter: saturate(0.4);
+}
+/* 与编辑锁共用一排，图标保留单独的点击区。 */
+.lc-item-ui .window-tools {
+  display: flex;
+  margin-left: 5px;
+  gap: 2px;
+}
+.lc-item-ui .item-sheet-titlebar :is(.sheet-lock-icon, .ib-tool) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  width: 29px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 14px;
+  color: #c09868;
+  cursor: pointer;
+}
+.lc-item-ui .item-sheet-titlebar .sheet-lock-icon.unlocked {
+  color: #ffd14c;
+}
+.lc-item-ui
+  .item-sheet-titlebar
+  :is(.sheet-lock-icon, .ib-tool):is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: #ffe1a4;
+}
+.lc-item-ui .item-sheet-titlebar [data-window='close']:hover {
+  color: #ff9374;
+}
+.lc-item-ui .sheet-lock-icon .ib-icon {
+  height: 17px;
+  width: 17px;
+}
+.lc-item-ui [data-window='more'] .ib-icon {
+  stroke-width: 4;
+}
+/* 输入框只在悬停、编辑时加强轮廓。 */
+.lc-item-ui .item-sheet :is(input:not([type='checkbox']), select, textarea) {
+  background-color: #08060442;
+  border: 1px solid #97754b30;
+  border-radius: 2px;
+  color: #eed0a0;
+  box-shadow: none;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
+}
+.lc-item-ui .item-sheet select {
+  background-color: #b1916312;
+}
+.lc-item-ui .item-sheet .cost-input {
+  width: 54px;
+}
+.lc-item-ui .background-sheet .equip-type-row input {
+  width: 100%;
+}
+.lc-item-ui .item-sheet .item-tags-row:has(.cost-input) {
+  padding-inline: 5px;
+}
+.lc-item-ui .item-sheet .item-tags-row:has(.cost-input) .tags-area {
+  flex-basis: 115px;
+}
+.lc-item-ui .item-sheet option {
+  background-color: #211710;
+}
+.lc-item-ui .item-sheet :is(input:not([type='checkbox']), select, textarea):hover {
+  border-color: #97754b77;
+}
+.lc-item-ui .item-sheet :is(input:not([type='checkbox']), select, textarea):focus {
+  background-color: #110c08aa;
+  border-color: #b38752;
+  outline: none;
+}
+.lc-item-ui .item-sheet input[type='number'] {
+  appearance: textfield;
+}
+.lc-item-ui .item-sheet input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+.lc-item-ui .item-sheet input[type='checkbox'] {
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  margin: 0;
+  border-radius: 2px;
+  background: #221a12;
+  border: 1px solid #765533;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.lc-item-ui .item-sheet input[type='checkbox']:checked {
+  background: #d4a467;
+}
+.lc-item-ui .item-sheet input[type='checkbox']:checked::before {
+  content: '';
+  width: 3px;
+  height: 7px;
+  transform: translateY(-1px) rotate(45deg);
+  border-right: 2px solid #211509;
+  border-bottom: 2px solid #211509;
+}
+.lc-item-ui .item-sheet .reusable-label,
+.lc-item-ui .item-sheet .stack-limit {
+  color: #d1aa7b;
+  font-size: 12px;
+}
+.lc-item-ui .item-sheet .stack-options,
+.lc-item-ui .item-sheet .stack-limit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.lc-item-ui .item-sheet .stack-limit input {
+  width: 56px;
+  text-align: center;
+}
+.lc-item-ui .item-sheet .stack-limit input::placeholder {
+  color: #ab8964;
+}
+.lc-item-ui .item-sheet .stack-max {
+  color: #c09868;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lc-item-ui .item-sheet .qty-value {
+  white-space: nowrap;
+}
+
+/* 简介与等级物品各自滚动，窗口过矮时允许向下滚动到完整的物品行。 */
+.lc-item-ui .background-sheet .equip-body {
+  overflow-y: auto;
+  padding: 10px 12px 8px;
+  gap: 6px;
+}
+.lc-item-ui .background-sheet .equip-body .equip-divider {
+  margin: 0;
+}
+.lc-item-ui .background-sheet .equip-body .item-desc-block {
+  min-height: 58px;
+  flex: 0 1 100px;
+  padding: 0;
+}
+.lc-item-ui .background-sheet .equip-body :is(.item-desc-display, .editor-sample, .rewards-scroll) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #996c40 #20160f;
+  scrollbar-gutter: stable;
+}
+.lc-item-ui .background-sheet .equip-body :is(.item-desc-display, .editor-sample) {
+  height: 100%;
+  padding: 3px 9px;
+  resize: none;
+}
+.lc-item-ui .background-sheet .equip-body .bg-section-title {
+  padding: 0 4px;
+  font-size: 14px;
+}
+.lc-item-ui .background-sheet .equip-body .rewards-scroll {
+  flex: 1 1 116px;
+  min-height: 94px;
+}
+.lc-item-ui .background-sheet .bg-level-block {
+  margin: 0 5px 8px;
+}
+.lc-item-ui .background-sheet .rewards-scroll .equip-divider {
+  display: none;
+}
+.lc-item-ui .background-sheet .bg-level-hd {
+  color: #d1aa7b;
+}
+
+/* 一排放下三个按钮，窄卡优先保留完整文字。 */
+.lc-item-ui .item-sheet .footer-actions:has(> :nth-child(3)) button {
+  font-size: 14px;
+  gap: 4px;
+}
+@container item (max-width: 455px) {
+  .lc-item-ui .item-sheet .item-tags-row:has(.cost-input) .tags-area {
+    flex-basis: 100%;
+  }
+  .lc-item-ui .item-sheet .activity-row:has(.activity-actions) {
+    flex-wrap: wrap;
+  }
+  .lc-item-ui .item-sheet .activity-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .lc-item-ui .item-sheet .footer-actions button {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .lc-item-ui .item-sheet .item-sheet-footer {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .lc-item-ui .item-sheet .footer-actions {
+    gap: 5px;
+  }
+}
+@container item (max-width: 413px) {
+  .lc-item-ui .item-sheet .footer-actions:has(> :nth-child(3)) .ib-icon:first-child {
+    display: none;
+  }
+  .lc-item-ui .item-sheet .footer-actions:has(> :nth-child(3)) button {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  .lc-item-ui .item-sheet .activity-add-row button {
+    font-size: 12px;
+    gap: 2px;
+  }
+}
+@container item (max-width: 359px) {
+  .lc-item-ui .item-sheet .footer-actions:has(> :nth-child(3)) button {
+    font-size: 13px;
+  }
+  .lc-item-ui .item-sheet .footer-actions button[aria-expanded] .ib-icon:last-child {
+    width: 12px;
+  }
+  .lc-item-ui .item-sheet .footer-actions .ib-icon:first-child {
+    display: none;
+  }
+}
+
+/* FVTT V1 原生窗口。标题栏仍负责拖动，右下角沿用 resizable 的手柄。 */
+.window-app.lc-item-ui:not(.minimized) {
+  min-width: min(340px, 100vw);
+  min-height: min(360px, 100vh);
+  padding: 0;
+  border: 1px solid #a17a4f;
+  border-radius: 0;
+}
+.window-app.lc-item-ui > .window-content {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #100c08;
+}
+.window-app.lc-item-ui .window-content > form.item-sheet {
+  flex: 1;
+}
+.window-app.lc-item-ui.lc-hd-collapsed > .window-header {
+  flex: 0 0 35px;
+  height: 35px;
+  padding: 0 6px;
+  border-bottom: 1px solid #58412b !important;
+}
+.window-app.lc-item-ui.lc-hd-collapsed > .window-header::before {
+  display: none;
+}
+.window-app.lc-item-ui > .window-header .item-sheet-titlebar {
+  flex: 1;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.window-app.lc-item-ui > .window-header .sheet-lock-icon[aria-disabled='true'] {
+  color: #937e62;
+  cursor: default;
+}
+.window-app.lc-item-ui.lc-hd-collapsed
+  > .window-header
+  > :is(.document-id-link, [data-action='copyUuid'], .lc-hd-dots, a.header-button, .header-control) {
+  width: 28px;
+  height: 28px;
+  color: #c09868;
+  opacity: 1;
+  font-size: 0;
+}
+.window-app.lc-item-ui.lc-hd-collapsed > .window-header > a > i {
+  font-size: 14px;
+  margin: 0;
+}
+/* 更多按钮的三个点独立绘制，兼容没有加载 Font Awesome 的主题。 */
+.window-app.lc-item-ui .window-header > .lc-hd-dots > i {
+  display: none;
+}
+.window-app.lc-item-ui .window-header > .lc-hd-dots::before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow:
+    0 -5px currentColor,
+    0 5px currentColor;
+}
+.window-app.lc-item-ui.lc-hd-collapsed > .window-header > a:hover {
+  color: #ffe1a4;
+}
+.window-app.lc-item-ui.lc-hd-collapsed > .window-header > a.close:hover {
+  color: #ff9374;
+}
+.window-app.lc-item-ui > .window-resizable-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  opacity: 0.9;
+  border: none;
+  background: linear-gradient(
+    135deg,
+    transparent 54%,
+    #b88a54 55% 61%,
+    transparent 62% 72%,
+    #dbb47d 73% 79%,
+    transparent 80%
+  );
+  z-index: 6;
+}
+.window-app.lc-item-ui > .window-resizable-handle > i {
+  visibility: hidden;
+}
+.lc-item-ui .item-sheet .stack-limit[hidden] {
+  display: none;
+}
+.lc-item-ui .item-sheet select:not(.editor *) {
+  width: auto;
+}
+
+/* FVTT 13 的 V1 {{editor}} 以及新版 prose-mirror。
+   主体决定编辑区高度，菜单始终可见，仅正文随输入滚动。 */
+.lc-item-ui .item-sheet .item-desc-block:has(> :is(.editor, prose-mirror, .prosemirror)) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 236px;
+  min-height: 236px;
+  padding: 0;
+}
+.lc-item-ui .background-sheet .equip-body .item-desc-block:has(> :is(.editor, prose-mirror, .prosemirror)) {
+  flex: 1 0 185px;
+  min-height: 185px;
+}
+.lc-item-ui .item-desc-block > :is(.editor, prose-mirror, .prosemirror),
+.lc-item-ui .item-desc-block :is(.editor-container, .prosemirror-container, prose-mirror > .editor) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  max-height: none;
+}
+.lc-item-ui .item-desc-block > :is(.editor, prose-mirror, .prosemirror) {
+  --color-text-primary: #f3d6aa;
+  --color-text-secondary: #e7c193;
+  --button-text-color: #f0ca97;
+  --button-hover-text-color: #fff0ca;
+  background: #120e0b;
+  border: 1px solid #674a30;
+  color: #eed0a0;
+}
+.lc-item-ui .item-desc-block :is(.editor-content, .prosemirror-content, .ProseMirror, textarea) {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ac7846 #21160e;
+  color: #eed0a0;
+  font-size: 14px;
+  line-height: 1.75;
+  padding: 7px 10px;
+}
+.lc-item-ui .item-desc-block :is(.editor-menu, .editor-toolbar, .prosemirror-menu, menu) {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 5px;
+  margin: 0;
+  background: #251b13;
+  border-bottom: 1px solid #674a30;
+  color: #f0ca97;
+  line-height: 1.35;
+}
+.lc-item-ui .item-desc-block :is(.editor-menu, .editor-toolbar, .prosemirror-menu, menu)
+  :is(button, a, .pm-dropdown, .pm-dropdown-button, .pm-dropdown-item) {
+  color: #f0ca97 !important;
+  font-size: 13px;
+  text-shadow: none;
+}
+.lc-item-ui .item-desc-block :is(.editor-menu, .editor-toolbar, .prosemirror-menu, menu)
+  :is(button, .pm-dropdown-button) {
+  min-width: 26px;
+  width: auto;
+  padding: 3px 5px;
+  background: transparent;
+  border-radius: 2px;
+}
+.lc-item-ui .item-desc-block :is(.editor-menu, .editor-toolbar, .prosemirror-menu, menu)
+  :is(i, span, svg, li) {
+  color: inherit !important;
+}
+.lc-item-ui .item-desc-block :is(.pm-dropdown-menu, .pm-dropdown-list, .editor-menu ul) {
+  color: #f0ca97;
+  background: #241a12;
+  border-color: #89603a;
+}
+.lc-item-ui .item-desc-block :is(.editor-menu, .editor-toolbar, .prosemirror-menu, menu)
+  :is(button, a, .pm-dropdown-button, .pm-dropdown-item):is(:hover, :focus-visible, .active, [aria-pressed="true"]) {
+  color: #fff0ca !important;
+  background: #614225;
+  box-shadow: inset 0 0 0 1px #bd925d;
+}

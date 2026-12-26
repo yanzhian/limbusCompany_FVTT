@@ -41,7 +41,7 @@
         {{!-- 图标 --}}
         <div class="equip-icon-col">
           <div class="skill-slot-octa skill-icon-big {{#if isEgo}}skill-icon-big--ego{{/if}}" style="border-color:{{sinColor}}">
-            {{#if isEditable}}
+            {{#if (and isEditable (not isLocked))}}
               <img src="{{item.img}}" class="skill-slot-img" data-edit="img" title="更换图标" alt="icon">
             {{else}}
               <img src="{{item.img}}" class="skill-slot-img" alt="icon">
@@ -87,64 +87,8 @@
                 <img src="{{lookup @root.config.CATEGORY_ICON_PATHS form.category}}" class="category-icon" width="22" height="22" alt="{{form.category}}">
               {{/if}}
               <span class="dice-formula-display">{{diceFormulaDisplay}}</span>
-              {{#if (eq system.diceType "unbreakable")}}
-                <span class="dice-type-badge unbreakable-badge">不可摧毁</span>
-              {{/if}}
-              {{#if system.noEquip}}
-                <span class="dice-type-badge no-equip-badge">无法装备</span>
-              {{/if}}
-              {{#if system.coverDefense}}
-                <span class="dice-type-badge cover-defense-badge">援护防御</span>
-              {{/if}}
-              {{#if system.noClash}}
-                <span class="dice-type-badge no-clash-badge">无法拼点</span>
-              {{/if}}
-              {{#if system.duality}}
-                <span class="dice-type-badge duality-badge">二元性</span>
-              {{/if}}
-              {{#if form.indiscriminate}}
-                <span class="dice-type-badge indiscriminate-badge">无差别攻击</span>
-              {{/if}}
             {{/if}}
           </div>
-
-          {{!-- 解锁时：骰子类型与各种标记单独占一行，免得把骰子公式挤没了；
-                锁上后它们会以徽章形式回到上面那一行 --}}
-          {{#if (and isEditable (not isLocked))}}
-            <div class="skill-flag-row">
-              {{#unless isDefense}}
-                <select name="{{fpDice}}diceType" class="equip-subtype-sel dice-type-sel" title="骰子类型">
-                  <option value="normal"      {{#eq system.diceType "normal"}}selected{{/eq}}>一般骰子</option>
-                  <option value="unbreakable" {{#eq system.diceType "unbreakable"}}selected{{/eq}}>不可摧毁</option>
-                </select>
-              {{/unless}}
-              {{!-- 无法装备：衍生技能专用，只能由【相关技能转换】换上场 --}}
-              <label class="no-equip-toggle" title="衍生技能：无法直接装备，只能通过【相关技能转换】替换上场">
-                <input type="checkbox" name="{{fpDice}}noEquip" {{#if system.noEquip}}checked{{/if}}>
-                无法装备
-              </label>
-              {{!-- 援护防御：队友被锁定且行动值为 0 时，可用本技能顶上去接下对抗 --}}
-              <label class="no-equip-toggle" title="【援护防御】专属技能：队友被锁定为目标且行动值为 0 时，可用它替队友接下这次对抗">
-                <input type="checkbox" name="{{fpDice}}coverDefense" {{#if system.coverDefense}}checked{{/if}}>
-                援护防御
-              </label>
-              {{!-- 无法拼点：被锁定的目标只能【承受】，连守备技能都不能对抗 --}}
-              <label class="no-equip-toggle" title="被这张技能锁定的目标只能【承受】：不能对抗，也不会询问【援护防御】">
-                <input type="checkbox" name="{{fpDice}}noClash" {{#if system.noClash}}checked{{/if}}>
-                无法拼点
-              </label>
-              {{!-- 二元性：指向友方时不投骰、不造成伤害、不让对方对抗，只跑辅助那一面 --}}
-              <label class="no-equip-toggle" title="【二元性】：指向友方时不投骰、不造成伤害、目标也不会被要求对抗，只派发 [使用时] / [攻击前] / [攻击后]；指向敌方时与普通技能一样">
-                <input type="checkbox" name="{{fpDice}}duality" {{#if system.duality}}checked{{/if}}>
-                二元性
-              </label>
-              {{!-- 无差别攻击：容量扩散敌我不分，友方同样会被打到（常见于 EGO 侵蚀形态） --}}
-              <label class="no-equip-toggle" title="【无差别攻击】：容量扩散时敌我不分，范围内的友方也会被打到（自己除外）">
-                <input type="checkbox" name="{{fp}}indiscriminate" {{#if form.indiscriminate}}checked{{/if}}>
-                无差别攻击
-              </label>
-            </div>
-          {{/if}}
 
           {{!-- 反击伤害类型（守备且为反击/可拼点反击） --}}
           {{#if isCounterType}}
@@ -168,34 +112,38 @@
           {{!-- 类型 + 罪孽 + 等级 --}}
           {{#if (and isEditable (not isLocked))}}
             <div class="skill-sin-row">
-              <label>类型</label>
-              <select name="system.type" class="equip-subtype-sel">
-                <option value="basic"   {{#if (eq system.type "basic")}}selected{{/if}}>基础技能</option>
-                <option value="defense" {{#if (eq system.type "defense")}}selected{{/if}}>守备技能</option>
-                <option value="ego"     {{#if (eq system.type "ego")}}selected{{/if}}>E.G.O</option>
-              </select>
-              <label>罪孽</label>
-              <select name="system.sinType" class="equip-subtype-sel">
-                {{#each skillSinTypes}}
-                  <option value="{{@key}}" {{#if (eq @key ../system.sinType)}}selected{{/if}}>{{this}}</option>
-                {{/each}}
-              </select>
-              {{!-- 基础与守备技能都有 Lv.1~3；E.G.O 用评级 --}}
-              {{#unless isEgo}}
-                <label>等级</label>
-                <select name="system.level" class="equip-subtype-sel">
-                  <option value="1" {{#if (eq system.level 1)}}selected{{/if}}>1</option>
-                  <option value="2" {{#if (eq system.level 2)}}selected{{/if}}>2</option>
-                  <option value="3" {{#if (eq system.level 3)}}selected{{/if}}>3</option>
+              <label>类型
+                <select name="system.type" class="equip-subtype-sel">
+                  <option value="basic"   {{#if (eq system.type "basic")}}selected{{/if}}>基础技能</option>
+                  <option value="defense" {{#if (eq system.type "defense")}}selected{{/if}}>守备技能</option>
+                  <option value="ego"     {{#if (eq system.type "ego")}}selected{{/if}}>E.G.O</option>
                 </select>
-              {{/unless}}
-              {{#if isEgo}}
-                <label>等级</label>
-                <select name="system.egoDiceRating" class="equip-subtype-sel">
-                  {{#each config.EGO_GRADES}}
-                    <option value="{{this}}" {{#if (eq this ../system.egoDiceRating)}}selected{{/if}}>{{this}}</option>
+              </label>
+              <label>罪孽
+                <select name="system.sinType" class="equip-subtype-sel">
+                  {{#each skillSinTypes}}
+                    <option value="{{@key}}" {{#if (eq @key ../system.sinType)}}selected{{/if}}>{{this}}</option>
                   {{/each}}
                 </select>
+              </label>
+              {{!-- 基础与守备技能都有 Lv.1~3；E.G.O 用评级 --}}
+              {{#unless isEgo}}
+                <label>等级
+                  <select name="system.level" class="equip-subtype-sel">
+                    <option value="1" {{#if (eq system.level 1)}}selected{{/if}}>1</option>
+                    <option value="2" {{#if (eq system.level 2)}}selected{{/if}}>2</option>
+                    <option value="3" {{#if (eq system.level 3)}}selected{{/if}}>3</option>
+                  </select>
+                </label>
+              {{/unless}}
+              {{#if isEgo}}
+                <label>等级
+                  <select name="system.egoDiceRating" class="equip-subtype-sel">
+                    {{#each config.EGO_GRADES}}
+                      <option value="{{this}}" {{#if (eq this ../system.egoDiceRating)}}selected{{/if}}>{{this}}</option>
+                    {{/each}}
+                  </select>
+                </label>
               {{/if}}
             </div>
           {{else}}
@@ -245,6 +193,64 @@
 
         </div>{{!-- /equip-info-col --}}
       </div>{{!-- /equip-header --}}
+
+      {{!-- 技能特性紧随基础资料，独立换行，保持不同形态的表单路径。 --}}
+      {{#if (and isEditable (not isLocked))}}
+        <div class="skill-flag-row skill-specials" role="group" aria-label="技能特性">
+          {{#unless isDefense}}
+            <select name="{{fpDice}}diceType" class="equip-subtype-sel dice-type-sel" title="骰子类型">
+              <option value="normal"      {{#eq system.diceType "normal"}}selected{{/eq}}>一般骰子</option>
+              <option value="unbreakable" {{#eq system.diceType "unbreakable"}}selected{{/eq}}>不可摧毁</option>
+            </select>
+          {{/unless}}
+          {{!-- 无法装备：衍生技能专用，只能由【相关技能转换】换上场 --}}
+          <label class="no-equip-toggle" title="衍生技能：无法直接装备，只能通过【相关技能转换】替换上场">
+            <input type="checkbox" name="{{fpDice}}noEquip" {{#if system.noEquip}}checked{{/if}}>
+            无法装备
+          </label>
+          {{!-- 援护防御：队友被锁定且行动值为 0 时，可用本技能顶上去接下对抗 --}}
+          <label class="no-equip-toggle" title="【援护防御】专属技能：队友被锁定为目标且行动值为 0 时，可用它替队友接下这次对抗">
+            <input type="checkbox" name="{{fpDice}}coverDefense" {{#if system.coverDefense}}checked{{/if}}>
+            援护防御
+          </label>
+          {{!-- 无法拼点：被锁定的目标只能【承受】，连守备技能都不能对抗 --}}
+          <label class="no-equip-toggle" title="被这张技能锁定的目标只能【承受】：不能对抗，也不会询问【援护防御】">
+            <input type="checkbox" name="{{fpDice}}noClash" {{#if system.noClash}}checked{{/if}}>
+            无法拼点
+          </label>
+          {{!-- 二元性：指向友方时不投骰、不造成伤害、不让对方对抗，只跑辅助那一面 --}}
+          <label class="no-equip-toggle" title="【二元性】：指向友方时不投骰、不造成伤害、目标也不会被要求对抗，只派发 [使用时] / [攻击前] / [攻击后]；指向敌方时与普通技能一样">
+            <input type="checkbox" name="{{fpDice}}duality" {{#if system.duality}}checked{{/if}}>
+            二元性
+          </label>
+          {{!-- 无差别攻击：容量扩散敌我不分，友方同样会被打到（常见于 EGO 侵蚀形态） --}}
+          <label class="no-equip-toggle" title="【无差别攻击】：容量扩散时敌我不分，范围内的友方也会被打到（自己除外）">
+            <input type="checkbox" name="{{fp}}indiscriminate" {{#if form.indiscriminate}}checked{{/if}}>
+            无差别攻击
+          </label>
+        </div>
+      {{else if (or (eq system.diceType "unbreakable") system.noEquip system.coverDefense system.noClash system.duality form.indiscriminate)}}
+        <div class="skill-specials" role="group" aria-label="技能特性">
+          {{#if (eq system.diceType "unbreakable")}}
+            <span class="dice-type-badge unbreakable-badge">不可摧毁</span>
+          {{/if}}
+          {{#if system.noEquip}}
+            <span class="dice-type-badge no-equip-badge">无法装备</span>
+          {{/if}}
+          {{#if system.coverDefense}}
+            <span class="dice-type-badge cover-defense-badge">援护防御</span>
+          {{/if}}
+          {{#if system.noClash}}
+            <span class="dice-type-badge no-clash-badge">无法拼点</span>
+          {{/if}}
+          {{#if system.duality}}
+            <span class="dice-type-badge duality-badge">二元性</span>
+          {{/if}}
+          {{#if form.indiscriminate}}
+            <span class="dice-type-badge indiscriminate-badge">无差别攻击</span>
+          {{/if}}
+        </div>
+      {{/if}}
 
       {{!-- ── EGO 专有：罪孽消耗 / 理智消耗 / 调整罪孽抗性 ────────── --}}
       {{#if isEgo}}
@@ -398,12 +404,7 @@
   {{!-- ── 固定底部按钮栏 ─────────────────────────────────────────── --}}
   <div class="item-sheet-footer">
     <div class="footer-actions">
-      <button class="item-send-chat sheet-btn">发送聊天框</button>
-      {{#if isDefense}}
-        <button class="item-activate sheet-btn">激活</button>
-      {{else}}
-        <button class="item-start-clash sheet-btn">发起对抗</button>
-      {{/if}}
+      <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
       <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
       <button type="button" class="vfx-edit-toggle sheet-btn" aria-expanded="{{vfxExpanded}}">特效管理器 {{#if vfxExpanded}}▼{{else}}▲{{/if}}</button>
     </div>

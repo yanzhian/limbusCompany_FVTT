@@ -34,12 +34,14 @@
 
           {{!-- 第二行：理智条 + 数值 + AP 硬币 --}}
           <div class="squad-stat-row">
+            {{#if san}}
             <span class="squad-stat-label">理智</span>
             <div class="squad-bar-track">
               <div class="squad-bar squad-san-bar squad-bar--{{san.cls}}"
-                   style="width:{{san.pct}}%"></div>
+                   style="width:{{san.pct}}%;background:{{san.color}}"></div>
             </div>
             <span class="squad-stat-val squad-san-val">{{san.value}}</span>
+            {{/if}}
             <div class="squad-ap-coins">
               {{#each apCoins}}
               <div class="squad-ap-coin {{#if active}}squad-ap-coin--on{{/if}}"></div>

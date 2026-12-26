@@ -1,0 +1,365 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: dark;
+  --gold: #ffcd58;
+  --sand: #edd0a4;
+  --light: #fff1d2;
+  --muted: #c2986f;
+  --edge: #765534;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  color: var(--sand);
+  font:
+    600 18px/1.45 "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    sans-serif;
+  background:
+    radial-gradient(ellipse, #56392288, #090606ed),
+    url("asset:camp-desk.svg") center/cover fixed,
+    #271809;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+button:hover:not(:disabled) {
+  color: var(--light);
+  filter: brightness(1.26);
+}
+button:active:not(:disabled) {
+  translate: 0 1px;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+main,
+dialog {
+  border: 1px solid #b59469;
+  box-shadow:
+    0 22px 80px #000c,
+    0 0 0 5px #080605,
+    inset 0 0 0 4px #130d09,
+    inset 0 0 0 5px #533921;
+  background: linear-gradient(110deg, #25190f, #100c0a 65%);
+  width: min(740px, 94vw);
+  padding: 6px;
+  margin: 20px auto;
+}
+header,
+footer,
+.line,
+label,
+h2,
+#adjust,
+button,
+#coins {
+  display: flex;
+  align-items: center;
+}
+header {
+  padding: 21px 30px;
+  background:
+    linear-gradient(100deg, #100a04 20%, #140c0799, #110c09e6),
+    url("asset:camp-desk.svg") center 55% / cover;
+  border-bottom: 1px solid var(--edge);
+  gap: 18px;
+}
+.avatar {
+  width: 80px;
+  height: 80px;
+  object-fit: contain;
+  background: radial-gradient(#745236, #150e09);
+  border: 1px solid #a78154;
+  border-radius: 50%;
+}
+small {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+}
+h1,
+h2 {
+  margin: 0;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.3;
+  color: var(--light);
+  letter-spacing: 2px;
+}
+h2 {
+  font-size: 21px;
+  gap: 12px;
+}
+h2:before {
+  content: "";
+  height: 14px;
+  width: 5px;
+  background: #d59c56;
+  transform: skew(-20deg);
+  box-shadow: 7px 0 #7a4a22;
+  margin-right: 5px;
+}
+h2 b {
+  font: 800 30px Georgia;
+  color: var(--gold);
+}
+button {
+  justify-content: center;
+}
+#history {
+  margin-left: auto;
+  gap: 8px;
+  font-size: 16px;
+}
+svg {
+  width: 20px;
+}
+section {
+  padding: 26px 32px;
+  min-height: 349px;
+}
+nav {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-bottom: 29px;
+}
+nav button {
+  gap: 9px;
+  background: linear-gradient(#382618, #1b120c);
+  height: 50px;
+  border: 1px solid #6c4b2c;
+}
+nav b {
+  font: 700 24px Georgia;
+}
+nav [aria-pressed="true"] {
+  background: linear-gradient(#825027, #48290e);
+  border: 1px solid #ffc657;
+  color: #ffe197;
+  box-shadow: inset 0 -3px #ffc24c;
+}
+.line,
+#adjust {
+  justify-content: space-between;
+}
+#adjust {
+  border-top: 1px solid #5d4024;
+  padding-top: 22px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+label img {
+  width: 36px;
+  margin-right: 8px;
+}
+input,
+#back {
+  border: 1px solid #936e47;
+  background: #110d0a;
+  height: 41px;
+  text-align: center;
+}
+input {
+  width: 72px;
+  cursor: text;
+  appearance: textfield;
+  font: 700 23px Arial;
+  color: var(--light);
+}
+input::-webkit-inner-spin-button {
+  appearance: none;
+}
+#san {
+  margin-left: 15px;
+}
+footer {
+  background: #0e0a08;
+  border-top: 1px solid var(--edge);
+  padding: 18px 30px;
+  gap: 16px;
+}
+#summary {
+  margin-right: auto;
+}
+#summary b {
+  font: 700 27px Georgia;
+  color: var(--gold);
+  margin: 0 6px;
+}
+#summary small {
+  display: block;
+}
+#roll {
+  width: 195px;
+  height: 58px;
+  font-size: 23px;
+  letter-spacing: 2px;
+  background: url("asset:merchant-deal.svg") center/100% 100%;
+}
+#back {
+  padding: 0 15px;
+}
+#stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  background: radial-gradient(ellipse, #40251077, transparent 75%);
+}
+#caption {
+  color: var(--muted);
+}
+#coins {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+  padding: 32px 0;
+  perspective: 850px;
+  width: 100%;
+}
+.coin {
+  position: relative;
+  width: min(15%, 88px);
+  aspect-ratio: 1;
+  transform-style: preserve-3d;
+}
+.coin img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  backface-visibility: hidden;
+  filter: drop-shadow(0 3px 6px #0009);
+}
+.coin img + img {
+  transform: rotateX(180deg);
+  filter: brightness(0.75) saturate(0.7);
+}
+.coin.win img:first-child {
+  filter: drop-shadow(0 0 9px #ffa70085);
+}
+#verdict {
+  font-size: 36px;
+  letter-spacing: 5px;
+  color: var(--gold);
+}
+#verdict.fail {
+  color: #ff7650;
+}
+dialog {
+  width: min(480px, 92vw);
+  padding: 26px;
+  color: inherit;
+  margin: auto;
+}
+dialog::backdrop {
+  background: #000b;
+}
+#close {
+  font-size: 32px;
+  width: 36px;
+}
+#log {
+  max-height: 62vh;
+  overflow: auto;
+}
+article {
+  padding: 16px 0;
+  border-top: 1px solid var(--edge);
+}
+article strong {
+  float: right;
+  color: var(--gold);
+}
+article img {
+  width: 31px;
+  margin: 7px 3px 0 0;
+}
+article small {
+  display: block;
+}
+@media (max-width: 650px) {
+  body {
+    font-size: 15px;
+  }
+  header,
+  section,
+  footer {
+    padding: 16px 13px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  h2 {
+    font-size: 17px;
+  }
+  small,
+  #history {
+    font-size: 13px;
+  }
+  .avatar {
+    width: 45px;
+    height: 45px;
+  }
+  header {
+    gap: 8px;
+  }
+  nav {
+    grid-template-columns: repeat(3, 1fr);
+    margin-bottom: 18px;
+  }
+
+  #history svg {
+    display: none;
+  }
+  #roll {
+    width: 128px;
+    height: 45px;
+    font-size: 17px;
+  }
+  footer {
+    gap: 6px;
+  }
+  #back {
+    padding: 0 8px;
+  }
+  #adjust label {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  #adjust label img {
+    margin-right: auto;
+  }
+  #san {
+    width: 154px;
+  }
+  #summary b {
+    font-size: 20px;
+  }
+  #coins {
+    gap: 5px;
+  }
+}
+
+#prompt { position: relative; }
+#prompt .window-header { display: flex; }

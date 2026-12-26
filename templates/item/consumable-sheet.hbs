@@ -17,7 +17,7 @@
 
       {{!-- 图标 --}}
       <div class="equip-icon-col">
-        {{#if isEditable}}
+        {{#if (and isEditable (not isLocked))}}
           <img src="{{item.img}}" class="item-sheet-icon" data-edit="img" title="更换图标" alt="icon">
         {{else}}
           <img src="{{item.img}}" class="item-sheet-icon" alt="icon">
@@ -38,7 +38,7 @@
           {{#if (and isEditable (not isLocked))}}
             <input type="number" name="system.quantity" value="{{system.quantity}}" class="qty-input" min="0" style="width:50px"/>
           {{else}}
-            <span class="qty-value">{{system.quantity}}</span>
+            <span class="qty-value">{{system.quantity}}{{#if (and isConsumable (and system.stackable system.stackLimit))}}<span class="stack-max"> / {{system.stackLimit}}</span>{{/if}}</span>
           {{/if}}
         </div>
 
@@ -47,10 +47,19 @@
           {{#if (and isEditable (not isLocked))}}
             {{!-- 类型（消耗品 / 材料）在创建时就定死了，这里只展示不可改 --}}
             <span class="equip-subtype-label">{{typeLabel}}</span>
-            <label class="reusable-label" title="可堆叠：有「数量」概念（丹药/弹药/饮料这类）；关掉则一件即一件">
-              <input type="checkbox" name="system.stackable" {{#if system.stackable}}checked{{/if}}/>
-              可堆叠
-            </label>
+            <div class="stack-options">
+              <label class="reusable-label" title="可堆叠：有「数量」概念（丹药/弹药/饮料这类）；关掉则一件即一件">
+                <input type="checkbox" name="system.stackable" {{#if system.stackable}}checked{{/if}}/>
+                可堆叠
+              </label>
+              {{#if isConsumable}}
+                <label class="stack-limit" title="每组物品的数量上限，留空表示不限" {{#unless system.stackable}}hidden{{/unless}}>
+                  上限
+                  <input type="number" name="system.stackLimit" value="{{system.stackLimit}}" min="1" step="1"
+                         aria-label="堆叠上限" placeholder="不限" {{#unless system.stackable}}disabled{{/unless}}/>
+                </label>
+              {{/if}}
+            </div>
             <label class="reusable-label" title="可复用道具：数量归零时不会从背包移除">
               <input type="checkbox" name="system.reusable" {{#if system.reusable}}checked{{/if}}/>
               可复用
@@ -147,10 +156,9 @@
   {{!-- ── 固定底部按钮栏 ─────────────────────────────────────────── --}}
   <div class="item-sheet-footer">
     <div class="footer-actions">
-      <button class="item-send-chat sheet-btn">发送聊天框</button>
+      <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
       {{#if isConsumable}}
-        <button class="item-activate sheet-btn">激活</button>
-        <button class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+        <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
       {{/if}}
     </div>
   </div>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="disk"><stop stop-color="#534358"/><stop offset=".85" stop-color="#201622"/><stop offset="1" stop-color="#0d0910"/></radialGradient>
+    <linearGradient id="rim" x2=".4" y2="1"><stop stop-color="#fff0c2"/><stop offset=".26" stop-color="#806349"/><stop offset=".55" stop-color="#382e2c"/><stop offset=".8" stop-color="#d4ab78"/><stop offset="1" stop-color="#654029"/></linearGradient>
+    <linearGradient id="hair" x2=".35" y2="1"><stop stop-color="#735496"/><stop offset=".42" stop-color="#3d2e60"/><stop offset="1" stop-color="#1e172f"/></linearGradient>
+    <linearGradient id="blade"><stop stop-color="#4579b0"/><stop offset=".4" stop-color="#81edff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <path id="tick" d="M200 57v11M200 343v-11" stroke="#c3a17a" stroke-width="3"/>
+  </defs>
+  <circle cx="200" cy="200" r="149" fill="url(#disk)" stroke="#0f0b0d" stroke-width="16"/>
+  <circle cx="200" cy="200" r="149" stroke="url(#rim)" stroke-width="8" fill="none"/>
+  <circle cx="200" cy="200" r="141" stroke="#d5bca0" stroke-width="1.5" fill="none"/>
+  <circle cx="200" cy="200" r="134" stroke="#bea68c" stroke-width="6" stroke-dasharray="2 12.03" fill="none" opacity=".55"/>
+  <use href="#tick"/><use href="#tick" transform="rotate(45 200 200)"/><use href="#tick" transform="rotate(90 200 200)"/><use href="#tick" transform="rotate(135 200 200)"/>
+  <g stroke="#100d1b" stroke-width="5" stroke-linejoin="round">
+    <!-- 风吹起的长发与大衣 -->
+    <path fill="url(#hair)" d="M130 94Q85 99 89 162L74 154Q73 179 89 187L54 193Q64 211 95 211Q64 248 32 245Q57 274 106 249L91 275Q136 263 164 224L258 235L295 264L291 239L322 250Q308 225 295 181L312 188Q293 133 270 109Z"/>
+    <path fill="#664d8a" stroke="none" d="M101 120Q75 174 116 187Q89 237 57 240Q104 236 133 187Q87 152 120 124M263 122L304 230L271 190Z"/>
+    <path fill="#212438" d="M160 183L133 236L84 312L148 291L132 317L205 300L275 330L256 304L298 323L242 211Z"/>
+    <path fill="#17668d" stroke-width="3" d="M173 203L111 295L167 259ZM219 220L267 303L235 284Z"/>
+    <path fill="#202331" d="M161 260L151 334L130 352L134 364L171 362L192 304L202 285L220 335L214 356L222 366L261 362L253 344L230 262Z"/>
+    <path fill="#393945" d="M153 304L179 315L174 329L147 321ZM219 318L244 309L248 326L222 334Z"/>
+    <path fill="#171a2c" d="M162 180L132 205L109 264L136 274L154 239L142 281L191 266L200 257L212 270L244 276L234 222L253 253L276 240L255 200L221 178Z"/>
+    <path fill="#435169" stroke-width="3" d="M137 201L159 193L139 226L123 220ZM224 190L253 200L264 218L241 223Z"/>
+    <path fill="#83cef1" stroke-width="2" d="M125 219L144 226L141 233L122 226ZM239 216L261 207L264 215L242 223Z"/>
+    <path fill="#c6c8c1" d="M167 176L198 244L222 185Z"/>
+    <path fill="#1b516e" stroke-width="3" d="M181 188L199 187L195 204L201 222L195 235L183 212L189 202Z"/>
+    <path fill="#2c374a" stroke-width="3" d="M139 185L162 222L173 217L199 250L171 187ZM227 181L203 232L233 212L225 206L244 189Z"/>
+    <path fill="#080b14" d="M153 241L229 245L232 256L150 254Z"/>
+    <path fill="#bb9558" stroke-width="3" d="M184 242H204V256H184Z"/>
+    <path fill="#2c79aa" stroke-width="3" d="M135 256L108 245L104 256L130 271ZM241 243L269 227L275 239L248 257Z"/>
+    <path fill="#333541" d="M111 258L101 272L111 287L125 284L133 270ZM248 255L258 270L276 265L281 248L271 241Z"/>
+    <!-- 次元刀 -->
+    <path fill="#38343c" d="M144 253L53 305L44 294L133 243Z"/>
+    <path fill="#10182a" d="M109 258L129 241L198 259Q282 283 368 266Q317 310 196 287L113 271Z"/>
+    <path fill="url(#blade)" stroke="#183a5b" stroke-width="2" d="M127 262Q269 297 360 272Q281 310 125 271Z"/>
+    <path fill="#b78d52" d="M136 236L147 240L133 287L120 284Z"/>
+    <path fill="#252436" d="M105 255L129 261L121 279L103 276L97 265Z"/>
+    <!-- 脸部 -->
+    <path fill="#e4ad90" d="M122 100L125 154L157 184L189 196L227 186L261 153L254 107Z"/>
+    <path fill="#ffd9b4" stroke="none" d="M134 128L145 162L179 184L197 187L231 174L242 142L196 133Z"/>
+    <path fill="#2b1932" stroke-width="2" d="M132 133L172 141L175 151L164 164L148 160L141 142ZM209 141L251 130L240 143L232 163L216 162L210 154Z"/>
+    <path fill="#d14a37" stroke="none" d="M147 144L166 149L163 160L152 157ZM215 148L234 143L228 158L218 160Z"/>
+    <path stroke="#ffc484" stroke-width="4" d="M149 152L163 156M217 156L230 152"/>
+    <path stroke="#fff" stroke-width="5" d="M149 146h6M215 147h6"/>
+    <path stroke="#6f403c" stroke-width="2.5" d="M181 174L196 173"/>
+    <path fill="url(#hair)" d="M110 140L89 159L99 110L81 119L110 80L132 58L158 50L135 34L178 45Q214 18 263 64L290 57L282 83Q309 107 300 158L279 142L288 203L269 184L257 220L244 165L246 122L217 98L231 128L205 115L195 149L182 116L163 134L160 106L130 140L143 191L119 172L118 204Q96 174 110 140Z"/>
+    <path fill="#a189c8" stroke="none" d="M108 111L121 85L141 78L156 69L142 91ZM158 76L175 58L193 53L181 66L183 78L173 71ZM195 57L216 52L243 64L213 61L210 69ZM261 101L282 116L274 120L287 148Z"/>
+    <path fill="#41274b" stroke-width="3" d="M130 96L115 135L112 165L123 132ZM184 87L196 123L199 102ZM260 127L256 169L268 181Z"/>
+    <path fill="#842331" d="M128 79Q110 40 128 12L140 45L166 72L145 87ZM231 72L252 36L255 10Q282 49 265 85L248 88Z"/>
+    <path fill="#ef6952" stroke="none" d="M127 23L132 47L151 70L142 76L126 54ZM257 24L261 57L244 75L239 69Z"/>
+    <path stroke="#d5ad66" stroke-width="5" d="M247 115L272 99M253 123L277 107"/>
+  </g>
+</svg>

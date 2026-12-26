@@ -2703,7 +2703,7 @@ body.game .limbuscompany.app img {
 .limbuscompany .hp-fill,
 .limbuscompany .resource-bar-fill.hp-fill     { background: linear-gradient(90deg, #C62828, #E53935) !important; }
 .limbuscompany .sanity-fill,
-.limbuscompany .resource-bar-fill.sanity-fill { background: linear-gradient(90deg, #1565C0, #64B5F6) !important; }
+.limbuscompany .resource-bar-fill.sanity-fill { background: var(--san-color, #716f73) !important; }
 .limbuscompany .sanity-panic .sanity-fill,
 .limbuscompany .sanity-panic .resource-bar-fill.sanity-fill { background: var(--red-danger) !important; }
 
@@ -3489,8 +3489,7 @@ body.game .limbuscompany.app img {
 .limbuscompany .buff-empty { font-size: .72rem; color: var(--text-dim); padding: 6px 4px; font-style: italic; }
 
 /* 下回合生效的 BUFF：半透明显示 */
-.limbuscompany .buff-row--next-turn { opacity: 0.4; }
-.limbuscompany .buff-row--next-turn:hover { opacity: 0.7; }
+.limbuscompany .buff-row--next-turn { opacity: 0.5; }
 
 /* 下回合标记徽章 */
 .limbuscompany .buff-next-turn-badge {
@@ -5054,125 +5053,6 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
 .limbuscompany .clash-formula { color: var(--text-sub); }
 
 /* ============================================================
-   §3-R  鉴定弹窗（新版）— limbus-check-dialog-window
-   ============================================================ */
-
-/* 弹窗窗口整体尺寸 */
-.limbus-check-dialog-window {
-  min-width: 380px !important;
-}
-
-/* 弹窗内容区：清除 Foundry 默认 padding */
-.limbus-check-dialog-window .window-content {
-  padding: 0;
-  background: linear-gradient(180deg, #1A1410 0%, #0E0B08 100%);
-}
-
-/* 弹窗内容容器 */
-.limbus-check-dialog {
-  padding: 16px 16px 4px;
-  font-family: var(--font-main);
-  color: var(--text-main);
-}
-
-/* 各区块间距 */
-.limbus-check-dialog .check-section {
-  margin-bottom: 14px;
-}
-
-/* 区块标签 */
-.limbus-check-dialog .check-section-label {
-  font-size: 0.78rem;
-  color: var(--text-sub);
-  margin-bottom: 7px;
-  letter-spacing: 0.04em;
-}
-
-/* ── 难度硬币行 ── */
-.limbus-difficulty-coins-row {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  flex-wrap: nowrap;
-}
-
-/* 单枚难度硬币 */
-.limbus-difficulty-coin {
-  width: 34px;
-  height: 34px;
-  cursor: pointer;
-  object-fit: contain;
-  border-radius: 2px;
-  transition: transform 0.12s, filter 0.12s;
-  flex-shrink: 0;
-}
-
-/* 反面（暗色）硬币：叠加灰暗滤镜 */
-.limbus-difficulty-coin.tails {
-  filter: brightness(0.38) saturate(0.5);
-}
-
-.limbus-difficulty-coin:hover {
-  transform: scale(1.18);
-  filter: brightness(1.1);
-}
-
-.limbus-difficulty-coin.heads:hover {
-  filter: brightness(1.18) drop-shadow(0 0 4px #E5BA25);
-}
-
-/* ── 加值修正输入框 ── */
-.limbus-check-bonus-input {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.05) !important;
-  border: 1px solid #5F3E22 !important;
-  color: var(--text-main) !important;
-  font-family: var(--font-main);
-  font-size: 0.85rem;
-  padding: 8px 12px !important;
-  border-radius: 3px;
-  box-sizing: border-box;
-}
-
-.limbus-check-bonus-input::placeholder {
-  color: var(--text-dim);
-  font-style: italic;
-}
-
-.limbus-check-bonus-input:focus {
-  outline: none;
-  border-color: var(--gold-mid) !important;
-}
-
-/* ── 鉴定按钮（覆盖 Dialog 默认按钮样式）── */
-.limbus-check-dialog-window .dialog-buttons {
-  padding: 0 16px 16px;
-  margin: 0;
-  background: transparent;
-  border: none;
-  gap: 0;
-}
-
-.limbus-check-dialog-window .dialog-button {
-  background: #5F3E22 !important;
-  color: #E8C9A2 !important;
-  border: 1px solid #7A5030 !important;
-  font-family: var(--font-main);
-  font-size: 1rem !important;
-  font-weight: bold;
-  padding: 10px 0 !important;
-  width: 100%;
-  border-radius: 3px;
-  cursor: pointer;
-  letter-spacing: 0.12em;
-  transition: background 0.15s;
-}
-
-.limbus-check-dialog-window .dialog-button:hover {
-  background: #7A5030 !important;
-}
-
-/* ============================================================
    §3-S  鉴定聊天框（新版）— limbus-check-card
    ============================================================ */
 
@@ -6569,7 +6449,7 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   width:           calc(var(--hex-size) * 0.26);
   height:          calc(var(--hex-size) * 0.26);
   border-radius:   50%;
-  /* 底色/描边由模板按理智值内联写入（见 _sanityColors），此处仅作兜底 */
+  /* 底色/描边由模板按理智值内联写入（见 sanityColors），此处仅作兜底 */
   background:      #6A6A6A;
   border:          2px solid #414141;
   box-sizing:      border-box;
@@ -7009,9 +6889,10 @@ input.item-piles-quantity {
   overflow:  auto;
   padding:   8px;
 }
+.limbuscompany .tab-items-inner { --cell: 44px; --bag-gap: 2px; }
 .limbuscompany .cg-wrap.bag-cg {
-  --cg-cell: 44px;
-  --cg-gap:  2px;
+  --cg-cell: var(--cell, 44px);
+  --cg-gap: var(--bag-gap, 2px);
 }
 .item-view-toggle.active {
   color: var(--gold-active);
@@ -8545,6 +8426,25 @@ input.item-piles-quantity {
 .desc-buff-chip {
   color: #E5B681; cursor: help; font-weight: bold;
 }
+/* FVTT 的通用图片样式可能将 img 设为块级。图标和名称作为一个行内整体换行。 */
+.desc-buff-chip:has(> .desc-buff-icon) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.desc-buff-chip > img.desc-buff-icon {
+  flex: none;
+  width: 1.35em;
+  height: 1.35em;
+  margin: 0 .2em 0 .08em;
+  object-fit: contain;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+img[data-buff-icon][hidden] { display: none !important; }
 .desc-buff-chip:hover { color: #C58C4E; text-decoration: underline; }
 .desc-item-chip {
   color: #9FC2E0; cursor: help; font-weight: bold;
