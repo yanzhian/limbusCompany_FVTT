@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>拼点击退 · 演出预览</title>
+<style>/* CSS */</style>
+</head>
+<body>
+<header>
+ <h1><svg viewBox="0 0 48 48"><path d="M24 1 47 24 24 47 1 24Z" stroke="currentColor" fill="none"/><path d="M7 23 21 7l-4 13 9-4-8 5-5 11 2-9Zm34 2-14 16 4-13-9 4 8-5 5-11-2 9ZM26 7l-7 19h4l-2 14 9-20h-5Z" fill="currentColor"/></svg>拼点击退</h1>
+ <nav id="scenes" aria-label="场景"></nav>
+ <div class="actions"><button id="compare" aria-pressed="false" title="切换到现有的瞬移顺序">原版位移</button><button id="settings" aria-expanded="false"><i data-i="tune"></i>演出调整</button></div>
+</header>
+<main>
+ <canvas id="board" aria-label="两名 Token 的拼点与击退演出"></canvas>
+ <section id="score">
+ <div class="side left"><div class="fighter"><strong>夜巡</strong><div class="coins"></div></div><b>17</b></div>
+ <div id="seal"><svg viewBox="0 0 58 58" fill="none" stroke="currentColor">
+ <path d="M29 1 57 29 29 57 1 29Z" fill="#130f10" stroke-width="1.8"/>
+ <path d="M29 5 53 29 29 53 5 29Z" stroke-opacity=".45"/>
+ <path d="M16 16 22 18 36 34 34 36 18 22ZM42 16 36 18 22 34 24 36 40 22Z" fill="currentColor"/>
+ <path d="m30 39 9-9m-20 0 9 9m-5-4-6 6m18-6 6 6" stroke-width="3"/></svg><small></small></div>
+ <div class="side right"><b>13</b><div class="fighter"><strong>赤锋</strong><div class="coins"></div></div></div>
+ </section>
+ <div id="phase"><span></span><strong></strong><span></span></div>
+ <aside hidden id="panel">
+   <div class="row"><h2>演出调整</h2><button id="close" title="关闭">×</button></div>
+   <section id="sliders"></section>
+   <p class="rule">胜方点数　10 / 20 / 30　击退 1 / 2 / 3 格</p>
+   <div id="checks"></div>
+   <h3>替换 Token</h3>
+   <div class="files"><label>夜巡<input type="file" accept="image/png,image/webp,image/jpeg"></label><label>赤锋<input type="file" accept="image/png,image/webp,image/jpeg"></label></div>
+   <div class="files save"><button id="reset">恢复默认</button><button id="save">导出参数</button></div>
+ </aside>
+</main>
+<footer>
+ <div class="timeline"><time id="now"></time><div id="rail"><div id="marks"></div><input id="seek" type="range" min="0" step="1" value="0" aria-label="演出进度"></div><time id="end"></time></div>
+ <div class="control">
+  <div class="group"><button id="play" title="播放或暂停（空格）"></button><button id="again" title="从头播放（R）"><i data-i="reset"></i>重播</button><button id="loop" aria-pressed="true" title="循环播放"><i data-i="repeat"></i>循环</button><button id="sound" aria-pressed="false" title="演出音效"></button></div>
+  <div class="group" id="steps"><button id="back" title="后退一帧（←）"><i data-i="back"></i></button><button id="hit" title="跳到下一次接触并暂停（F）">下一次碰撞</button><button id="next" title="前进一帧（→）"><i data-i="next"></i></button></div>
+  <div class="group" id="rates"><button>0.25×</button><button>0.5×</button><button aria-pressed="true">1×</button><button>1.5×</button></div>
+ </div>
+</footer>
+<script type="module">/* JS */</script>
+</body></html>
