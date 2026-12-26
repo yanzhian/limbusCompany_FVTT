@@ -6,10 +6,11 @@
   overflow: hidden;
 }
 :is(.lc-item-ui, .lc-item-compare) .item-sheet .equip-body {
+  --item-body-padding: 14px 13px 10px;
   min-height: 0;
   scrollbar-width: thin;
   scrollbar-color: #9a683a #100c08;
-  padding: 14px 13px 10px;
+  padding: var(--item-body-padding);
   gap: 9px;
 }
 :is(.lc-item-ui, .lc-item-compare) .equip-body > * {
@@ -43,8 +44,13 @@
 :is(.lc-item-ui, .lc-item-compare) .equip-body .equip-header {
   gap: 14px;
 }
+/* 技能卡在内层裁切内容，将原有留白移入卡片，保留顶部装饰和圆框左沿。 */
+:is(.lc-item-ui, .lc-item-compare) .skill-sheet .equip-body {
+  padding: 0;
+}
 :is(.lc-item-ui, .lc-item-compare) .skill-card-main {
   border: 0;
+  padding: var(--item-body-padding);
 }
 :is(.lc-item-ui, .lc-item-compare) .skill-tags-row {
   margin: 8px 0;
@@ -108,7 +114,9 @@
 :is(.lc-item-ui, .lc-item-compare) .spread-box {
   flex-wrap: wrap;
 }
+/* 只收小罪孽外框，保留技能内图的原始尺寸和中心位置。 */
 :is(.lc-item-ui, .lc-item-compare) .skill-icon-frame {
+  --skill-frame-scale: 127.5%;
   max-width: none;
 }
 :is(.lc-item-ui, .lc-item-compare) .skill-icon-big--ego .skill-icon-frame {
