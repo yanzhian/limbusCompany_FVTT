@@ -147,80 +147,64 @@ function toggleEdit() {
 function compare(visible = $('.previous').hidden) {
   $('.previous').hidden = !visible;
   $('[data-tool="compare"]').setAttribute('aria-pressed', visible);
-  setWidth();
   render(panel ? 'end' : 'keep');
 }
-// 卡宽控制排版，缩放只改变显示比例，不重建表单。
+// 只改窗口的像素宽高，保留当前表单、正文滚动位置和图标的原始尺寸。
 const stage = $('.stage');
-const grip = $('#card-zoom');
-let zoom = 100;
+const grip = $('#card-resize');
+const slider = $('#width');
+const defaults = { width: 460, height: 500 };
+let size = defaults;
 let drag = null;
-function setWidth() {
-  const style = getComputedStyle($('#spread'));
-  const sideBySide = !$('.previous').hidden && style.flexDirection === 'row';
-  const available = stage.clientWidth;
-  const space = sideBySide ? (available - parseFloat(style.columnGap)) / 2 : available;
-  const slider = $('#width');
-  slider.max = Math.max(340, Math.min(540, Math.floor(space / 10) * 10));
-  const w = Math.min(slider.valueAsNumber, Math.floor(space));
-  document.documentElement.style.setProperty('--width', w + 'px');
-  $('#measure').value = w + ' px';
-  // 对照时让原版等比适应剩余宽度，保持两张卡的排版宽度一致。
-  const scale = zoom / 100;
-  const fit = sideBySide && w ? Math.min(1, (space * 2) / w - scale) : 1;
-  stage.style.setProperty('--fit', fit);
-  $('#fit-label').hidden = Math.round(fit * 100) === 100;
-  $('#fit-label').value = Math.round(fit * 100) + '%';
-  stage.classList.toggle('pan', w * scale > available);
-}
 
-function setZoom(value) {
-  zoom = Math.max(+grip.ariaValueMin, Math.min(+grip.ariaValueMax, Math.round(value)));
-  stage.style.setProperty('--zoom', zoom / 100);
-  setWidth();
-  grip.ariaValueNow = zoom;
-  grip.ariaValueText = zoom + '%';
-  $('#zoom-label').hidden = zoom === 100;
-  $('#zoom-label').value = grip.ariaValueText;
+function layoutCards() {
+  const available = stage.clientWidth;
+  if (!available) return;
+  slider.max = available;
+  slider.min = Math.min(340, available);
+  slider.value = size.width;
+  const width = slider.valueAsNumber;
+  stage.style.setProperty('--width', width + 'px');
+  stage.style.setProperty('--height', size.height + 'px');
+  $('#measure').value = width + ' × ' + size.height;
 }
-grip.onpointerdown = (e) => {
-  if (e.button !== 0 || drag) return;
-  e.preventDefault();
+function resizeCard(width, height) {
+  size = {
+    width: Math.min(+slider.max, Math.max(+slider.min, Math.round(width))),
+    height: Math.max(360, Math.round(height)),
+  };
+  layoutCards();
+}
+function resetSize() {
+  size = defaults;
+  layoutCards();
+}
+grip.onpointerdown = (event) => {
+  if (event.button !== 0 || drag) return;
+  event.preventDefault();
   grip.focus({ preventScroll: true });
-  grip.setPointerCapture(e.pointerId);
+  grip.setPointerCapture(event.pointerId);
   const { width, height } = $('.updated .card').getBoundingClientRect();
-  drag = { x: e.clientX, y: e.clientY, width, height, zoom };
+  drag = { x: event.pageX, y: event.pageY, width, height };
 };
-grip.onpointermove = (e) => {
-  if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
-  const dx = (e.clientX - drag.x) / drag.width;
-  const dy = (e.clientY - drag.y) / drag.height;
-  setZoom(drag.zoom * (1 + (Math.abs(dx) > Math.abs(dy) ? dx : dy)));
+grip.onpointermove = (event) => {
+  if (!drag || !grip.hasPointerCapture(event.pointerId)) return;
+  resizeCard(drag.width + event.pageX - drag.x, drag.height + event.pageY - drag.y);
 };
 grip.onlostpointercapture = () => {
   drag = null;
-  grip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 };
-grip.ondblclick = () => setZoom(100);
-grip.onwheel = (e) => {
-  if (e.ctrlKey || !e.deltaY) return;
-  e.preventDefault();
-  setZoom(zoom - Math.sign(e.deltaY) * 5);
+grip.ondblclick = resetSize;
+grip.onclick = (event) => {
+  if (event.detail === 0) resetSize();
 };
-grip.onkeydown = (e) => {
-  const values = {
-    ArrowUp: zoom + 5,
-    ArrowRight: zoom + 5,
-    ArrowDown: zoom - 5,
-    ArrowLeft: zoom - 5,
-    Home: +grip.ariaValueMin,
-    End: +grip.ariaValueMax,
-    Enter: 100,
-  };
-  if (!(e.key in values)) return;
-  e.preventDefault();
-  e.stopPropagation();
-  setZoom(values[e.key]);
+grip.onkeydown = (event) => {
+  const delta = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const step = event.shiftKey ? 1 : 10;
+  resizeCard(slider.valueAsNumber + delta[0] * step, size.height + delta[1] * step);
   grip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 };
 function editLine(title, entry, onSave) {
@@ -468,8 +452,7 @@ document.addEventListener('click', (e) => {
     states = {};
     locked = true;
     copy = null;
-    $('#width').value = '460';
-    setZoom(100);
+    resetSize();
     show(type, key);
     tell('已重置样例');
     return;
@@ -505,8 +488,9 @@ document.addEventListener('keydown', (e) => {
     show(types[(types.indexOf(type) + (e.key === 'ArrowRight' ? 1 : -1) + types.length) % types.length]);
   }
 });
-$('#width').oninput = setWidth;
-new ResizeObserver(setWidth).observe(stage);
+slider.oninput = () => resizeCard(slider.valueAsNumber, size.height);
+new ResizeObserver(layoutCards).observe(stage);
+layoutCards();
 $('#spread').onsubmit = (e) => e.preventDefault();
 $('#spread').oninput = (e) => {
   const t = e.target;

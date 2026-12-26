@@ -43,29 +43,26 @@
           <div id="variants" aria-label="切换样例"></div>
           <div class="width-tool">
             <label for="width">卡宽</label>
-            <input id="width" type="range" min="340" max="540" step="10" value="460" />
-            <output for="width" id="measure">460 px</output>
+            <input id="width" type="range" min="340" max="960" step="1" value="460" />
+            <output for="width card-resize" id="measure" aria-label="新版物品卡宽高">460 × 500</output>
           </div>
         </div>
         <div id="spread">
           <article class="sample updated">
-            <h2>新版 <output id="zoom-label" hidden></output></h2>
+            <h2>新版</h2>
             <div class="card limbuscompany sheet item ib-new"></div>
-            <div
-              id="card-zoom"
-              role="slider"
-              tabindex="0"
-              aria-label="新版物品卡缩放"
-              aria-valuemin="75"
-              aria-valuemax="150"
-              aria-valuenow="100"
-              aria-valuetext="100%"
-              title="拖动、滚轮或方向键缩放，双击恢复 100%"
+            <button
+              id="card-resize"
+              type="button"
+              aria-label="调整新版物品卡大小"
+              aria-describedby="measure"
+              title="拖动或用方向键调整宽高，双击或按回车恢复默认尺寸"
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M1 15 15 1M6 15 15 6M11 15 15 11" stroke="currentColor" stroke-width="1.75" />
+              <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1 1h6L1 7zm14 14H9l6-6z" fill="currentColor" />
+                <path d="M4 4l8 8" stroke="currentColor" stroke-width="2.5" />
               </svg>
-            </div>
+            </button>
             <div class="closed-card" hidden>
               <button type="button" data-tool="reopen">
                 <span data-ico="reset"></span>
@@ -74,7 +71,7 @@
             </div>
           </article>
           <article class="sample previous">
-            <h2>原版 <output id="fit-label" hidden></output></h2>
+            <h2>原版</h2>
             <div class="card limbuscompany sheet item"></div>
           </article>
         </div>

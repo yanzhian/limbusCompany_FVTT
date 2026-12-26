@@ -486,9 +486,9 @@ dialog .ib-new button:active {
   white-space: nowrap;
 }
 
-/* 上方资料固定，简介、等级物品各自滚动。 */
+/* 简介与等级物品各自滚动，窗口过矮时允许向下滚动到完整的物品行。 */
 .ib-new .background-sheet .equip-body {
-  overflow: hidden;
+  overflow-y: auto;
   padding: 10px 12px 8px;
   gap: 6px;
 }
@@ -496,7 +496,7 @@ dialog .ib-new button:active {
   margin: 0;
 }
 .ib-new .background-sheet .equip-body .item-desc-block {
-  min-height: 0;
+  min-height: 58px;
   flex: 0 1 100px;
   padding: 0;
 }
@@ -519,6 +519,7 @@ dialog .ib-new button:active {
 }
 .ib-new .background-sheet .equip-body .rewards-scroll {
   flex: 1 1 116px;
+  min-height: 94px;
 }
 .ib-new .background-sheet .bg-level-block {
   margin: 0 5px 8px;
