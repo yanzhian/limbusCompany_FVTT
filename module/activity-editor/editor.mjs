@@ -11,7 +11,8 @@ import {
   poolRow,
   scalesGap,
 } from './fields.mjs';
-import { toDraft } from './rules.mjs';
+import { parseActivityJSON, validateDraft } from './rules.mjs';
+import { bindClipboardImport } from './clipboard.mjs';
 
 const fresh = (name = '', trigger = '') => ({
   name,
@@ -274,34 +275,8 @@ export function mountEditor(document, DATA, bridge) {
     if (rect.y < view.y || rect.height > view.height) box.scrollTop += rect.y - view.y - 6;
     else if (rect.bottom > view.bottom) box.scrollTop += rect.bottom - view.bottom + 8;
   }
-  function check(draft) {
-    if (!draft.trigger) return ['trigger', '请选择触发时机'];
-    if (draft.trigger === '反应' && !draft.preconditions.length)
-      return ['preconditions', '「反应」必须设置至少一条前置条件'];
-    if (!draft.effects.length) return ['effects', '请至少添加一项效果'];
-    for (const group of Object.keys(rowLabels)) {
-      for (const [i, row] of draft[group].entries()) {
-        const prefix = group + '.' + i + '.';
-        if (
-          row.type === 'discard' &&
-          row.discardMode === 'level' &&
-          !/^[1-9]\d*(?:[、，,\s/]+[1-9]\d*)*$/.test(String(row.discardLevel ?? '').trim())
-        )
-          return [prefix + 'discardLevel', '请填写要丢弃的技能等级，如 2 或 2/3'];
-        for (const f of buildFields(group, row)) {
-          const v = valueAt(row, f.name);
-          if (f.required && (v == null || !String(v).trim() || (f.multi && !row.buffs?.length)))
-            return [prefix + f.name, '请填写' + f.title];
-          if (f.control === 'num' && (!Number.isInteger(v) || v < f.min || v > f.max))
-            return [prefix + f.name, '请检查' + f.title];
-        }
-      }
-    }
-    if (draft.limit.type !== 'unlimited' && (!Number.isInteger(draft.limit.count) || draft.limit.count < 1))
-      return ['limit.count', '请设置次数限制'];
-  }
   function valid() {
-    const err = check(draft);
+    const err = validateDraft(draft);
     if (!err) return true;
     invalid = err[0];
     if (invalid.includes('.') && !invalid.startsWith('limit'))
@@ -359,25 +334,10 @@ export function mountEditor(document, DATA, bridge) {
       '导入',
       () => {
         try {
-          const parsed = JSON.parse($('#modal textarea').value);
-          const rows = Array.isArray(parsed) ? parsed : (parsed?.activities ?? [parsed]);
-          if (!Array.isArray(rows) || !rows.length) throw new Error('没有找到效果条目');
-          const drafts = rows.map((row, i) => {
-            const d = toDraft(row);
-            delete d.id;
-            const err = check(d);
-            if (err) throw new Error('第 ' + (i + 1) + ' 条规则：' + err[1]);
-            if (
-              !pick('trigger', d.trigger) ||
-              !pick('limit', d.limit.type) ||
-              Object.keys(rowLabels).some((group) => d[group].some((r) => !pick(group, r.type)))
-            )
-              throw new Error('第 ' + (i + 1) + ' 条规则包含未知的时机或类型');
-            return d;
-          });
+          const drafts = parseActivityJSON($('#modal textarea').value, pick);
           commit([...library, ...drafts], library.length);
         } catch (error) {
-          notify(error instanceof SyntaxError ? 'JSON 格式错误' : error.message);
+          notify(error.message);
         }
       },
     );
@@ -825,6 +785,14 @@ export function mountEditor(document, DATA, bridge) {
     }
   });
   if (bridge.samples) {
+    bindClipboardImport(
+      $('#launcher [data-act=open]'),
+      (text) => {
+        const drafts = parseActivityJSON(text, pick);
+        return commit([...library, ...drafts], library.length);
+      },
+      notify,
+    );
     document.documentElement.style.setProperty('--scene', 'url("' + DATA.scene + '")');
     document.documentElement.style.setProperty('--desk', 'url("' + DATA.desk + '")');
   } else {

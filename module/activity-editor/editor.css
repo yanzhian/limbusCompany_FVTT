@@ -1076,8 +1076,12 @@ footer {
   display: grid;
   place-items: center;
 }
-#launcher .ib-action {
-  width: 220px;
+#launcher .activity-entry {
+  width: min(260px, 100%);
+  grid-template-columns: minmax(0, 1fr) 42px;
+}
+#launcher .activity-import {
+  min-width: 0;
 }
 @media (max-width: 1030px) {
   #window {

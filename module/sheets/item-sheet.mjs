@@ -17,7 +17,7 @@ import { effectOptions } from "../helpers/vfx/lab-library.mjs";
 import { bindSkillVfx } from "./skill-vfx.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
 import { SKILLBOOK_MAX_SLOTS, buildDiceFormula } from "../documents/item.mjs";
-import { openActivityEditor } from "../activity-editor/host.mjs";
+import { bindActivityImport, openActivityEditor } from "../activity-editor/host.mjs";
 import { linkifyHtml } from "../helpers/linkify.mjs";
 import { hideMissingBuffIcons, resolveBuffMeta } from "../helpers/buff-display.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
@@ -789,7 +789,9 @@ export class LimbusItemSheet extends ItemSheet {
       bindSkillVfx(this, html, ClashManager._vfxCategory(this.item));
     }
 
-    html.find(".activity-edit-toggle").on("click", this._onActivityToggle.bind(this));
+    const activityButton = html.find(".activity-edit-toggle");
+    activityButton.on("click", this._onActivityToggle.bind(this));
+    bindActivityImport(this, activityButton[0]);
 
     if (!this.isEditable) return;
 

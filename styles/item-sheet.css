@@ -731,6 +731,62 @@ dialog .lc-item-ui button:active {
   }
 }
 
+/* 激活效果的两个点击区合用一格，不挤到下一行。 */
+.lc-item-ui .item-sheet .footer-actions:has(> .activity-entry):has(> :nth-child(3)) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr) minmax(0, 1.1fr);
+}
+.lc-item-ui .activity-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  min-width: 0;
+}
+.lc-item-ui .activity-entry > button:first-child {
+  --cut: polygon(var(--c) 0, 100% 0, 100% 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c));
+}
+.lc-item-ui .activity-entry > .activity-import {
+  --cut: polygon(0 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%);
+  margin-left: -2px;
+  color: #ffd38a;
+}
+.lc-item-ui .item-sheet .footer-actions .activity-entry .activity-import > .ib-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+.lc-item-ui .activity-entry[aria-busy] .activity-import {
+  cursor: wait;
+  opacity: 0.65;
+}
+.lc-item-ui .activity-entry input.activity-paste-input:focus {
+  transition: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0 3px;
+  background: #20160d;
+  color: #ffdf9b;
+  border: 2px solid #ecbd78;
+  font: 700 13px/1 var(--font-main);
+  text-align: center;
+  outline: none;
+  box-shadow: none;
+}
+.lc-item-ui .activity-entry input.activity-paste-input::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+@container item (max-width: 445px) {
+  .lc-item-ui .footer-actions:has(> :nth-child(3)) .activity-edit-toggle > .ib-icon {
+    display: none;
+  }
+  .lc-item-ui .activity-entry {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+}
+
 /* FVTT V1 原生窗口。标题栏仍负责拖动，右下角沿用 resizable 的手柄。 */
 .window-app.lc-item-ui:not(.minimized) {
   min-width: min(340px, 100vw);

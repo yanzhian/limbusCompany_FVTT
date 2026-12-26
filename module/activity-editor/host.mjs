@@ -1,6 +1,8 @@
 import { activityCatalog } from './catalog.mjs';
 import { mountEditor } from './editor.mjs';
-import { toActivity, toDraft } from './rules.mjs';
+import { parseActivityJSON, toActivity, toDraft } from './rules.mjs';
+import { createChoices } from './choices.mjs';
+import { bindClipboardImport } from './clipboard.mjs';
 
 let clipboard;
 let active = false;
@@ -34,6 +36,28 @@ export function activityStore(sheet) {
     },
   };
   return store;
+}
+
+export async function appendActivityJSON(sheet, text) {
+  const store = activityStore(sheet);
+  const { pick } = createChoices({ ...activityCatalog(), skills: [] });
+  const drafts = parseActivityJSON(text, pick);
+  await store.save([...store.library, ...drafts]);
+  return drafts.length;
+}
+
+export function bindActivityImport(sheet, button) {
+  if (!button || !sheet.isEditable || sheet.item.isOwner === false) return;
+  const path = sheet._actPath;
+  bindClipboardImport(
+    button,
+    async (text) => {
+      if (path !== sheet._actPath) throw new Error('物品形态已变更，请重新导入');
+      const count = await appendActivityJSON(sheet, text);
+      ui.notifications.info(`已追加 ${count} 条激活效果`);
+    },
+    (message) => ui.notifications.warn(message),
+  );
 }
 
 function identity(sheet, frame) {

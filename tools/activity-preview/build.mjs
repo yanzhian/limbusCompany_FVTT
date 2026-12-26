@@ -30,6 +30,7 @@ const scripts = [
   inline('fields.mjs'),
   inline('choices.mjs'),
   inline('rules.mjs'),
+  inline('clipboard.mjs'),
   inline('editor.mjs'),
   read('preview.js'),
 ].join('\n');

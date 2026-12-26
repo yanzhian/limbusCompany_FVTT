@@ -1,4 +1,4 @@
-import { buildFields, newRow, poolRow, rowLabels } from './fields.mjs';
+import { buildFields, newRow, poolRow, rowLabels, valueAt } from './fields.mjs';
 
 // FVTT 的 ObjectField 还保存旧版行和模组附加字段。编辑时只投影可见控件，
 // 未动过的行按原样返回，不能把表单里其他类型的默认值写进战斗数据。
@@ -154,4 +154,71 @@ export function toActivity(draft, id) {
   };
   for (const group of Object.keys(rowLabels)) act[group] = draft[group].map((row) => writeRow(group, row));
   return act;
+}
+
+export function validateDraft(draft) {
+  if (!draft.trigger) return ['trigger', '请选择触发时机'];
+  if (draft.trigger === '反应' && !draft.preconditions.length)
+    return ['preconditions', '「反应」必须设置至少一条前置条件'];
+  if (!draft.effects.length) return ['effects', '请至少添加一项效果'];
+  for (const group of Object.keys(rowLabels)) {
+    for (const [i, row] of draft[group].entries()) {
+      const prefix = group + '.' + i + '.';
+      if (
+        row.type === 'discard' &&
+        row.discardMode === 'level' &&
+        !/^[1-9]\d*(?:[、，,\s/]+[1-9]\d*)*$/.test(String(row.discardLevel ?? '').trim())
+      )
+        return [prefix + 'discardLevel', '请填写要丢弃的技能等级，如 2 或 2/3'];
+      for (const f of buildFields(group, row)) {
+        const v = valueAt(row, f.name);
+        if (f.required && (v == null || !String(v).trim() || (f.multi && !row.buffs?.length)))
+          return [prefix + f.name, '请填写' + f.title];
+        if (f.control === 'num' && (!Number.isInteger(v) || v < f.min || v > f.max))
+          return [prefix + f.name, '请检查' + f.title];
+      }
+    }
+  }
+  if (draft.limit.type !== 'unlimited' && (!Number.isInteger(draft.limit.count) || draft.limit.count < 1))
+    return ['limit.count', '请设置次数限制'];
+}
+
+// 两个入口共用同一套校验。整批转换完再交给调用方写入，始终由目标物品分配 ID。
+export function parseActivityJSON(text, pick) {
+  const input = String(text ?? '').trim();
+  if (!input) throw new Error('没有可导入的效果 JSON');
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(input);
+  let parsed;
+  try {
+    parsed = JSON.parse(fenced ? fenced[1] : input);
+  } catch {
+    throw new Error('JSON 格式错误，未导入任何规则');
+  }
+  const rows = Array.isArray(parsed) ? parsed : (parsed?.activities ?? [parsed]);
+  if (!Array.isArray(rows) || !rows.length) throw new Error('没有找到效果条目');
+  return rows.map((row, i) => {
+    const prefix = '第 ' + (i + 1) + ' 条规则：';
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(prefix + '需要规则对象');
+    for (const [group, label] of Object.entries(rowLabels)) {
+      const entries = asList(row[group] ?? row[group.slice(0, -1)]);
+      if (entries.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry)))
+        throw new Error(prefix + label + '字段格式错误');
+    }
+    let draft;
+    try {
+      draft = toDraft(row);
+    } catch {
+      throw new Error(prefix + '规则字段格式错误');
+    }
+    delete draft.id;
+    if (draft.trigger && !pick('trigger', draft.trigger)) throw new Error(prefix + '未知的触发时机');
+    if (!pick('limit', draft.limit.type)) throw new Error(prefix + '未知的次数限制');
+    for (const [group, label] of Object.entries(rowLabels)) {
+      const unknown = draft[group].findIndex((r) => !pick(group, r.type));
+      if (unknown !== -1) throw new Error(prefix + '第 ' + (unknown + 1) + ' 项' + label + '类型未知');
+    }
+    const err = validateDraft(draft);
+    if (err) throw new Error(prefix + err[1]);
+    return draft;
+  });
 }

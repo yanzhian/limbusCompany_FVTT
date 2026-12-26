@@ -14,7 +14,7 @@ globalThis.foundry = {
 };
 const { ClashManager: Clash } = await import('../module/helpers/clash.mjs');
 const { SinResourceHUD: Resources } = await import('../module/helpers/sin-resource-hud.mjs');
-const { activityStore } = await import('../module/activity-editor/host.mjs');
+const { activityStore, appendActivityJSON } = await import('../module/activity-editor/host.mjs');
 const { toDraft, toActivity } = await import('../module/activity-editor/rules.mjs');
 const { newRow } = await import('../module/activity-editor/fields.mjs');
 const { LimbusItemSheet } = await import('../module/sheets/item-sheet.mjs');
@@ -387,4 +387,72 @@ test('预览与 FVTT 使用同一份触发时机，比较值和无条件丢弃�
   assert.ok(opts.preconditions.some((p) => p.key === 'targetCompare'));
   assert.ok(opts.effects.some((e) => e.key === 'discard'));
   assert.ok(opts.costs.some((e) => e.key === 'discard'));
+});
+
+function importSheet(existing = []) {
+  const updates = [];
+  const sheet = {
+    isEditable: true,
+    _actPath: 'system.corrode.activities',
+    _actList: existing,
+    item: {
+      isOwner: true,
+      async update(values) {
+        updates.push(values);
+        sheet._actList = values[sheet._actPath];
+        return sheet.item;
+      },
+    },
+  };
+  return { sheet, updates };
+}
+
+test('物品卡快捷导入单条、数组和代码块，只追加当前形态并分配独立 ID', async () => {
+  const old = { ...rule([], [plus]), legacy: true };
+  const { sheet, updates } = importSheet([old]);
+  const first = rule([speed], [plus]);
+  const second = rule([ap], [blast]);
+  assert.equal(await appendActivityJSON(sheet, JSON.stringify(first)), 1);
+  assert.equal(await appendActivityJSON(sheet, JSON.stringify([first, second])), 2);
+  const block = '```json\n' + JSON.stringify({ activities: [second] }) + '\n```';
+  assert.equal(await appendActivityJSON(sheet, block), 1);
+  assert.equal(updates.length, 3);
+  for (const values of updates) assert.deepEqual(Object.keys(values), ['system.corrode.activities']);
+  assert.equal(sheet._actList[0], old);
+  assert.equal(new Set(sheet._actList.map((r) => r.id)).size, 5);
+  assert.deepEqual(
+    sheet._actList.map((r) => r.effects),
+    [[plus], [plus], [plus], [blast], [blast]],
+  );
+  assert.deepEqual(sheet._actList[1].preconditions, [speed]);
+});
+
+test('快捷导入整批校验，报出规则位置，失败时不写入', async () => {
+  const existing = rule([], [plus]);
+  const { sheet, updates } = importSheet([existing]);
+  for (const [text, error] of [
+    [' ', /没有可导入/],
+    ['{', /JSON 格式错误/],
+    ['[]', /没有找到效果条目/],
+    [JSON.stringify([existing, null]), /第 2 条规则.*规则对象/],
+    [JSON.stringify([existing, rule([], [plus], [], '反应')]), /第 2 条规则.*前置条件/],
+    [JSON.stringify([existing, rule([], [])]), /第 2 条规则.*效果/],
+    [JSON.stringify([existing, rule([], [plus, null])]), /第 2 条规则.*效果字段/],
+    [JSON.stringify([existing, rule([], [plus, { type: 'unknown' }])]), /第 2 条规则.*第 2 项效果类型未知/],
+  ]) {
+    await assert.rejects(appendActivityJSON(sheet, text), error);
+  }
+  assert.deepEqual(updates, []);
+  assert.deepEqual(sheet._actList, [existing]);
+});
+
+test('只读物品及失去所有权的物品拒绝快捷导入', async () => {
+  const { sheet, updates } = importSheet();
+  const text = JSON.stringify(rule([speed], [plus]));
+  sheet.isEditable = false;
+  await assert.rejects(appendActivityJSON(sheet, text), /只可查看/);
+  sheet.isEditable = true;
+  sheet.item.isOwner = false;
+  await assert.rejects(appendActivityJSON(sheet, text), /只可查看/);
+  assert.deepEqual(updates, []);
 });
