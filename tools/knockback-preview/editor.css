@@ -583,3 +583,17 @@ header nav button {
     z-index: 2;
   }
 }
+
+@media (max-width: 390px) {
+  header nav {
+    gap: 1px;
+    min-width: 0;
+  }
+  header nav button {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
+  header .actions button {
+    padding-inline: 5px;
+  }
+}

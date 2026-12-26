@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sequence, scenes, sample, framing } from '../tools/knockback-preview/motion.mjs';
+import { sequence, scenes, sample, framing, advanceTime } from '../tools/knockback-preview/motion.mjs';
 import { actionKey, baseSlot, sampleSet, selectSlot, readSet } from '../tools/knockback-preview/actions.mjs';
 import { serializeSet } from '../tools/knockback-preview/library.mjs';
 import { ClashKnockback as K } from '../module/helpers/knockback.mjs';
@@ -32,7 +32,7 @@ test('双方先迎击，兵器交接后停顿，再击退和追击。决胜破�
     [false, false, true, false],
   );
   for (const [i, r] of plan.list.entries()) {
-    assert.equal(r.release - r.hit, r.solo ? 149 : 110);
+    assert.ok(Math.abs((r.release - r.hit) * r.speed - (r.solo ? 149 : 110)) < 1e-8);
     assert.ok(r.release < r.land);
     if (i) assert.deepEqual(r.start, plan.list[i - 1].end);
     if (r.solo) {
@@ -152,6 +152,90 @@ test('镜头取景不随出手缩放，固定全景不跟随或震动，两者�
       assert.deepEqual(framing(held, f, 6.45), initial);
       assert.equal(framing(free, moving, 6.45).width, width);
       for (const actor of f.actors) assert.ok(Math.abs(actor.x - initial.pan) < initial.width / 2);
+    }
+  }
+});
+
+test('十连逐次提速，动作、停顿、追击共用倍率，重播后从一倍起步', () => {
+  const seq = sequence(scenes.rush);
+  const hits = seq.list.filter((r) => !r.solo);
+  assert.equal(hits.length, 10);
+  assert.equal(hits[0].speed, 1);
+  assert.equal(hits.at(-1).speed, 3);
+  for (const [i, step] of hits.entries()) {
+    assert.equal(step.combo, i + 1);
+    if (i) {
+      assert.ok(step.speed > hits[i - 1].speed);
+      assert.ok(step.finish - step.begin < hits[i - 1].finish - hits[i - 1].begin);
+    }
+    for (const [a, b] of [
+      ['ready', 'hit'],
+      ['hit', 'release'],
+      ['release', 'land'],
+      ['dash', 'arrive'],
+      ['arrive', 'finish'],
+    ]) {
+      assert.ok(Math.abs((step[b] - step[a]) * step.speed - (hits[0][b] - hits[0][a])) < 1e-8);
+    }
+    const clash = sample(seq, step.hit);
+    const hit = sample(seq, step.release + 10 / step.speed);
+    const chase = sample(seq, step.dash + 10 / step.speed);
+    assert.equal(actionKey(clash, 0), 5 + i);
+    assert.equal(actionKey(clash, 1), 5 + i);
+    assert.equal(actionKey(hit, step.lose), 3);
+    assert.equal(actionKey(chase, step.win), 1);
+    if (i) assert.equal(actionKey(sample(seq, step.begin), 0), 1);
+    if (step.continues) assert.equal(actionKey(sample(seq, step.finish - 0.01), step.win), 1);
+  }
+  assert.equal(seq.list.at(-1).combo, 0);
+  assert.equal(seq.list.at(-1).speed, 1);
+  assert.equal(sample(seq, 0).step.speed, 1);
+  assert.deepEqual(
+    sequence(scenes.drill).list.map((r) => r.combo),
+    [0, 0, 0, 0, 1, 0],
+  );
+  assert.ok(sequence(scenes.rush, { original: true }).list.every((r) => r.speed === 1));
+});
+
+test('连击数封顶 10，快放最高三倍，超过十次仍结算后续交锋', () => {
+  const seq = sequence({ ...scenes.rush, rounds: [...scenes.rush.rounds, [16, 16], [26, 17]] });
+  assert.deepEqual(
+    seq.list.slice(9).map((s) => s.combo),
+    [10, 10, 10, 0],
+  );
+  assert.deepEqual(
+    seq.list.slice(9).map((s) => s.speed),
+    [3, 3, 3, 1],
+  );
+  assert.ok(seq.list[11].broken && seq.list[12].solo);
+  assert.equal(advanceTime(seq, 0, 40, 1.5), 60);
+  for (const step of seq.list) {
+    const delta = advanceTime(seq, step.begin, 20, 1.5) - step.begin;
+    assert.ok(delta * step.speed <= 60 + 1e-8);
+    assert.equal(advanceTime(seq, step.begin, 20, 0.25), step.begin + 5);
+  }
+  const end = seq.list[11].finish;
+  assert.equal(advanceTime(seq, end - 10, 20, 1.5), end + 15);
+});
+
+test('所有场景的立绘均沿基线平移，高速击退不越过落点，碰撞停顿不漂移', () => {
+  for (const scene of Object.values(scenes)) {
+    const seq = sequence(scene);
+    for (let t = 0; t <= seq.duration; t += 5) {
+      const frame = sample(seq, t);
+      for (const actor of frame.actors) assert.equal(actor.y, 0);
+      const { step, actors } = frame;
+      if (step.follow && t >= step.release && t <= step.land)
+        assert.ok((step.end[step.lose] - actors[step.lose].x) * step.dir >= -1e-8);
+    }
+    for (const step of seq.list) {
+      if (step.reaction) continue;
+      const frame = sample(seq, step.hit);
+      const mid = sample(seq, (step.hit + step.release) / 2);
+      assert.deepEqual(
+        frame.actors.map((a) => a.x),
+        mid.actors.map((a) => a.x),
+      );
     }
   }
 });

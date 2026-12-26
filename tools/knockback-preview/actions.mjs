@@ -6,22 +6,27 @@ export const sampleSet = () =>
   Array.from({ length: 7 }, (_, i) => ({ ...baseSlot(), source: 'sample:' + i }));
 export const actionKey = (frame, i) => {
   const { step: s, t, u, v, w } = frame;
+  // 连续交锋不在追击与下一次出刀之间闪回站姿。
+  if (s.combo > 1 && u < -118) return 1;
   if (t < s.ready) {
     if (i === 0 && s.index === 0 && t >= 120 && t < 490 && s.ready > 650) return 1;
     return 0;
   }
-  if (s.follow && s.win === i && t >= s.dash && t < s.arrive + 34) return 1;
+  if (s.follow && s.win === i && v >= 0) {
+    if (t < s.dash) return 5 + s.swings[i];
+    if (s.continues || t < s.arrive + 34 / s.speed) return 1;
+  }
   if (s.reaction && i !== s.striker) {
     if (s.reaction === 'dodge') return u >= -154 && u <= 290 ? 2 : 0;
     return u >= -245 && u <= 250 ? 4 : 0;
   }
   if (s.lose === i && !s.reaction) {
-    if (v >= 0 && w < (s.wall ? 308 : 149)) return 3;
+    if (v >= 0 && (s.continues || w < (s.wall ? 308 : 149))) return 3;
     if (s.solo || s.shot) return u >= -235 && v < 0 ? 4 : 0;
   }
   if (!s.reaction && !s.solo && !s.shot && u >= -225 && u < -118) return 1;
-  if (u >= -146 && v < (s.solo ? 202 : s.follow ? 152 : 112)) return 5 + s.swings[i];
-  return 0;
+  if (u >= -146 && v < (s.solo ? 202 : 112)) return 5 + s.swings[i];
+  return s.continues && v >= 0 ? 1 : 0;
 };
 export function selectSlot(set, key) {
   if (key < 5) return set[key]?.source ? key : 0;

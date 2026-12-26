@@ -259,6 +259,47 @@ canvas {
   color: #ffe7c4;
   text-shadow: 0 2px 3px black;
 }
+#combo {
+  position: absolute;
+  top: 101%;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 10em;
+  padding: 0 0.5em 0.38em;
+  white-space: nowrap;
+  text-align: center;
+  color: #ecd6ad;
+  font: 800 clamp(13px, calc(1.17 * var(--s)), 19px)/1.4 var(--interface);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 3px #000;
+}
+#combo b {
+  font-size: 1.3em;
+  color: #fff0ce;
+}
+#combo em {
+  font-size: 1.2em;
+  color: #ffc468;
+  margin-left: 0.45em;
+}
+#combo::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  transform: skewX(-25deg);
+  background:
+    linear-gradient(90deg, #ff9344, #ffe7a3) left/var(--progress) 100% no-repeat,
+    #533c2b;
+  mask-image: repeating-linear-gradient(90deg, #000 0 calc(10% - 2px), transparent calc(10% - 2px) 10%);
+}
+#combo.full em,
+#combo.full b {
+  color: #ffe4a1;
+  text-shadow:
+    0 0 9px #ff7716,
+    0 2px 2px black;
+}
 #phase {
   position: absolute;
   bottom: 5%;
