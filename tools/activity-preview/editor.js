@@ -17,7 +17,13 @@ function samples() {
   charge.effects = [{ ...newRow('effects', 'baseValue'), value: '+2' }];
   const power = fresh('蓄力', '攻击前');
   power.effects = [{ ...newRow('effects', 'addBuff'), target: 'self', buff: 'charge', stacks: 5 }];
-  return [hit, charge, power];
+  const speed = fresh('速度压制', '攻击前');
+  speed.preconditions = [{ ...newRow('preconditions', 'targetCompare'), perEach: true, maxTimes: 4 }];
+  speed.effects = [{ ...newRow('effects', 'baseValue'), value: '+1' }];
+  const action = fresh('行动压制', '反应');
+  action.preconditions = [{ ...newRow('preconditions', 'targetCompare'), attrType: 'ap' }];
+  action.effects = [newRow('effects', 'seismicBlast')];
+  return [speed, action, hit, charge, power];
 }
 function restore() {
   try {
@@ -58,7 +64,12 @@ function button(action, glyph, title, extra = '') {
 function load(idx, item) {
   index = idx;
   draft = structuredClone(item || library[idx] || fresh());
-  active = draft.effects.length ? 'effects.0' : '';
+  active =
+    draft.preconditions[0]?.type === 'targetCompare'
+      ? 'preconditions.0'
+      : draft.effects.length
+        ? 'effects.0'
+        : '';
   clean = JSON.stringify(library[idx] ?? fresh());
   invalid = '';
   render();
@@ -93,7 +104,7 @@ function setLibrary() {
         selected = key === index;
       const current = selected ? draft : item;
       const effect = current.effects[0],
-        mark = effect?.buff || effect?.trigBuff;
+        mark = effect?.buff || effect?.trigBuff || (effect?.type === 'seismicBlast' ? 'seismicBlast' : '');
       const glyph = picture(pick('buff', mark), effect?.type === 'baseValue' ? 'dice' : 'vfx');
       return `<button class="record" data-act="load" data-index="${key}" aria-pressed="${selected}">
     <span class="art">${glyph}</span><span class="entry"><b>${esc(current.name || '新规则')}</b><small>${esc(current.trigger || '待选时机')}</small></span>${selected ? icon('next') : ''}</button>`;
@@ -136,7 +147,10 @@ function control(base, f) {
     body = `<label class="toggle"><input type="checkbox" data-path="${path}" ${v ? 'checked' : ''}>${f.title}</label>`;
   if (f.control === 'many')
     body = `<div class="many">${opts[f.kind].map((o) => `<button type="button" data-act="many" data-path="${path}" data-value="${o.key}" aria-pressed="${v.includes(o.key)}">${picture(o)}${o.label}</button>`).join('')}</div>`;
-  return `<div class="field ${f.control}Field ${invalid === path ? 'invalid' : ''}" data-field="${path}">${f.control === 'check' ? '' : '<div class="caption">' + f.title + '</div>'}${body}</div>`;
+  const extra = f.showConsumeAll
+    ? `<label class="consume-all" title="消耗全部余量，按整份计算倍数。上限只限制效果倍数。"><input type="checkbox" data-path="${base}.consumeAll" ${valueAt(draft, base).consumeAll ? 'checked' : ''}>全部消耗</label>`
+    : '';
+  return `<div class="field ${f.control}Field ${invalid === path ? 'invalid' : ''}" data-field="${path}">${f.control === 'check' ? '' : '<div class="caption">' + f.title + extra + '</div>'}${body}</div>`;
 }
 function editRow(group, r, i) {
   const base = group + '.' + i;
@@ -150,6 +164,8 @@ function editRow(group, r, i) {
       body += control(base, f);
       if (f.control === 'poolDelete') body += '</div>';
     }
+    if (group === 'effects' && r.type === 'discard')
+      body += '<div class="format-hint discard-hint">没有可丢弃的技能时，仍继续结算其他效果。</div>';
     if (
       group === 'effects' &&
       includes('hpAdj sanityAdj apAdj weightAdj diceAdj diceFacesAdj baseValue', r.type)
@@ -160,6 +176,7 @@ function editRow(group, r, i) {
   return `<div class="row ${open ? 'open' : ''}" data-row="${base}"><div class="${open ? 'grid' : ''}">${body}</div>
   <div class="row-tools">${button('remove', 'cross', '移除' + rowLabels[group], extra)}${open ? button('expand', 'up', '收起编辑', extra) : ''}</div></div>`;
 }
+const needsCondition = () => draft.trigger === '反应';
 function section(num, title, key, content, required = false) {
   return `<section class="step ${key} ${active.startsWith(key + '.') ? 'expanded' : ''}">
    <div class="stephead"><span class="diamond"><b>${num}</b></span><b>${title}</b><small class="${required ? 'required' : ''}">${required ? '必选' : '可选'}</small>
@@ -183,21 +200,47 @@ function steps() {
   const trigger = `<div class="${invalid === 'trigger' ? 'invalid' : ''}" data-field="trigger">${selectButton('trigger', 'trigger', '触发时机')}</div>`;
   $('#form').innerHTML =
     section(1, '触发时机', 'trigger', trigger, true) +
-    section(2, '前置条件', 'preconditions', rows('preconditions')) +
+    section(2, '前置条件', 'preconditions', rows('preconditions'), needsCondition()) +
     section(3, '消耗', 'costs', rows('costs')) +
     section(4, '效果', 'effects', rows('effects'), true) +
     section(5, '次数限制', 'limit', '<div class="segments">' + choices + '</div>' + count);
 }
+// 单一差值条件配合固定修正时，直接显示最终加减上限，公式及复合条件仍显示倍数。
+function adjustmentCap() {
+  const [cond] = draft.preconditions,
+    [eff] = draft.effects;
+  if (
+    draft.preconditions.length !== 1 ||
+    !scalesGap(cond) ||
+    !cond.maxTimes ||
+    draft.costs.length ||
+    draft.effects.length !== 1 ||
+    eff.type !== 'baseValue' ||
+    !/^[+-]\d+$/.test(eff.value)
+  )
+    return '';
+  const amount = Number(eff.value) * cond.maxTimes;
+  return Number.isSafeInteger(amount) ? '（最多 ' + (amount > 0 ? '+' : '') + amount + '）' : '';
+}
 function review() {
   const group = (key, join) => draft[key].map((r) => describe(key, r)).join(join);
   const l = draft.limit;
-  const condition = draft.preconditions.length ? '若' + group('preconditions', '且') + '，' : '';
+  const cap = adjustmentCap();
+  const condition = draft.preconditions.length
+    ? '若' +
+      (cap
+        ? describe('preconditions', { ...draft.preconditions[0], maxTimes: 0 })
+        : group('preconditions', '且')) +
+      '，'
+    : needsCondition()
+      ? '<em>请先添加前置条件，</em>'
+      : '';
   const cost = draft.costs.length ? group('costs', '，') + '，' : '';
   const effect = group('effects', '；') || '<em>待添加效果</em>';
   const limit =
     l.type === 'unlimited' ? '' : `<small>（${label('limit', l.type)}限 ${esc(l.count)} 次）</small>`;
   $('#summary').innerHTML =
-    `<strong>[${esc(draft.trigger || '待选时机')}]</strong> ${condition}${cost}${effect}${limit}。`;
+    `<strong>[${esc(draft.trigger || '待选时机')}]</strong> ${condition}${cost}${effect}${cap}${limit}。`;
   $('#status').innerHTML = dirty() ? '<i></i>尚未保存' : '';
   const current = $('.record[aria-pressed="true"] .entry b');
   if (current) current.textContent = draft.name || '新规则';
@@ -219,6 +262,8 @@ function reveal(element) {
 }
 function check() {
   if (!draft.trigger) return ['trigger', '请选择触发时机'];
+  if (needsCondition() && !draft.preconditions.length)
+    return ['preconditions', '「反应」必须设置至少一条前置条件'];
   if (!draft.effects.length) return ['effects', '请至少添加一项效果'];
   for (const group of Object.keys(rowLabels)) {
     for (const [i, row] of draft[group].entries()) {
@@ -243,7 +288,9 @@ function valid() {
   steps();
   const node = $('.invalid') || $('[data-path="limit.count"]');
   reveal(node);
-  node?.querySelector('input,button')?.focus({ preventScroll: true });
+  (node?.matches('input,button') ? node : node?.querySelector('input,button'))?.focus({
+    preventScroll: true,
+  });
   notify(err[1]);
   return false;
 }

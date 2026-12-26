@@ -22,10 +22,11 @@ function newRow(section, type = '') {
     intensity: 0,
     stacks: 1,
     buff: '',
-    value: '',
+    value: type === 'seismicBlast' ? '1' : '',
     perNDim: 'stacks',
-    comparison: 'gte',
-    attrType: 'hp',
+    comparison: type === 'targetCompare' ? 'gt' : 'gte',
+    attrType: type === 'targetCompare' ? 'speed' : 'hp',
+    ...(type === 'targetCompare' ? { gapStep: 1, perEach: false } : {}),
     attrValue: '',
     sinType: 'wrath',
     skillLevel: '0',
@@ -55,6 +56,13 @@ function newRow(section, type = '') {
 function poolRow() {
   return { buff: '', intensity: 1, stacks: 1, dim: 'stacks', count: 1 };
 }
+// 只有严格高于或低于时，才有正差值可用于计算整倍数。
+const canScaleGap = (r) => r.type === 'targetCompare' && ['gt', 'lt'].includes(r.comparison);
+const scalesGap = (r) => canScaleGap(r) && r.perEach;
+function costUnit(row) {
+  if (row.target === 'sin') return '点';
+  return row.type === 'perStack' && row.target !== 'field' && row.perNDim === 'intensity' ? '级' : '层';
+}
 function buildFields(group, r) {
   const t = r.type,
     fields = [];
@@ -73,6 +81,10 @@ function buildFields(group, r) {
   const target = (kind = 'target') => select('target', group === 'costs' ? '消耗来源' : '作用目标', kind);
   const skillLevel = () => select('skillLevel', '技能等级', 'level');
   const sin = () => select('sinType', '罪孽', 'sins');
+  const discard = () => {
+    select('discardMode', '丢弃方式', 'discard');
+    if (r.discardMode === 'level') text('discardLevel', '技能等级', '如 2 或 2/3');
+  };
   const field = () => text('fieldName', '场地名称', '如 血宴');
   const pool = () => {
     r.pool.forEach((_, i) => {
@@ -89,10 +101,13 @@ function buildFields(group, r) {
     });
     add('pool', '添加候选', 'poolAdd');
   };
-  select('type', names[group], group, { required: true });
+  select('type', names[group], group, {
+    required: true,
+    showConsumeAll: group === 'costs' && t === 'perStack',
+  });
   if (!t) return fields;
   if (group === 'preconditions') {
-    if (!includes('category useSin fieldResource sinResource', t)) target();
+    if (!includes('category useSin fieldResource sinResource targetCompare', t)) target();
     switch (t) {
       case 'hasBuff':
       case 'noBuff':
@@ -111,6 +126,15 @@ function buildFields(group, r) {
         dim();
         cmp();
         num('stacks', '比较数值');
+        break;
+      case 'targetCompare':
+        select('attrType', '比较属性', 'compareAttr');
+        select('comparison', '自己相对目标', 'targetRelation');
+        if (canScaleGap(r)) checkbox('perEach', '按差值计算');
+        if (scalesGap(r)) {
+          num('gapStep', '每 N 点差值', 1);
+          per();
+        }
         break;
       case 'baseAttr':
         select('attrType', '属性', 'attr');
@@ -162,8 +186,7 @@ function buildFields(group, r) {
       select('attrType', '属性', 'attr');
       num('stacks', '扣除数值', 1);
     } else if (t === 'discard') {
-      select('discardMode', '丢弃方式', 'discard');
-      if (r.discardMode === 'level') text('discardLevel', '技能等级', '如 2 或 2/3');
+      discard();
     } else if (t === 'random') {
       checkbox('perEach', '按可支付次数重复');
       if (r.perEach) per();
@@ -181,17 +204,15 @@ function buildFields(group, r) {
         }
       }
       if (each || !r.consumeAll || includes('field sin', r.target))
-        num(
-          'stacks',
-          (each ? '每 N ' : '') +
-            (r.target === 'sin' ? '点数' : each && r.perNDim === 'intensity' ? '强度' : '层数'),
-          each ? 1 : 0,
-        );
+        num('stacks', each ? '每 N ' + costUnit(r) : costUnit(r) + '数', each ? 1 : 0);
       if (each) per();
     }
   } else {
     if (!includes('useSkill diceTypeChg relatedSkillConvert fieldResource rangeChg noClashChg', t)) target();
     switch (t) {
+      case 'discard':
+        discard();
+        break;
       case 'addBuff':
       case 'removeBuff':
         if (t === 'addBuff') select('round', '生效回合', 'round');
@@ -285,6 +306,11 @@ function describe(group, r) {
   const cmp = symbols[r.comparison];
   const pool = () => r.pool.map((e) => buffText(e.buff)).join('、');
   const val = txt(r.value);
+  const discard = () => {
+    if (r.discardMode === 'another') return '另一张技能';
+    if (r.discardMode === 'reserve') return '预备区的技能';
+    return ' Lv.' + txt(r.discardLevel).replace(/[、，,\s/]+/g, ' 或 Lv.') + ' 的技能';
+  };
   const skillLevel = r.skillLevel !== '0' ? ' Lv.' + r.skillLevel : '';
   if (group === 'preconditions') {
     switch (t) {
@@ -305,6 +331,13 @@ function describe(group, r) {
           ' ' +
           r.stacks
         );
+      case 'targetCompare': {
+        const subject = '你的' + label('compareAttr', r.attrType);
+        const relation = label('targetRelation', r.comparison) + '目标';
+        return scalesGap(r)
+          ? subject + '每' + relation + ' ' + txt(r.gapStep) + ' 点' + times
+          : subject + relation;
+      }
       case 'baseAttr':
         return (
           who +
@@ -354,13 +387,7 @@ function describe(group, r) {
   if (group === 'costs') {
     const actor = r.target === 'self' ? '' : who;
     if (t === 'attribute') return actor + '消耗 ' + r.stacks + ' 点' + label('attr', r.attrType);
-    if (t === 'discard')
-      return (
-        actor +
-        '丢弃' +
-        (r.discardMode === 'level' ? ' Lv.' + txt(r.discardLevel) : label('discard', r.discardMode)) +
-        '技能'
-      );
+    if (t === 'discard') return actor + '丢弃' + discard();
     if (t === 'random')
       return actor + '从' + pool() + '中随机消耗一项' + (r.perEach ? '，可重复' + times : '');
     const resource =
@@ -369,10 +396,20 @@ function describe(group, r) {
         : r.target === 'sin'
           ? label('sins', r.sinType) + '资源'
           : buffs;
-    const unit =
-      r.target === 'sin' ? ' 点 ' : t === 'perStack' && r.perNDim === 'intensity' ? ' 级 ' : ' 层 ';
+    const unit = costUnit(r);
+    if (t === 'perStack' && r.consumeAll) {
+      const owner = includes('field sin', r.target) ? '' : actor;
+      const dimension = includes('field sin', r.target) ? '' : r.perNDim === 'intensity' ? '强度' : '层数';
+      return (
+        owner + '消耗全部' + resource + dimension + '，每 ' + txt(r.stacks) + ' ' + unit + '计 1 倍' + times
+      );
+    }
     const qty =
-      t === 'forced' && !includes('field sin', r.target) ? (r.consumeAll ? '全部 ' : count) : r.stacks + unit;
+      t === 'forced' && !includes('field sin', r.target)
+        ? r.consumeAll
+          ? '全部 '
+          : count
+        : r.stacks + ' ' + unit + ' ';
     return (
       (includes('field sin', r.target) ? '' : actor) +
       (t === 'perStack' ? '每消耗 ' : '消耗 ') +
@@ -382,6 +419,8 @@ function describe(group, r) {
     );
   }
   switch (t) {
+    case 'discard':
+      return (r.target === 'self' ? '' : '令' + who) + '无条件丢弃' + discard();
     case 'addBuff':
       return (
         round +
@@ -434,12 +473,12 @@ function describe(group, r) {
     case 'fieldResource':
       return '场地「' + txt(r.fieldName) + '」层数 ' + val;
     case 'seismicBlast':
-      return '对' + who + '引爆震颤 ' + val + ' 次';
+      return '使' + who + '触发 ' + val + ' 次震颤引爆';
     default:
       return (
-        who +
-        '的' +
-        label('effects', t).replace('调整', '') +
+        (t === 'baseValue' && r.target === 'self'
+          ? '本骰基础值'
+          : who + '的' + label('effects', t).replace('调整', '')) +
         (/^[+\-＋]/.test(r.value) ? ' ' : '变为 ') +
         val
       );

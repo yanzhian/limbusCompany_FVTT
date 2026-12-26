@@ -45,7 +45,7 @@ const opts = {
       ['回合开始时', '回合开始时', '', 'clock'],
       ['回合结束时', '回合结束时', '', 'clock'],
       ['受到伤害时', '受到伤害时', '', 'shield'],
-      ['反应', '反应', '', 'switch'],
+      ['反应', '反应', '需设置至少一条前置条件', 'switch'],
       ['丢弃时', '丢弃时', '', 'trash'],
     ],
     状态: [
@@ -79,6 +79,7 @@ const opts = {
       ['rangeChg', '范围修改', '更改已装备武器的攻击方式'],
     ],
     技能与卡片: [
+      ['discard', '丢弃技能', '无条件丢弃，没有可丢弃的技能也继续结算', 'trash'],
       ['useSkill', '使用技能', '按技能名称或标签与等级检索'],
       ['relatedSkillConvert', '相关技能转换', '替换技能槽中的当前技能'],
       ['panicCardSwap', '替换恐慌卡'],
@@ -92,6 +93,7 @@ const opts = {
       ['buffCompare', 'BUFF 数值比较', '可选多个状态求和'],
     ],
     角色: [
+      ['targetCompare', '与目标比较', '比较双方的速度值、行动值、生命值或理智值，可按差值计算倍数', 'switch'],
       ['baseAttr', '基础属性', '生命值、理智值或行动值'],
       ['background', '背景', '按名称或标签匹配'],
       ['equipped', '已装备', '按名称、标签或分类检索'],
@@ -113,7 +115,7 @@ const opts = {
     ['perStack', '按量消耗', '按实际消耗次数计算倍数'],
     ['random', '随机消耗', '从可支付的候选中抽取'],
     ['attribute', '基础属性', '扣除生命值、理智值或行动值'],
-    ['discard', '丢弃技能', '指定等级或来源'],
+    ['discard', '丢弃技能', '作为消耗，需要有符合条件的技能'],
   ]),
   target: grouped({
     单体: [
@@ -136,6 +138,13 @@ const opts = {
     ['本回合', '本回合', '', 'clock'],
     ['下回合', '下回合', '', 'clock'],
     ['本回合和下回合', '本回合和下回合', '', 'clock'],
+  ]),
+  targetRelation: simple([
+    ['gt', '高于'],
+    ['lt', '低于'],
+    ['eq', '等于'],
+    ['gte', '不低于'],
+    ['lte', '不高于'],
   ]),
   compare: simple(
     Object.entries(symbols).map(([key, s], i) => [
@@ -216,6 +225,7 @@ const opts = {
     ['perEncounter', '每次遭遇战'],
   ]),
 };
+opts.compareAttr = [{ key: 'speed', label: '速度值' }, ...opts.attr];
 opts.source = opts.target.concat(
   grouped({
     资源: [

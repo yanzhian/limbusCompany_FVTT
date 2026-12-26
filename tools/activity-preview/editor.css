@@ -494,6 +494,10 @@ h2 {
   border-radius: 2px;
   white-space: nowrap;
 }
+.preconditions:has(.required) .values > .add {
+  color: #ffce7d;
+  border-color: #c68a40;
+}
 .stephead .required {
   color: #ffce7d;
   border-color: #986331;
@@ -516,8 +520,7 @@ h2 {
     700 15px/1 Georgia,
     serif;
 }
-.trigger .diamond,
-.effects .diamond {
+.stephead:has(.required) .diamond {
   border-color: #f1ba67;
   background: linear-gradient(135deg, #99632b, #4b2c0c);
   color: #ffe7b1;
@@ -745,6 +748,21 @@ h2 {
   padding: 0 6px;
   font-size: 13px;
 }
+.caption:has(.consume-all) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 4px;
+}
+.consume-all {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #e5bf8c;
+  white-space: nowrap;
+}
+.consume-all input,
 .toggle input {
   accent-color: #eca954;
 }
@@ -1245,4 +1263,16 @@ footer {
   grid-column: 1/-1;
   color: #c19f71;
   font-size: 12px;
+}
+
+@media (min-width: 676px) {
+  #form:has(.row + .row) .step {
+    min-height: 52px;
+    padding-block: 7px;
+  }
+  .grid:has([data-field$='.discardLevel']) .discard-hint {
+    grid-column: 2/-1;
+    align-self: end;
+    padding-bottom: 2px;
+  }
 }
