@@ -352,3 +352,39 @@ test("快捷栏保留负号，理智从负到正显示红灰蓝三种底色", as
     assert.equal(data.sanColor, color);
   }
 });
+
+test("快捷栏缺失图标路径时按完整名称和类型解析，兼容中点、加号与旧版混乱", async t => {
+  const { existsSync } = await import("node:fs");
+  const { resolveBuffMeta } = await import("../module/sheets/item-sheet.mjs");
+  const config = globalThis.CONFIG, game = globalThis.game;
+  t.after(() => { globalThis.CONFIG = config; globalThis.game = game; });
+  globalThis.CONFIG = {};
+  globalThis.game = { user: {} };
+  const hud = new BottomHUD();
+  const buffs = [
+    { type: "mourningAmmo", name: "生蝶·亡蝶", intensity: 10, stacks: 10 },
+    { type: "custom", name: "再次装填 ・ 生蝶 • 亡蝶", icon: "" },
+    { type: "chaos_plus", name: "陷入混乱+", icon: "" },
+    { type: "chaos", name: "陷入混乱＋＋", icon: "systems/limbusCompany_FVTT/assets/icons/Buff_icon/陷入混乱.webp" },
+    { type: "slashPowerUp", name: "斩击威力提升" },
+    { type: "charge", name: "充能" },
+    { type: "custom", name: "客制+效果", icon: "worlds/demo/buff.webp" },
+    { type: "charge", name: "充能", whenAdded: "下回合" },
+  ];
+  const before = structuredClone(buffs);
+  hud._actor = { id: "actor", items: [], system: { buffs } };
+  const { buffSlots } = await hud.getData();
+  const active = buffSlots.filter(slot => slot.buff);
+  assert.equal(active.length, 7);
+  const names = ["生蝶·亡蝶", "再次装填·生蝶·亡蝶", "陷入混乱+", "陷入混乱++", "斩击威力提升", "充能"];
+  for (const [index, name] of names.entries()) {
+    const { icon } = active[index];
+    assert.equal(icon, resolveBuffMeta(name).icon);
+    assert.ok(icon.endsWith(encodeURIComponent(name) + ".webp"));
+    assert.ok(existsSync(new URL(icon.replace("systems/limbusCompany_FVTT/", "../"), import.meta.url)));
+  }
+  assert.equal(resolveBuffMeta("陷入混乱%2B%2B").icon, active[3].icon);
+  assert.equal(resolveBuffMeta("charge").label, "充能");
+  assert.equal(active[6].icon, "worlds/demo/buff.webp");
+  assert.deepEqual(buffs, before);
+});

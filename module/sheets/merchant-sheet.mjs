@@ -1,3 +1,4 @@
+import { hideMissingBuffIcons } from "../helpers/buff-display.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * merchant-sheet.mjs — 商人（网格版）
@@ -372,6 +373,7 @@ export class LimbusMerchantSheet extends ActorSheet {
 
   activateListeners(html) {
     super.activateListeners(html);
+    hideMissingBuffIcons(html[0]);
 
     const isGM = game.user.isGM;
 

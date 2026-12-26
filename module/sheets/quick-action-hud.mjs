@@ -15,51 +15,15 @@ import { isUnit } from "../helpers/actor-types.mjs";
 import { SANITY, sanityColors } from "../helpers/sanity.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
 import { CombatBag } from "../helpers/combat-bag.mjs";
-import { CustomBuffRegistry } from "../helpers/custom-buffs.mjs";
+import { hideMissingBuffIcons, resolveBuffMeta } from "../helpers/buff-display.mjs";
 import { refreshReadySlots } from "../helpers/ready-sparkle.mjs";
 import { closeTitleCardUnlessLocked, toggleTitleCardLock,
          attachHoverableTitleCard, buildBuffTitleCard } from "./item-sheet.mjs";
 
 /* ─── 常量 ────────────────────────────────────────────────────────────────── */
 
-const BUFF_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-const BUFF_ICON_MAP  = {
-  strong:        "强壮.webp",        weak:          "虚弱.webp",
-  endure:        "忍耐.webp",        breach:        "破绽.webp",
-  swift:         "迅捷.webp",        bind:          "束缚.webp",
-  guard:         "守护.webp",        fragile:       "易损.webp",
-  clashPowerUp:  "拼点威力提升.webp", clashPowerDown:"拼点威力降低.webp",
-  atkLevelUp:    "攻击等级提升.webp", atkLevelDown:  "攻击等级降低.webp",
-  defLevelUp:    "防御等级提升.webp", defLevelDown:  "防御等级降低.webp",
-  burn:          "烧伤.webp",        bleed:         "流血.webp",
-  tremor:        "震颤.webp",        rupture:       "破裂.webp",
-  sinking:       "沉沦.webp",        breathing:     "呼吸法.webp",
-  charge:        "充能.webp",        chaos:         "陷入混乱.webp",
-  panic:         "陷入恐慌.webp",
-};
-
-function _buffIcon(type, fallback = "") {
-  return BUFF_ICON_MAP[type] ? (BUFF_ICON_BASE + BUFF_ICON_MAP[type]) : (fallback || "");
-}
-
 function _buffLabel(type) {
-  const labels = {
-    strong:"强壮", weak:"虚弱", endure:"忍耐", breach:"破绽",
-    swift:"迅捷", bind:"束缚", guard:"守护", fragile:"易损",
-    clashPowerUp:"拼点威力提升", clashPowerDown:"拼点威力降低",
-    atkLevelUp:"攻击等级提升",   atkLevelDown:"攻击等级降低",
-    defLevelUp:"防御等级提升",   defLevelDown:"防御等级降低",
-    burn:"烧伤", bleed:"流血", tremor:"震颤", rupture:"破裂",
-    sinking:"沉沦", breathing:"呼吸法", charge:"充能",
-    chaos:"陷入混乱", panic:"陷入恐慌", custom:"自定义",
-  };
-  return labels[type] ?? type;
-}
-
-function _buffIconPath(type, name = "") {
-  if (BUFF_ICON_MAP[type]) return BUFF_ICON_BASE + BUFF_ICON_MAP[type];
-  const customName = name || type;
-  return customName ? `${BUFF_ICON_BASE}Custom_buffs/${customName}.webp` : "";
+  return type === "custom" ? "自定义" : resolveBuffMeta(type).label;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -312,11 +276,12 @@ export class QuickActionHUD extends Application {
       : Math.ceil(activeBuffs.length / QA_BUFF_PER_ROW) * QA_BUFF_PER_ROW;
     const buffSlots = Array.from({ length: slotCount }, (_, i) => {
       const buff = activeBuffs[i] ?? null;
-      const handler = buff ? CustomBuffRegistry.get(buff.type) : null;
+      const meta = buff && resolveBuffMeta(buff);
       return {
         index: i, buff,
-        icon:        buff ? _buffIcon(buff.type, buff.icon) : "",
-        description: handler?.description ?? "",
+        label: buff?.name || meta?.label || "",
+        icon: meta?.icon ?? "",
+        description: meta?.description ?? "",
       };
     });
 
@@ -436,6 +401,7 @@ export class QuickActionHUD extends Application {
 
   activateListeners(html) {
     super.activateListeners(html);
+    hideMissingBuffIcons(html[0]);
     this._replaySlotSlide(html);
 
     // ── 【大招就绪】星芒：技能槽与 EGO 槽都参与 ───────────────────────────
@@ -1083,7 +1049,7 @@ export class QuickActionHUD extends Application {
             const stacks    = parseInt(html.find("[name='stacks']").val())    || 0;
             const name      = type === "custom" ? (custom || "自定义") : _buffLabel(type);
             await actor.addBuff({ type, name, intensity, stacks, whenAdded,
-              icon: _buffIconPath(type, name) });
+              icon: resolveBuffMeta({ type, name }).icon });
           },
         },
         cancel: { label: "取消" },

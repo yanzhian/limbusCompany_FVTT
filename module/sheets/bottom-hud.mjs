@@ -1,3 +1,4 @@
+import { hideMissingBuffIcons } from "../helpers/buff-display.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
 import { markup, buildSeal, progress, renderSegments, updateMarkup } from "./bottom-hud-art.mjs";
 import { SinResourceHUD } from "../helpers/sin-resource-hud.mjs";
@@ -262,16 +263,17 @@ export class BottomHUD extends QuickActionHUD {
     q("panic").lastElementChild.textContent = data.panicFear;
     q("turnZone").toggleAttribute("hidden", !data.isMyTurn);
     if (!this._refill) this._paintSkills(data);
-    const badges = data.buffSlots.filter(b=>b.buff).map(({buff,icon})=>{
-      const name = Array.from(buff.name ?? buff.type).slice(0,5);
+    const badges = data.buffSlots.filter(b=>b.buff).map(({buff,icon,label})=>{
+      const name = Array.from(label).slice(0,5);
       const count = n => `<small style="--digits:${String(n).length}">${Number(n)}</small>`;
-      return `<button class="effect" data-buff-name="${escape(buff.name)}">
-        <img src="${escape(icon)}" alt="">${buff.intensity>0 ? count(buff.intensity) : ""}${count(buff.stacks??0)}
+      return `<button class="effect" data-buff-name="${escape(label)}">
+        ${icon ? `<img data-buff-icon src="${escape(icon)}" alt="">` : ""}${buff.intensity>0 ? count(buff.intensity) : ""}${count(buff.stacks??0)}
         <b style="--letters:${name.length}">${escape(name.join(""))}</b></button>`;
     });
     const lines = [];
     for (let i=0;i<badges.length;i+=8) lines.push(`<div class="effect-line">${badges.slice(i,i+8).join("")}</div>`);
     if (updateMarkup(q("statuses"),lines.join(""))) {
+      hideMissingBuffIcons(q("statuses"));
       this._buffCardCtrls.forEach(c=>c.close?.());
       this._buffCardCtrls = Array.from(q("statuses").querySelectorAll("button"), el=>
         attachHoverableTitleCard(el,()=>buildBuffTitleCard(el.dataset.buffName)));

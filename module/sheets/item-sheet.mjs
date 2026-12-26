@@ -19,6 +19,7 @@ import { ClashManager } from "../helpers/clash.mjs";
 import { SKILLBOOK_MAX_SLOTS, buildDiceFormula } from "../documents/item.mjs";
 import { CustomBuffRegistry, normalizeBuffType } from "../helpers/custom-buffs.mjs";
 import { linkifyHtml } from "../helpers/linkify.mjs";
+import { hideMissingBuffIcons, resolveBuffMeta } from "../helpers/buff-display.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { openRecipeEditor, makeBlankRecipe } from "../helpers/recipe-editor.mjs";
 import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem } from "../helpers/container-rules.mjs";
@@ -63,6 +64,9 @@ const _hasActiveGM = () => game.users?.some(u => u.isGM && u.active) ?? false;
  */
 let _activityClipboard = null;
 
+export { resolveBuffMeta };
+const ITEM_SIZE = { width: 460, height: 500 };
+
 export class LimbusItemSheet extends ItemSheet {
 
   /** 当前 sheet 绑定的所有 Title 卡 hover controller（activateListeners 时填充） */
@@ -89,8 +93,7 @@ export class LimbusItemSheet extends ItemSheet {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       classes:  ["limbuscompany", "sheet", "item", "lc-item-ui"],
-      width:    460,
-      height:   500,
+      ...ITEM_SIZE,
       tabs:     [],
       resizable: true,
       // 卡内任意改动都会重渲染，需保留正文滚动位置，否则会回滚置顶
@@ -723,7 +726,10 @@ export class LimbusItemSheet extends ItemSheet {
   activateListeners(html) {
     const root = html[0];
     const form = root.matches("form.item-sheet") ? root : root.querySelector("form.item-sheet");
-    if (form) decorateItemButtons(form);
+    if (form) {
+      decorateItemButtons(form);
+      hideMissingBuffIcons(form);
+    }
     super.activateListeners(html);
 
     // 使用原有操作节点，保留 V1 的监听和窗口拖动。标题栏会在 render 钩子里合并。
@@ -1090,15 +1096,22 @@ export class LimbusItemSheet extends ItemSheet {
   /* ─── 锁切换 ────────────────────────────────────────────────────────────── */
 
   async _onToggleLock(event) {
-    // 变更：不在锁切换时强制提交，避免锁定流程触发二次回写（导致抗性回退）
+    // 只切换编辑状态，不重复提交表单。
     this.isLocked = !this.isLocked;
-    console.warn("[LimbusItemSheet][lock-toggle]", {
-      itemId: this.item.id,
-      itemName: this.item.name,
-      nowLocked: this.isLocked,
-      subtype: this.item.system.subtype,
-      resistance: this.item.system.resistanceAdj,
-    });
+    const pos = this.position;
+    if (pos && this.element?.[0]?.querySelector(".item-desc-block")) {
+      const { width, height } = pos;
+      // 只放大未手动调整过的默认窗口。交给 Foundry 限制坐标并保留原生拖拽。
+      if (!this.isLocked && width === ITEM_SIZE.width && height === ITEM_SIZE.height) {
+        const size = { width: Math.min(536, window.innerWidth), height: Math.min(720, window.innerHeight) };
+        this._descriptionSize = { original: { width, height }, ...size };
+        this.setPosition(size);
+      } else if (this.isLocked && this._descriptionSize) {
+        const edit = this._descriptionSize;
+        if (width === edit.width && height === edit.height) this.setPosition(edit.original);
+        this._descriptionSize = null;
+      }
+    }
     this.render(false);
   }
 
@@ -2258,53 +2271,6 @@ export function buildItemTitleCard(item) {
 }
 
 /**
- * 解析 BUFF 名称/type → { type, label, icon, description }。
- * 优先按 CustomBuffRegistry 精确 type 匹配，其次按显示名称模糊匹配已注册自定义 BUFF，
- * 最后回退标准 BUFF_TYPES/BUFF_DESCRIPTIONS。图标路径规则与 ClashManager._addBuff 一致：
- * 自定义注册 BUFF 放在 Custom_buffs/ 子目录，标准 BUFF 直接放在 Buff_icon/ 下。
- * @param {string} nameOrType  物品描述【】里写的文字，可以是 type 或中文显示名
- * @returns {{type:string,label:string,icon:string,description:string}}
- */
-export function resolveBuffMeta(nameOrType) {
-  const cfg = CONFIG.LIMBUSCOMPANY ?? {};
-  // 优先按中文显示名反查 type key（描述文本里写的通常是"流血"而非"bleed"），
-  // 找不到再退回 normalizeBuffType（兼容直接写 type key 的情况）
-  const labelToKey = _buffLabelToKey(cfg);
-  const type = labelToKey[nameOrType] ?? normalizeBuffType(nameOrType, nameOrType);
-
-  const iconBase = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-  const custom = CustomBuffRegistry.get(type);
-  if (custom) {
-    return {
-      type,
-      label:       custom.label ?? type,
-      icon:        `${iconBase}Custom_buffs/${custom.label ?? type}.webp`,
-      description: custom.description ?? "",
-    };
-  }
-
-  const knownLabel = _buffLabelMap()[type];
-  if (knownLabel) {
-    // 标准/特殊 BUFF：图标在 Buff_icon/ 根目录，说明文字来自 BUFF_DESCRIPTIONS
-    return {
-      type,
-      label:       knownLabel,
-      icon:        `${iconBase}${knownLabel}.webp`,
-      description: cfg.BUFF_DESCRIPTIONS?.[type] ?? "",
-    };
-  }
-
-  // 既不在 CustomBuffRegistry，也不在标准 BUFF_TYPES 里 → 视为「计数 BUFF」
-  // （只用于层数计数，没有独立效果逻辑），图标仍从 Custom_buffs/ 子目录找
-  return {
-    type,
-    label:       nameOrType,
-    icon:        `${iconBase}Custom_buffs/${nameOrType}.webp`,
-    description: "计数 BUFF：仅记录层数，无独立效果逻辑",
-  };
-}
-
-/**
  * 构建 BUFF Title 卡（图标+名字 / 金色渐变分割线 / 说明文字）。
  * @param {string} nameOrType
  * @returns {jQuery}
@@ -2316,7 +2282,7 @@ export function buildBuffTitleCard(nameOrType) {
     : "（暂无说明）";
   return _wireCardInteractivity($(`<div class="limbus-title-card limbus-buff-title-card">
     <div class="btc-header">
-      <img class="btc-icon" src="${_esc(meta.icon)}" alt="${_esc(meta.label)}">
+      ${meta.icon ? `<img class="btc-icon" data-buff-icon src="${_esc(meta.icon)}" alt="">` : ""}
       <span class="btc-name">${_esc(meta.label)}</span>
     </div>
     <div class="btc-divider"></div>
@@ -2441,6 +2407,7 @@ function _wireCardDrag(card) {
 
 function _wireCardInteractivity(card) {
   if (!card?.length) return card;
+  hideMissingBuffIcons(card[0]);
   card.css("pointer-events", "auto");
 
   card.on("mousedown", (ev) => {

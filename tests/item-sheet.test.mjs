@@ -78,3 +78,24 @@ test("低于现有数量、非正整数上限、超额改数量都拒绝，不�
     assert.equal(s.item.system.quantity, 4);
   }
 });
+
+test("默认窗口解锁后给简介留出高度，重新锁定恢复原尺寸，手动调过的窗口不跳回", async t => {
+  const old = globalThis.window;
+  t.after(() => { globalThis.window = old; });
+  globalThis.window = { innerWidth: 1280, innerHeight: 900 };
+  const s = sheet();
+  s.position = { width: 460, height: 500 };
+  s.element = [{ querySelector: selector => selector === ".item-desc-block" }];
+  s.setPosition = size => Object.assign(s.position, size);
+  await s._onToggleLock();
+  assert.deepEqual(s.position, { width: 536, height: 720 });
+  await s._onToggleLock();
+  assert.deepEqual(s.position, { width: 460, height: 500 });
+  window.innerHeight = 640;
+  await s._onToggleLock();
+  assert.equal(s.position.height, 640);
+  s.setPosition({ width: 710, height: 620 });
+  await s._onToggleLock();
+  await s._onToggleLock();
+  assert.deepEqual(s.position, { width: 710, height: 620 });
+});
