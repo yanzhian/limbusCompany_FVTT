@@ -8426,16 +8426,20 @@ input.item-piles-quantity {
 .desc-buff-chip {
   color: #E5B681; cursor: help; font-weight: bold;
 }
-/* 描述中的 BUFF 与正文同一行。只修改展示节点，不碰富文本输入。 */
+/* FVTT 的通用图片样式可能将 img 设为块级。图标和名称作为一个行内整体换行。 */
 .desc-buff-chip:has(> .desc-buff-icon) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 1.35;
   white-space: nowrap;
 }
 .desc-buff-chip > img.desc-buff-icon {
+  flex: none;
   width: 1.35em;
   height: 1.35em;
   margin: 0 .2em 0 .08em;
   object-fit: contain;
-  vertical-align: -.32em;
   border: none;
   box-shadow: none;
   pointer-events: none;
