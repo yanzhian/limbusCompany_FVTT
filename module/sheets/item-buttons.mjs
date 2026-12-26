@@ -96,3 +96,5 @@ export function decorateItemButtons(root, canPaste) {
     }
   }
 }
+
+export { paths, icon };

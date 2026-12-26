@@ -353,11 +353,6 @@
       {{!-- ── 分割线 ──────────────────────────────────────────────── --}}
       <div class="equip-divider"></div>
 
-      {{!-- ── 活动编辑器（展开时显示在底部上方） ────────────────── --}}
-      {{#if activitiesExpanded}}
-        {{> systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs}}
-      {{/if}}
-
       {{#if vfxExpanded}}
         <section class="activity-editor-panel skill-vfx-panel">
           <div class="activity-editor-header">特效编辑器 · 仅此技能</div>
@@ -405,7 +400,7 @@
   <div class="item-sheet-footer">
     <div class="footer-actions">
       <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
-      <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+      {{> systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs}}
       <button type="button" class="vfx-edit-toggle sheet-btn" aria-expanded="{{vfxExpanded}}">特效管理器 {{#if vfxExpanded}}▼{{else}}▲{{/if}}</button>
     </div>
   </div>

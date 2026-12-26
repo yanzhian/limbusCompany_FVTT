@@ -126,6 +126,8 @@ function render(scroll = 'keep') {
     const h = ($('.rewards-scroll', root) ?? $('.equip-body', root))?.scrollTop || 0;
     const intro = $('.background-sheet :is(.item-desc-display,.editor-sample)', root)?.scrollTop || 0;
     root.innerHTML = html;
+    // 旧按钮对照样稿保留折叠示例。新版编辑器由 tools/activity-preview 单独构建。
+    if (data.activitiesExpanded) $('.equip-body', root)?.insertAdjacentHTML('beforeend', previewActivities(data));
     root.classList.toggle('item-sheet-locked', locked);
     if (modern) {
       decorateItemButtons(root, !!copy);

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>次元斩 · 效果触发编辑器</title>
+    <title>效果触发编辑器</title>
     <!-- CSS -->
   </head>
   <body>
@@ -28,6 +28,13 @@
         <aside id="rail">
           <div id="identity"></div>
           <div class="list-title">触发规则 <span id="qty"></span><i class="rule"></i></div>
+          <input
+            type="search"
+            id="filter"
+            aria-label="搜索规则名称或触发时机"
+            placeholder="搜索规则名称或触发时机"
+            autocomplete="off"
+          />
           <div id="library"></div>
           <div id="addbar">
             <button class="ib-action" type="button" data-act="create">

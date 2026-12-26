@@ -1458,7 +1458,9 @@ export class ClashManager {
    * @param {object} [ctx._fireCounts]  每轮次数计数器（调用方传入同一对象以跨 trigger 共享）
    */
   static async _applyActivities(item, trigger, ctx = {}) {
-    const acts = item?.system?.activities;
+    // 反应仅结算已确认的这一条。使用真实物品，保留训练形态、消耗和临时改骰。
+    const reaction = trigger === "反应" ? ctx._reaction : null;
+    const acts = reaction ? [reaction.act] : item?.system?.activities;
     if (!Array.isArray(acts) || acts.length === 0) return;
 
     const owner  = ctx.owner  ?? ctx.atkActor ?? null;
@@ -1493,6 +1495,7 @@ export class ClashManager {
       // 兼容 V1（单对象 precondition）和 V2（数组 preconditions）
       const preconditions = Array.isArray(act.preconditions) ? act.preconditions
         : (act.precondition ? [act.precondition] : []);
+      if (trigger === "反应" && !preconditions.some(pre => pre?.type || pre?.buff)) continue;
       let precondFail = false;
       // 每类前置条件按 floor(层数/N) 计算倍数，传递给后续效果（与 cost.type==="perStack" 共用倍数变量）
       // 多个「每」前置是 AND 关系：都要满足才触发，倍数取其中最小的那个
@@ -1500,6 +1503,14 @@ export class ClashManager {
       let precondMultiplier = 1;
       for (const pre of preconditions) {
         if (!pre) continue;
+        if (pre.type === "targetCompare") {
+          const times = ClashManager._targetCompareTimes(pre, owner, other);
+          if (!times) { precondFail = true; break; }
+          if (pre.perEach && ["gt", "lt"].includes(pre.comparison)) perMultipliers.push(times);
+          continue;
+        }
+        // 反应其余条件已在弹窗前按触发该反应的技能和攻守方检查。
+        if (reaction) continue;
 
         // ── category 类型：检查"本次由 owner 实际使用的技能"的分类 ──────
         // 注意：该 Activity 可能挂在装备/被动物品上（通过 _applyActivitiesAndEquip 的
@@ -1720,11 +1731,10 @@ export class ClashManager {
       // 冻结表挂在 ctx 上而不是这条 activity 的局部变量：同一次结算里
       // 「丢弃 Lv.1」「丢弃 Lv.2」常常被拆成两条独立 activity（缺一张时另一张
       // 仍要能丢），局部变量会让第二条重新拿到 [0,1]，刚补位上来的牌又变成合法目标。
-      ctx._declActiveExec  ??= [0, 1];
-      ctx._declReserveExec ??= [2];
+      const declared = ClashManager._discardSlots(ctx, owner);
       // 预检查在真丢之前按顺序模拟，用的是执行表的副本
-      let declaredActive  = [...ctx._declActiveExec];
-      let declaredReserve = [...ctx._declReserveExec];
+      let declaredActive  = [...declared.active];
+      let declaredReserve = [...declared.reserve];
       for (const cost of costs) {
         if (!cost) continue;
         if (cost.type === "attribute") {
@@ -1825,12 +1835,16 @@ export class ClashManager {
         if (forcedFail) break;
       }
       if (forcedFail) continue;
+      if (reaction) {
+        // 消耗校验通过后、发起嵌套对抗前记账，避免递归触发与重复扣次数。
+        await ClashManager._bumpLimit(act, item, owner);
+        await ClashManager._sendReactionCard(owner, item, act);
+      }
 
       // 倍数默认取自「每」前置条件；若另有 perStack 消耗，消耗算出的倍数一并参与，
       // 全部取最小——前置与消耗都是"必须同时成立"的条件，能跑几倍看最紧的那一个
       const costMultipliers = [];
       let perStackMultiplier = precondMultiplier;
-      let _discardedItemId = null;
       for (const cost of costs) {
         if (!cost) continue;
         if (cost.type === "random") {
@@ -1871,46 +1885,8 @@ export class ClashManager {
           // 只有【每】模式才把次数当倍数用；普通随机消耗照旧不影响倍数
           if (rndPerEach) costMultipliers.push(rndTimes.length ? Math.min(...rndTimes) : 0);
         } else if (cost.type === "discard") {
-          const ownerSheet = owner?.sheet;
-          if (ownerSheet?._discardCombatSkill) {
-            const mode  = cost.discardMode ?? "level";
-            const level = cost.discardLevel ?? 1;
-            const currentId = ctx._currentItemId ?? item?.id ?? "";
-            const { discardedIds = [], slotIndices = [] } =
-              await ownerSheet._discardCombatSkill(mode, level, currentId,
-                mode === "reserve" ? ctx._declReserveExec : ctx._declActiveExec);
-            for (const idx of [...slotIndices].reverse()) {
-              ctx._declActiveExec  = ClashManager._shiftDeclaredIdx(ctx._declActiveExec,  idx);
-              ctx._declReserveExec = ClashManager._shiftDeclaredIdx(ctx._declReserveExec, idx);
-            }
-            // 日志：丢弃是「只填消耗、不填效果」也能成立的一条 activity，
-            // 不记一行的话卡面上什么都看不到，出问题根本无从查起
-            const names = discardedIds
-              .map(id => owner?.items?.get?.(id))
-              .filter(Boolean)
-              .map(it => `Lv.${it.system?.level ?? "?"}【${it.name}】`);
-            const modeLabel = mode === "another" ? "另一个"
-              : mode === "reserve" ? "预备区" : `Lv.${level}`;
-            msgs.push(names.length
-              ? `消耗：丢弃${names.join("、")}。`
-              : `消耗：丢弃（${modeLabel}）——没有可丢弃的技能。`);
-
-            const discardedId = discardedIds[0] ?? null;
-            _discardedItemId = discardedId;
-            // 触发被丢弃技能的【丢弃时】活动——两张一起丢时也只触发一次
-            if (discardedId) {
-              const discardedItem = owner.items.get(discardedId);
-              if (discardedItem) {
-                await ClashManager._applyActivities(discardedItem, "丢弃时", {
-                  owner,
-                  atkActor: ctx.atkActor ?? owner,
-                  defActor: ctx.defActor ?? (other ?? owner),
-                  _fireCounts: ctx._fireCounts ?? {},
-                  _actMsgs:   ctx._actMsgs   ?? [],
-                });
-              }
-            }
-          }
+          const result = await ClashManager._discardSkills(owner, cost, ctx, item, other);
+          msgs.push(`消耗：${result}`);
           continue;
         } else if (cost.type === "attribute") {
           // 消耗基础属性
@@ -1932,7 +1908,7 @@ export class ClashManager {
           if (cost.type === "perStack") {
             // 每：与前置条件的"每"一致——维度可选层数（默认，向下兼容旧数据）或强度，
             // 每 N 为 1 倍，倍数 = floor(数值/N)，可选最大倍数上限（maxTimes，0=无限），
-            // 只消耗 倍数×N（如"每消耗4级【呼吸法】"应选强度维度）
+            // 默认只扣整份。全部消耗时扣光所选维度，包括余量和超出上限的部分。
             // 群体目标时逐个扣（与预检查"人人都要够"保持一致），
             // 倍数取所有目标里最小的那个——扣得最少的人决定这次能跑几倍
             const dim = cost.perNDim === "intensity" ? "intensity" : "stacks";
@@ -1943,13 +1919,10 @@ export class ClashManager {
               const have     = dim === "intensity" ? (existing?.intensity ?? 0) : (existing?.stacks ?? 0);
               let   times    = Math.floor(have / n);
               if ((cost.maxTimes ?? 0) > 0) times = Math.min(times, cost.maxTimes);
-              // 不足 1 倍时 times = 0：什么都不扣（也不再让整条 Activity 失败）
-              if (times > 0) {
-                if (dim === "intensity") {
-                  await ClashManager._reduceBuffIntensity(tgt, costBuffType, times * n);
-                } else {
-                  await ClashManager._reduceBuffStacks(tgt, costBuffType, times * n);
-                }
+              const amount = cost.consumeAll ? have : times * n;
+              if (amount > 0) {
+                if (dim === "intensity") await ClashManager._reduceBuffIntensity(tgt, costBuffType, amount);
+                else await ClashManager._reduceBuffStacks(tgt, costBuffType, amount);
               }
               each.push(times);
             }
@@ -1981,7 +1954,8 @@ export class ClashManager {
             const n     = Math.max(1, cost.stacks ?? 1);
             let   times = Math.floor(have / n);
             if ((cost.maxTimes ?? 0) > 0) times = Math.min(times, cost.maxTimes);
-            if (times > 0) await SinResourceHUD.consumeFieldResourceStacks(cost.fieldName, times * n);
+            const amount = cost.consumeAll ? have : times * n;
+            if (amount > 0) await SinResourceHUD.consumeFieldResourceStacks(cost.fieldName, amount);
             costMultipliers.push(times);
           } else if (cost.type !== "none") {
             await SinResourceHUD.consumeFieldResourceStacks(cost.fieldName, cost.stacks ?? 1);
@@ -1996,7 +1970,7 @@ export class ClashManager {
             const n     = Math.max(1, cost.value ?? 1);
             let   times = Math.floor(have / n);
             if ((cost.maxTimes ?? 0) > 0) times = Math.min(times, cost.maxTimes);
-            await consume(times * n);
+            await consume(cost.consumeAll ? have : times * n);
             costMultipliers.push(times);
           } else if (cost.type !== "none") {
             const need = cost.value ?? 1;
@@ -2021,6 +1995,10 @@ export class ClashManager {
 
       for (const eff of effects) {
         if (!eff?.type) continue;
+        if (reaction && eff.type === "useSkill") {
+          await ClashManager._useReactionSkill(eff, owner, reaction.attacker, reaction.defender);
+          continue;
+        }
         // 连击的第 2 次交锋起：改写技能本身的效果（骰数/面数/基础值/攻击容量/
         // 骰子类型）不再重复执行，否则每交锋一次就再加一遍，3d 会滚成 6d
         if (ctx._comboRound > 1 && ClashManager.COMBO_ONCE_EFFECTS.has(eff.type)) continue;
@@ -2045,6 +2023,12 @@ export class ClashManager {
 
         let descStr = "";
         switch (eff.type) {
+          case "discard": {
+            // 作为效果无需支付或预检查；无牌时继续其他效果。
+            const result = await ClashManager._discardSkills(effTgt, eff, ctx, item, effTgt === owner ? other : owner);
+            descStr = `【${effTgt.name}】${result}`;
+            break;
+          }
           case "addBuff": {
             const round = eff.round ?? "本回合";
             if (round === "本回合和下回合") {
@@ -2479,7 +2463,7 @@ export class ClashManager {
               // 非守备技能 → 弹出对抗发起窗口（仅限有 AP 的场景，AP 不足则跳过）
               const curAP = useTgt?.system?.ap?.value ?? 0;
               if (useTgt && curAP <= 0) await ClashManager._safeDocUpdate(useTgt, { "system.ap.value": 1 });
-              // reactTarget 预锁这次对抗打谁（与 _applyReactionEff 同名同义）：
+              // reactTarget 预锁这次对抗打谁（与 _useReactionSkill 同名同义）：
               //   attacker ＝本次结算的攻击方（如 [拼点失败] 时反打赢了自己的那个人）
               //   defender ＝本次结算的防守方（补刀友方正在打的目标）
               //   none / 不填 ＝不指定，谁都能响应
@@ -2511,7 +2495,7 @@ export class ClashManager {
       if (msgs.length > _msgMark) firedActs.push({ act, lines: msgs.slice(_msgMark) });
 
       // 记录触发次数（写入 actor flags 以实现跨 action 持久化）
-      if ((limitType === "perTurn" || limitType === "perEncounter") && limitCount > 0 && owner) {
+      if (!reaction && (limitType === "perTurn" || limitType === "perEncounter") && limitCount > 0 && owner) {
         const flagKey = limitType === "perTurn" ? "turnFireCounts" : "encounterFireCounts";
         const counts  = foundry.utils.deepClone(owner.getFlag?.("limbusCompany_FVTT", flagKey) ?? {});
         counts[actKey] = (counts[actKey] ?? 0) + 1;
@@ -2769,6 +2753,7 @@ export class ClashManager {
     const t   = eff.type;
     const tgt = eff.target === "self" ? "自己" : "目标";
     const buffName = eff.buff === "custom" ? (eff.buffCustom || "自定义") : ClashManager._buffLabel(eff.buff ?? "");
+    if (t === "discard") return `令${tgt}丢弃${ClashManager._discardLabel(eff)}技能`;
     if (t === "addBuff")    return `为${tgt}添加 ${eff.stacks ?? 1} 层 ${buffName}`;
     if (t === "removeBuff") return `移除${tgt}的${buffName}`;
     if (t === "hpAdj")    { const v = eff.value ?? eff.intensity ?? 0; return `${tgt}生命值 ${v >= 0 ? "+" : ""}${v}`; }
@@ -4837,6 +4822,43 @@ export class ClashManager {
     return list.filter(i => i !== removed).map(i => (i > removed ? i - 1 : i));
   }
 
+  static _discardLabel(rule) {
+    if (rule.discardMode === "another") return "另一张";
+    if (rule.discardMode === "reserve") return "预备区的";
+    return `Lv.${ClashManager._parseDiscardLevels(rule.discardLevel).join("/")} 的`;
+  }
+
+  /** 每位角色独立冻结槽位。消耗、效果及嵌套的「丢弃时」都共用，补位牌不再参与。 */
+  static _discardSlots(ctx, actor) {
+    ctx._discards ??= new Map();
+    if (!ctx._discards.has(actor)) ctx._discards.set(actor, { active: [0, 1], reserve: [2] });
+    return ctx._discards.get(actor);
+  }
+
+  static async _discardSkills(actor, rule, ctx, item, other) {
+    const own = actor === (ctx.owner ?? ctx.atkActor);
+    const slots = ClashManager._discardSlots(ctx, actor);
+    const mode = rule.discardMode ?? "level";
+    const current = own ? ctx._currentItemId ?? item?.id ?? "" : "";
+    const { discardedIds = [], slotIndices = [] } = await actor?.sheet?._discardCombatSkill?.(
+      mode, rule.discardLevel ?? 1, current,
+      mode === "reserve" ? slots.reserve : slots.active
+    ) ?? {};
+    for (const idx of [...slotIndices].reverse()) {
+      slots.active = ClashManager._shiftDeclaredIdx(slots.active, idx);
+      slots.reserve = ClashManager._shiftDeclaredIdx(slots.reserve, idx);
+    }
+    const cards = discardedIds.map(id => actor.items.get(id)).filter(Boolean);
+    if (!cards.length) return `丢弃（${ClashManager._discardLabel(rule)}技能）——没有可丢弃的技能。`;
+    // 一次同时丢多张只触发一次「丢弃时」，并沿用已缩减的槽位，防止补牌递归。
+    await ClashManager._applyActivities(cards[0], "丢弃时", {
+      owner: actor, other, atkActor: ctx.atkActor ?? actor, defActor: ctx.defActor ?? other,
+      _fireCounts: ctx._fireCounts, _actMsgs: ctx._actMsgs ?? [],
+      _discards: ctx._discards, _currentItemId: current,
+    });
+    return `丢弃${cards.map(it => `Lv.${it.system?.level ?? "?"}【${it.name}】`).join("、")}。`;
+  }
+
   /**
    * 在战斗袋里定位这条【丢弃】消耗要丢的槽位。
    *
@@ -6903,6 +6925,14 @@ export class ClashManager {
     const CMP  = { lt: "<", lte: "≤", gt: ">", gte: "≥", eq: "=", ne: "≠" };
     const cmp  = CMP[pre.comparison] ?? "=";
     const t    = pre.type;
+    if (t === "targetCompare") {
+      const attr = { speed: "速度值", hp: "生命值", sanity: "理智值", ap: "行动值" }[pre.attrType] ?? "速度值";
+      if (pre.perEach && ["gt", "lt"].includes(pre.comparison)) {
+        const cap = pre.maxTimes > 0 ? `（最多 ${pre.maxTimes} 倍）` : "";
+        return `你的${attr}每${pre.comparison === "gt" ? "高于" : "低于"}目标 ${pre.gapStep ?? 1} 点${cap}`;
+      }
+      return `你的${attr} ${cmp} 目标的${attr}`;
+    }
     if (t === "hasBuff") {
       const q = [];
       if ((pre.intensity ?? 0) > 0) q.push(`${pre.intensity} 级`);
@@ -7242,13 +7272,28 @@ export class ClashManager {
    * （闪避成功、完全格挡这类）才当场扫。
    * ──────────────────────────────────────────────────────────────────── */
 
-  /** @type {{lastSkillUuid:string|null, attackerId:string|null, defenderId:string|null}|null} */
+  // 非链接 Token 可能共用 actorId，延迟结算时需要保留具体 Token 的属性和先攻。
+  static _reactionActors(data) {
+    const resolve = (id, tokenId) => {
+      if (!tokenId) return id ? game.actors.get(id) : null;
+      const actor = canvas.tokens?.get?.(tokenId)?.actor;
+      return actor?.id === id ? actor : null;
+    };
+    return {
+      lastSkillUuid: data.lastSkillUuid,
+      attacker: resolve(data.attackerId, data.attackerTokenId),
+      defender: resolve(data.defenderId, data.defenderTokenId),
+    };
+  }
+
   static _pendingReaction = null;
 
   /** 建卡之前登记一次待做的反应检查 */
   static _armReactionCheck({ lastSkillUuid = null, attacker = null, defender = null } = {}) {
     ClashManager._pendingReaction = {
       lastSkillUuid,
+      attackerTokenId: attacker?.token?.id ?? null,
+      defenderTokenId: defender?.token?.id ?? null,
       attackerId: attacker?.id ?? null,
       defenderId: defender?.id ?? null,
     };
@@ -7268,12 +7313,8 @@ export class ClashManager {
   }
 
   /** 由 flags 里的记录还原成 actor 再扫——【结算结果】按钮走这条 */
-  static async runReactionCheck({ lastSkillUuid = null, attackerId = null, defenderId = null } = {}) {
-    await ClashManager._broadcastAndCheckReactions({
-      lastSkillUuid,
-      attacker: attackerId ? game.actors.get(attackerId) : null,
-      defender: defenderId ? game.actors.get(defenderId) : null,
-    });
+  static async runReactionCheck(data = {}) {
+    await ClashManager._broadcastAndCheckReactions(ClashManager._reactionActors(data));
   }
 
   /**
@@ -7283,6 +7324,8 @@ export class ClashManager {
   static async _broadcastAndCheckReactions({ lastSkillUuid = null, attacker = null, defender = null } = {}) {
     const data = {
       lastSkillUuid,
+      attackerTokenId: attacker?.token?.id ?? null,
+      defenderTokenId: defender?.token?.id ?? null,
       attackerId: attacker?.id ?? null,
       defenderId: defender?.id ?? null,
     };
@@ -7315,6 +7358,7 @@ export class ClashManager {
           if (act.trigger !== "反应") continue;
           const preconditions = Array.isArray(act.preconditions) ? act.preconditions
             : (act.precondition ? [act.precondition] : []);
+          if (!preconditions.length || preconditions.some(pre => !pre)) continue;
           // AND 逻辑：所有前置条件均需满足
           let triggered = true;
           for (const pre of preconditions) {
@@ -7334,15 +7378,10 @@ export class ClashManager {
             defaultYes: false,
           });
           if (!confirmed) continue;
-          // 先记账再执行：效果里可能又发起一次对抗，届时会重新走一遍反应检查，
-          // 不先扣次数就会自己触发自己
-          await ClashManager._bumpLimit(act, item, actor);
-          // 先发卡再执行效果：useSkill 型会弹出【发起对抗】并生成自己的卡，
-          // 效果跑完再发就会插在那些卡后面，日志顺序反了
-          await ClashManager._sendReactionCard(actor, item, act);
-          for (const eff of (act.effects ?? [])) {
-            await ClashManager._applyReactionEff(eff, item, actor, attacker, defender);
-          }
+          await ClashManager._applyActivities(item, "反应", {
+            owner: actor, other: ClashManager._reactionTarget(actor, attacker, defender),
+            atkActor: attacker, defActor: defender, _reaction: { act, attacker, defender },
+          });
         }
       }
     }
@@ -7359,9 +7398,11 @@ export class ClashManager {
    */
   static async _evalReactionPrecond(pre, actor, attacker, defender, lastSkillUuid) {
     const type = pre?.type ?? "hasBuff";
+    const other = ClashManager._reactionTarget(actor, attacker, defender);
+    if (type === "targetCompare") return ClashManager._targetCompareTimes(pre, actor, other) > 0;
     // 确定被检查的目标角色（群体目标取攻/守方）
     const targetActor = (pre?.target === "target" || pre?.target === "allEnemy" || pre?.target === "allEnemyOther")
-      ? (defender ?? attacker)
+      ? other
       : actor;
 
     if (type === "hasBuff") {
@@ -7555,6 +7596,35 @@ export class ClashManager {
     return parseFloat(str) || 0;
   }
 
+  static _reactionTarget(actor, attacker, defender) {
+    return defender && defender !== actor ? defender : attacker === actor ? null : attacker;
+  }
+
+  /** 速度使用本轮已掷出的先攻。未投、缺少对手、同一角色均不能按零参与比较。 */
+  static _comparisonValue(actor, attr) {
+    if (!actor || (attr === "sanity" && isCreature(actor))) return null;
+    if (["ap", "hp", "sanity"].includes(attr)) return actor.system?.[attr]?.value ?? null;
+    if (attr !== "speed") return null;
+    const combatants = globalThis.game?.combat?.combatants;
+    const tokenId = actor.token?.id;
+    const combatant = (tokenId && combatants?.find(c => c.tokenId === tokenId))
+      || combatants?.find(c => c.actor === actor)
+      || (!tokenId && actor.id && combatants?.find(c => c.actorId === actor.id))
+      || actor.combatant;
+    return combatant?.initiative ?? null;
+  }
+
+  static _targetCompareTimes(pre, owner, other) {
+    if (!owner || !other || owner === other) return 0;
+    const a = ClashManager._comparisonValue(owner, pre.attrType);
+    const b = ClashManager._comparisonValue(other, pre.attrType);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || !ClashManager._cmp(a, pre.comparison, b)) return 0;
+    if (!pre.perEach || !["gt", "lt"].includes(pre.comparison)) return 1;
+    const step = Math.max(1, Math.trunc(pre.gapStep) || 1);
+    const times = Math.floor(Math.abs(a - b) / step);
+    return pre.maxTimes > 0 ? Math.min(times, Math.trunc(pre.maxTimes)) : times;
+  }
+
   /** 比较两个数值 */
   static _cmp(a, op, b) {
     switch (op) {
@@ -7580,8 +7650,7 @@ export class ClashManager {
 
   /**
    * 次数限制检查（perTurn / perEncounter）。
-   * 反应走的是 _checkAndOfferReactions 这条独立路径，不经过 _applyActivities，
-   * 因此计数必须在这里自己读、自己写（写在 _bumpLimit）。
+   * 反应弹窗前先检查限次，通过消耗预检后再由 _bumpLimit 记账。
    */
   static _checkLimit(act, item, actor) {
     const limitType  = act?.limit?.type;
@@ -7647,81 +7716,54 @@ export class ClashManager {
     return { blocked, reasons };
   }
 
-  /**
-   * 执行反应效果（useSkill 型：以该技能发起对抗，无需消耗行动值）
-   * 其余效果类型通过创建临时活动条目走 _applyActivities 路径。
-   */
-  static async _applyReactionEff(eff, item, actor, attacker, defender) {
-    const type = eff?.type ?? "";
-    if (type === "useSkill") {
-      let skillItem = null;
-      if (eff?.skillRef === "name") {
-        // 按名字在角色背包/技能列表中检索：比 UUID 更稳定（合集包提取后 UUID 会变，名字不变）
-        const name = (eff.skillName ?? "").trim();
-        if (!name) return;
-        skillItem = (actor.items ?? []).find(it => it.type === "skill" && it.name === name) ?? null;
-        if (!skillItem) {
-          ui.notifications.warn(`反应：背包中找不到技能【${name}】`);
-          return;
-        }
-      } else {
-        // 标签+等级
-        const tag = (eff?.skillTag ?? "").trim();
-        const lv  = parseInt(eff?.skillLevel) || 0;
-        if (!tag) return;
-        skillItem = ClashManager._findSkillByTagLevel(actor, tag, lv);
-        if (!skillItem) {
-          ui.notifications.warn(`反应：背包中找不到标签为【${tag}】${lv > 0 ? ` Lv.${lv}` : ""}的技能`);
-          return;
-        }
-      }
-      // 守备技能：触发其"使用时" Activities，不发起对抗
-      if (skillItem.system?.type === "defense") {
-        // 不传 _actMsgs：这里没有卡可挂，让它自己单独发一条
-        //（传空数组等于把消息收进去再扔掉）
-        await ClashManager._applyActivities(skillItem, "使用时", {
-          owner: actor, atkActor: actor, defActor: defender ?? attacker,
-          _fireCounts: {},
-        });
+  /** 反应使用技能保留原来的攻守双方，便于指定追击对象。 */
+  static async _useReactionSkill(eff, actor, attacker, defender) {
+    let skillItem = null;
+    if (eff?.skillRef === "name") {
+      // 按名字在角色背包/技能列表中检索：比 UUID 更稳定（合集包提取后 UUID 会变，名字不变）
+      const name = (eff.skillName ?? "").trim();
+      if (!name) return;
+      skillItem = (actor.items ?? []).find(it => it.type === "skill" && it.name === name) ?? null;
+      if (!skillItem) {
+        ui.notifications.warn(`反应：背包中找不到技能【${name}】`);
         return;
       }
-      // 非守备技能：发起对抗（反应触发，不消耗行动值：临时置 AP 为足够大再还原）
-      // reactTarget 决定这一击打谁：
-      //   defender（默认）＝触发者攻击的那个目标（例如友方打谁我就补刀谁）
-      //   attacker        ＝触发这次反应的人本身
-      //   none            ＝不指定，谁都能响应
-      const curAP = actor.system?.ap?.value ?? 0;
-      if (curAP <= 0) await ClashManager._safeDocUpdate(actor, { "system.ap.value": 1 });
-      const reactTarget = eff?.reactTarget ?? "defender";
-      let tgtId = "";
-      if (reactTarget === "defender") tgtId = defender?.id ?? "";
-      else if (reactTarget === "attacker") tgtId = attacker?.id ?? "";
-      // 指定目标不能是自己，否则发出的对抗卡没人能响应
-      if (tgtId === actor.id) tgtId = "";
-      await ClashManager.showInitiateDialog(actor, skillItem, -2, tgtId);
+    } else {
+      // 标签+等级
+      const tag = (eff?.skillTag ?? "").trim();
+      const lv  = parseInt(eff?.skillLevel) || 0;
+      if (!tag) return;
+      skillItem = ClashManager._findSkillByTagLevel(actor, tag, lv);
+      if (!skillItem) {
+        ui.notifications.warn(`反应：背包中找不到标签为【${tag}】${lv > 0 ? ` Lv.${lv}` : ""}的技能`);
+        return;
+      }
+    }
+    // 守备技能：触发其"使用时" Activities，不发起对抗
+    if (skillItem.system?.type === "defense") {
+      // 不传 _actMsgs：这里没有卡可挂，让它自己单独发一条
+      //（传空数组等于把消息收进去再扔掉）
+      await ClashManager._applyActivities(skillItem, "使用时", {
+        owner: actor, atkActor: actor, defActor: defender ?? attacker,
+        _fireCounts: {},
+      });
       return;
     }
-    // 其他效果类型：构造只含此效果的临时活动，走 _applyActivities 路径
-    const fakeItem = {
-      id: item.id,
-      name: item.name,
-      img:  item.img,
-      system: {
-        activities: [{
-          id: foundry.utils.randomID(),
-          name: "反应效果",
-          trigger: "__reaction__",
-          preconditions: [],
-          costs: [],
-          effects: [eff],
-          limit: { type: "unlimited", count: 0 },
-        }],
-      },
-    };
-    await ClashManager._applyActivities(fakeItem, "__reaction__", {
-      owner: actor, atkActor: actor, defActor: defender ?? attacker,
-      _fireCounts: {},
-    });
+    // 非守备技能：发起对抗（反应触发，不消耗行动值：临时置 AP 为足够大再还原）
+    // reactTarget 决定这一击打谁：
+    //   defender（默认）＝触发者攻击的那个目标（例如友方打谁我就补刀谁）
+    //   attacker        ＝触发这次反应的人本身
+    //   none            ＝不指定，谁都能响应
+    const curAP = actor.system?.ap?.value ?? 0;
+    if (curAP <= 0) await ClashManager._safeDocUpdate(actor, { "system.ap.value": 1 });
+    const reactTarget = eff?.reactTarget ?? "defender";
+    let tgtId = "";
+    if (reactTarget === "defender") tgtId = defender?.id ?? "";
+    else if (reactTarget === "attacker") tgtId = attacker?.id ?? "";
+    // 指定目标不能是自己，否则发出的对抗卡没人能响应
+    if (tgtId === actor.id) tgtId = "";
+    await ClashManager.showInitiateDialog(actor, skillItem, -2, tgtId);
+    return;
   }
 
   /* ─── Socket 消息处理：由主入口统一注册单一监听器后调用 ─────────────── */
@@ -7735,10 +7777,7 @@ export class ClashManager {
     }
 
     if (msg.type === "reactionCheck") {
-      const { lastSkillUuid, attackerId, defenderId } = msg.data ?? {};
-      const attacker = attackerId ? game.actors.get(attackerId) : null;
-      const defender = defenderId ? game.actors.get(defenderId) : null;
-      await ClashManager._checkAndOfferReactions({ lastSkillUuid, attacker, defender });
+      await ClashManager._checkAndOfferReactions(ClashManager._reactionActors(msg.data ?? {}));
       return;
     }
 

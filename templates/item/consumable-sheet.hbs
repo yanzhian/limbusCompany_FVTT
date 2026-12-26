@@ -146,11 +146,6 @@
     {{!-- ── 分割线 ──────────────────────────────────────────────────── --}}
     <div class="equip-divider"></div>
 
-    {{!-- ── 激活效果编辑器（消耗品，展开时显示在底部上方）────────── --}}
-    {{#if (and isConsumable activitiesExpanded)}}
-      {{> systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs}}
-    {{/if}}
-
   </div>{{!-- /equip-body --}}
 
   {{!-- ── 固定底部按钮栏 ─────────────────────────────────────────── --}}
@@ -158,7 +153,7 @@
     <div class="footer-actions">
       <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
       {{#if isConsumable}}
-        <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+        {{> systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs}}
       {{/if}}
     </div>
   </div>

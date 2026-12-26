@@ -1,13 +1,24 @@
+export const includes = (str, key) => str.split(' ').includes(key);
+export const names = {
+  trigger: '触发时机',
+  effects: '效果类型',
+  preconditions: '条件类型',
+  costs: '消耗类型',
+  skill: '技能',
+  buff: 'BUFF',
+  triggerBuff: '可触发的 BUFF',
+  tremor: '特殊震颤',
+};
 // 表单只生成当前类型需要的字段。路径相对于草稿，不直接绑定游戏文档。
-const rowLabels = { preconditions: '条件', costs: '消耗', effects: '效果' };
-const valueAt = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
-function assign(obj, path, value) {
+export const rowLabels = { preconditions: '条件', costs: '消耗', effects: '效果' };
+export const valueAt = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+export function assign(obj, path, value) {
   const keys = path.split('.');
   const last = keys.pop();
   for (const key of keys) obj = obj[key];
   obj[last] = value;
 }
-function newRow(section, type = '') {
+export function newRow(section, type = '') {
   const target =
     type === 'allyTag'
       ? 'bgTagOther'
@@ -22,7 +33,7 @@ function newRow(section, type = '') {
     intensity: 0,
     stacks: 1,
     buff: '',
-    value: type === 'seismicBlast' ? '1' : '',
+    value: type === 'seismicBlast' ? 1 : '',
     perNDim: 'stacks',
     comparison: type === 'targetCompare' ? 'gt' : 'gte',
     attrType: type === 'targetCompare' ? 'speed' : 'hp',
@@ -53,17 +64,17 @@ function newRow(section, type = '') {
     ...(includes('random randomBuff', type) ? { pool: [poolRow()] } : {}),
   };
 }
-function poolRow() {
+export function poolRow() {
   return { buff: '', intensity: 1, stacks: 1, dim: 'stacks', count: 1 };
 }
 // 只有严格高于或低于时，才有正差值可用于计算整倍数。
 const canScaleGap = (r) => r.type === 'targetCompare' && ['gt', 'lt'].includes(r.comparison);
-const scalesGap = (r) => canScaleGap(r) && r.perEach;
-function costUnit(row) {
+export const scalesGap = (r) => canScaleGap(r) && r.perEach;
+export function costUnit(row) {
   if (row.target === 'sin') return '点';
   return row.type === 'perStack' && row.target !== 'field' && row.perNDim === 'intensity' ? '级' : '层';
 }
-function buildFields(group, r) {
+export function buildFields(group, r) {
   const t = r.type,
     fields = [];
   const add = (name, title, control, options = {}) => fields.push({ name, title, control, ...options });
@@ -154,6 +165,10 @@ function buildFields(group, r) {
           required: true,
         });
         break;
+      case 'allyTag':
+        checkbox('perEach', '按人数计算');
+        if (r.perEach) per();
+        break;
       case 'background':
         text('bgName', '背景名或标签', '如 黎明事务所');
         break;
@@ -181,7 +196,7 @@ function buildFields(group, r) {
         break;
     }
   } else if (group === 'costs') {
-    target(includes('forced perStack', t) ? 'source' : 'target');
+    if (t !== 'discard') target(includes('forced perStack', t) ? 'source' : 'target');
     if (t === 'attribute') {
       select('attrType', '属性', 'attr');
       num('stacks', '扣除数值', 1);
@@ -250,6 +265,9 @@ function buildFields(group, r) {
         select('rangeMode', '攻击方式', 'range');
         num('rangeValue', '攻击距离（格）', 0, 99);
         break;
+      case 'seismicBlast':
+        num('value', '引爆次数', 1);
+        break;
       case 'extraDamage':
         val();
         select('dmgCategory', '物理分类', 'dmgType');
@@ -282,205 +300,4 @@ function buildFields(group, r) {
     num('maxTargets', '人数上限 · 0 不限');
   }
   return fields;
-}
-
-function describe(group, r) {
-  const t = r.type;
-  if (!t) return '<em>请选择' + names[group] + '</em>';
-  const txt = (value, placeholder = '…') => esc(value || placeholder);
-  const buffs = (r.buffs || [r.buff]).map(buffText).join('＋');
-  const count = (r.stacks ? esc(r.stacks) + ' 层 ' : '') + (r.intensity ? esc(r.intensity) + ' 级 ' : '');
-  const round = r.round === '本回合' ? '' : r.round + '，';
-  let who = label('source', r.target);
-  if (r.target.startsWith('bgTag'))
-    who =
-      (r.target === 'bgTagOther' ? '其他' : '') +
-      '「' +
-      txt(r.targetTag) +
-      '」队友（至少 ' +
-      r.targetCount +
-      ' 人）';
-  if (includes('allTeam allTeamOther allEnemy allEnemyOther bgTag bgTagOther', r.target) && r.maxTargets)
-    who += '中至多 ' + r.maxTargets + ' 人';
-  const times = r.maxTimes ? '（最多 ' + r.maxTimes + ' 倍）' : '';
-  const cmp = symbols[r.comparison];
-  const pool = () => r.pool.map((e) => buffText(e.buff)).join('、');
-  const val = txt(r.value);
-  const discard = () => {
-    if (r.discardMode === 'another') return '另一张技能';
-    if (r.discardMode === 'reserve') return '预备区的技能';
-    return ' Lv.' + txt(r.discardLevel).replace(/[、，,\s/]+/g, ' 或 Lv.') + ' 的技能';
-  };
-  const skillLevel = r.skillLevel !== '0' ? ' Lv.' + r.skillLevel : '';
-  if (group === 'preconditions') {
-    switch (t) {
-      case 'hasBuff':
-      case 'noBuff':
-        return who + (t === 'noBuff' ? '未拥有' : '拥有') + (count ? '至少 ' + count : '') + buffs;
-      case 'perN':
-        return who + '每有 ' + r.stacks + (r.perNDim === 'stacks' ? ' 层 ' : ' 级 ') + buffs + times;
-      case 'buffCompare':
-        return (
-          who +
-          '的' +
-          buffs +
-          label('dim', r.perNDim) +
-          (r.buffs?.length > 1 ? '之和' : '') +
-          ' ' +
-          cmp +
-          ' ' +
-          r.stacks
-        );
-      case 'targetCompare': {
-        const subject = '你的' + label('compareAttr', r.attrType);
-        const relation = label('targetRelation', r.comparison) + '目标';
-        return scalesGap(r)
-          ? subject + '每' + relation + ' ' + txt(r.gapStep) + ' 点' + times
-          : subject + relation;
-      }
-      case 'baseAttr':
-        return (
-          who +
-          '的' +
-          label('attr', r.attrType) +
-          (r.perEach ? '每 ' + txt(r.attrValue) + ' 点' + times : ' ' + cmp + ' ' + txt(r.attrValue))
-        );
-      case 'useSkill':
-        return who + '使用' + skillLevel + ' ' + txt(r.skillNameOrTag, '技能');
-      case 'category':
-      case 'useSin':
-        return (
-          '使用' +
-          (t === 'category'
-            ? r.categories.map((k) => label('category', k))
-            : r.sinTypes.map((k) => label('sins', k))
-          ).join('或') +
-          '技能'
-        );
-      case 'background':
-        return who + '有背景「' + txt(r.bgName) + '」';
-      case 'allyTag':
-        return '存在' + who;
-      case 'equipped':
-        return (
-          who +
-          '装备至少 ' +
-          r.equipCount +
-          ' 件' +
-          txt([r.equipName, r.equipTag, r.equipCategory].filter(Boolean).join(' / '), '装备') +
-          (r.perEach ? '，按件数计算' + times : '')
-        );
-      case 'equipSlotCategory':
-        return (
-          who +
-          '的' +
-          (r.equipSlot === 'any' ? '装备' : label('slot', r.equipSlot)) +
-          '属于' +
-          txt(r.equipCategory)
-        );
-      case 'fieldResource':
-        return '场地「' + txt(r.fieldName) + '」层数 ' + cmp + ' ' + r.stacks;
-      case 'sinResource':
-        return label('sins', r.sinType) + '资源 ' + cmp + ' ' + r.stacks + ' 点';
-    }
-  }
-  if (group === 'costs') {
-    const actor = r.target === 'self' ? '' : who;
-    if (t === 'attribute') return actor + '消耗 ' + r.stacks + ' 点' + label('attr', r.attrType);
-    if (t === 'discard') return actor + '丢弃' + discard();
-    if (t === 'random')
-      return actor + '从' + pool() + '中随机消耗一项' + (r.perEach ? '，可重复' + times : '');
-    const resource =
-      r.target === 'field'
-        ? '「' + txt(r.fieldName) + '」'
-        : r.target === 'sin'
-          ? label('sins', r.sinType) + '资源'
-          : buffs;
-    const unit = costUnit(r);
-    if (t === 'perStack' && r.consumeAll) {
-      const owner = includes('field sin', r.target) ? '' : actor;
-      const dimension = includes('field sin', r.target) ? '' : r.perNDim === 'intensity' ? '强度' : '层数';
-      return (
-        owner + '消耗全部' + resource + dimension + '，每 ' + txt(r.stacks) + ' ' + unit + '计 1 倍' + times
-      );
-    }
-    const qty =
-      t === 'forced' && !includes('field sin', r.target)
-        ? r.consumeAll
-          ? '全部 '
-          : count
-        : r.stacks + ' ' + unit + ' ';
-    return (
-      (includes('field sin', r.target) ? '' : actor) +
-      (t === 'perStack' ? '每消耗 ' : '消耗 ') +
-      qty +
-      resource +
-      times
-    );
-  }
-  switch (t) {
-    case 'discard':
-      return (r.target === 'self' ? '' : '令' + who) + '无条件丢弃' + discard();
-    case 'addBuff':
-      return (
-        round +
-        '为' +
-        who +
-        '添加 ' +
-        count +
-        buffs +
-        (r.ampTremor && includes('amplitudeConvert amplitudeEntangle', r.buff)
-          ? '，附带' + buffText(r.ampTremor)
-          : '')
-      );
-    case 'removeBuff':
-      return '移除' + who + '的 ' + count + buffs;
-    case 'triggerBuff':
-      return '触发' + who + '的 ' + r.trigStacks + ' 层' + buffText(r.trigBuff);
-    case 'randomBuff':
-      return round + '从' + pool() + '中随机为' + who + '添加 ' + r.count + ' 项';
-    case 'useSkill':
-      return (
-        '使用' +
-        (r.skillRef === 'name' ? '「' + txt(r.skillName) + '」' : txt(r.skillTag) + skillLevel + ' 技能') +
-        '（' +
-        label('react', r.reactTarget) +
-        '）'
-      );
-    case 'diceTypeChg':
-      return '本技能变为' + label('dice', r.diceTypeVal);
-    case 'noClashChg':
-      return label('clash', r.noClashVal) + (r.permanent ? '（永久）' : '（本次攻击）');
-    case 'rangeChg':
-      return '武器改为' + label('range', r.rangeMode) + '，距离 ' + r.rangeValue + ' 格';
-    case 'extraDamage':
-      return (
-        '对' +
-        who +
-        '追加 ' +
-        val +
-        ' ' +
-        [
-          r.dmgSinType === 'none' ? '' : label('sins', r.dmgSinType),
-          r.dmgCategory === 'none' ? '' : label('dmgType', r.dmgCategory),
-        ].join('') +
-        '伤害'
-      );
-    case 'panicCardSwap':
-      return '将' + who + '的' + label('panic', r.panicSlot) + '换为「' + txt(r.panicCardName) + '」';
-    case 'relatedSkillConvert':
-      return '转换为「' + txt(r.relSkillName) + '」，' + label('duration', r.relDuration);
-    case 'fieldResource':
-      return '场地「' + txt(r.fieldName) + '」层数 ' + val;
-    case 'seismicBlast':
-      return '使' + who + '触发 ' + val + ' 次震颤引爆';
-    default:
-      return (
-        (t === 'baseValue' && r.target === 'self'
-          ? '本骰基础值'
-          : who + '的' + label('effects', t).replace('调整', '')) +
-        (/^[+\-＋]/.test(r.value) ? ' ' : '变为 ') +
-        val
-      );
-  }
 }

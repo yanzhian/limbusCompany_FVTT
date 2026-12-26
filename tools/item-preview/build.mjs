@@ -30,7 +30,7 @@ const styles = [
   between('.limbuscompany .dice-type-badge {', '.limbuscompany .resource-bar-fill.sanity-fill'),
   between('.limbuscompany .action-btn {', '/* ─── §3-H'),
   between('.limbuscompany.item-sheet {', '/* ─── §3-O'),
-  between('.limbuscompany .skillbook-toolbar {', '/* ═══ Activity 编辑器'),
+  between('.limbuscompany .skillbook-toolbar {', '/* ═══ 背景创建向导'),
   between('.limbuscompany .background-sheet .equip-info-col', '.limbus-ready-sparkle {'),
   between('.limbuscompany .rb-toolbar {', '/* ══ 窗口标题栏整合'),
   between('.limbuscompany .spread-box {', '/* ── 容量扩散'),
@@ -59,10 +59,11 @@ const cfg = Object.fromEntries(
 const script = [
   runtime,
   'Handlebars.registerPartial("' + partial + '",' + precompile('partials/activity-editor') + ');',
+  'const previewActivities = Handlebars.template(' + hbs.precompile(read('activities.hbs')) + ');',
   'const templates = {' + templates + '};',
   'const config = ' + embed(JSON.stringify(cfg)) + ';',
   embed(read('data.js')),
-  read('../../module/sheets/item-buttons.mjs').replace(/^export function /gm, 'function '),
+  read('../../module/sheets/item-buttons.mjs').replace(/^export function /gm, 'function ').replace(/^export \{.*?\};/gm, ''),
   read('buttons.js'),
   read('preview.js'),
 ].join('\n');
