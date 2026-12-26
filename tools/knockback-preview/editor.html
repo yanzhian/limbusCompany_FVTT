@@ -1,0 +1,55 @@
+<dialog id="wardrobe" aria-labelledby="pose-title">
+  <div class="ward-top">
+    <h2 id="pose-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="m2 7 10-5 10 5-10 5zm0 5 10 5 10-5M2 17l10 5 10-5" /></svg
+      >Token 动作
+    </h2>
+    <div id="role-switch"><button data-side="0">夜巡</button><button data-side="1">赤锋</button></div>
+    <button id="pose-close" aria-label="关闭动作编辑器">×</button>
+  </div>
+  <div class="ward-main">
+    <div class="pose-sidebar">
+      <div class="pose-label">
+        <span>动作列表</span><button id="bulk" title="按顺序替换动作列表">批量导入</button>
+      </div>
+      <div id="pose-list"></div>
+      <button id="add-attack">＋ 添加攻击</button>
+    </div>
+    <section class="art-editor">
+      <div class="active-top">
+        <h3 id="current-pose"></h3>
+        <button id="remove-image">清空</button><button id="replace-image">选择图片</button>
+      </div>
+      <div class="art-stage">
+        <canvas id="pose-preview" aria-label="按住立绘拖动调整落脚位置，滚轮缩放"></canvas>
+        <span class="hint">拖动定位　滚轮缩放</span>
+        <button id="ghost" aria-pressed="false" title="半透明显示闲置立绘作参考">闲置对照</button>
+        <span id="empty-pose" hidden>拖入立绘，或点击选择图片</span>
+      </div>
+      <div id="transform">
+        <label for="pose-size">缩放</label
+        ><input aria-label="立绘缩放" id="pose-size" type="range" min="10" max="350" /><output
+          id="scale-read"
+        ></output>
+        <label>X <input id="pose-x" aria-label="横向偏移" type="number" min="-300" max="300" /></label>
+        <label>Y <input id="pose-y" aria-label="纵向偏移" type="number" min="-300" max="300" /></label>
+        <button id="flip" aria-pressed="false">翻转</button><button id="recenter">复位</button>
+      </div>
+      <div id="attack-tools" hidden>
+        <span>按出手顺序轮换</span><button id="earlier">上移</button><button id="later">下移</button
+        ><button id="delete-attack">删除攻击</button>
+      </div>
+      <p class="pose-help" id="pose-status" role="status"></p>
+    </section>
+  </div>
+  <div class="ward-end">
+    <button id="restore-set">恢复示例</button><button id="load-set">导入配置</button
+    ><button id="export-set">导出配置</button> <button id="cancel-set">取消</button
+    ><button id="apply-set">保存并试播</button>
+  </div>
+  <input hidden type="file" id="image-one" accept="image/png,image/webp,image/jpeg" />
+  <input hidden multiple type="file" id="image-many" accept="image/png,image/webp,image/jpeg" />
+  <input hidden type="file" id="set-json" accept=".json,application/json" />
+</dialog>
+<div role="status" id="pose-message" hidden></div>

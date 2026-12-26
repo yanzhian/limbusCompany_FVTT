@@ -13,6 +13,20 @@ export const scenes = {
     ],
     damage: true,
   },
+  drill: {
+    name: '攻防演练',
+    start: [-2.5, 0.5],
+    rounds: [
+      [14, 18],
+      [16, 16],
+      [21, 13],
+      [20, 20],
+      [26, 17],
+    ],
+    responses: ['dodge', 'block', 'dodge', 'block'],
+    strikers: [0, 1, 1, 0],
+    damage: true,
+  },
   wall: { name: '撞墙引爆', start: [-0.5, 0.5], wall: 2, rounds: [[31, 18]] },
   tie: {
     name: '平局反击',
@@ -27,12 +41,13 @@ export const scenes = {
   shot: { name: '远程击退', start: [-1.5, 1.5], rounds: [[22, 16]], ranged: true },
 };
 export const defaults = {
-  hold: 92,
+  hold: 134,
   wind: 230,
   lunge: 100,
   flight: 260,
   chase: 185,
-  shock: 65,
+  shock: 10,
+  fixed: false,
   trails: true,
   fx: true,
   original: false,
@@ -59,14 +74,19 @@ export function sequence(scene, config = {}) {
   const rounds = scene.rounds.slice();
   const last = rounds.at(-1);
   if (scene.damage && last[0] !== last[1]) rounds.push(last);
-  const ap = [2, 1];
+  const ap = [2, 1],
+    swings = [0, 0];
   for (const [index, points] of rounds.entries()) {
     const solo = index === scene.rounds.length;
     const win = points[0] === points[1] ? -1 : +(points[0] < points[1]);
     const lose = win < 0 ? -1 : 1 - win,
       dir = win === 1 ? -1 : 1;
     const shot = scene.ranged && win === 0;
-    const cells = win < 0 || (scene.ranged && lose === 0) ? 0 : K.cellsFor(points[win]);
+    const reaction = scene.responses?.[index];
+    const striker = scene.strikers?.[index] ?? (solo || shot ? win : null);
+    const turn = swings.slice();
+    for (let i = 0; i < 2; i++) if (striker == null || striker === i) swings[i]++;
+    const cells = reaction || win < 0 || (scene.ranged && lose === 0) ? 0 : K.cellsFor(points[win]);
     const room =
       dir === 1 && scene.wall != null ? Math.max(0, Math.floor(scene.wall - pos[1] - 0.5)) : Infinity;
     const moved = Math.min(cells, room),
@@ -80,20 +100,28 @@ export function sequence(scene, config = {}) {
     if (broken) ap[lose]--;
     const ready = time + (index === 0 ? approach + 230 : 65);
     const decision = ready + opt.wind + 140;
-    const hold = Math.round(opt.hold * (solo ? 1.35 : 1));
+    const hold = reaction === 'dodge' ? 0 : Math.round(opt.hold * (solo ? 1.35 : 1));
     const hit =
       original && !solo && cells ? decision + K.DELAY_RECOIL + (follow ? K.DELAY_CHASE : 0) + 170 : decision;
     const release = original ? decision + K.DELAY_RECOIL : hit + hold;
     const land =
       release +
       (original ? 0 : !cells ? 190 : !moved ? 42 : opt.flight * (0.59 + 0.205 * moved) * (wall ? 0.78 : 1));
-    const dash = original ? land + K.DELAY_CHASE : land - (land - release) * 0.22 + 50;
+    // 弹开后留出一拍，下一次突进从后撤位置起步。
+    const dash = original ? land + K.DELAY_CHASE : land + 34;
     const arrive = follow ? dash + (original ? 0 : opt.chase * (0.72 + 0.16 * moved)) : land;
     const finish = Math.max(hit + 380, arrive + (wall ? 390 : 225));
-    const contact = solo || shot ? pos[lose] : mean(original ? end : pos);
+    const contact = reaction
+      ? mean(pos) + (striker === 0 ? 1 : -1) * (reaction === 'dodge' ? 0.49 : 0.19)
+      : solo || shot
+        ? pos[lose]
+        : mean(original ? end : pos);
     list.push({
       index,
       points,
+      reaction,
+      striker,
+      swings: turn,
       win,
       lose,
       dir,
@@ -121,7 +149,14 @@ export function sequence(scene, config = {}) {
     pos = end;
     time = finish;
   }
-  return { scene, opt, list, approach, duration: time + 660 };
+  // 取整段交锋的范围，避免镜头随着每次挥刀或跳跃来回缩放。
+  let left = scene.start[0],
+    right = scene.start[1];
+  for (const r of list) {
+    left = Math.min(left, r.end[0]);
+    right = Math.max(right, r.end[1]);
+  }
+  return { scene, opt, list, approach, left, right, duration: time + 660 };
 }
 
 export function sample(seq, t) {
@@ -183,10 +218,30 @@ export function sample(seq, t) {
       }
     } else if (old) {
       if ((victim && v >= 0) || (advance && t >= dash)) x = end[i];
+    } else if (step.reaction) {
+      const dodge = step.reaction === 'dodge';
+      const restore = 1 - smooth(progress(v, 45, 240));
+      const attack = i === step.striker;
+      if (attack) {
+        x += face * lerp(-0.22 * pre, (dodge ? 0.49 : 0.315) * strength, surge) * restore;
+        tilt = face * lerp(-0.16 * pre, 0.23, surge) * restore;
+        y = -0.05 * Math.sin(Math.PI * launch);
+        swing = (0.5 * pre - 1.21 * surge) * restore;
+      } else if (dodge) {
+        const leap = smooth(progress(u, -149, 184)) * (1 - smooth(progress(u, 81, 236)));
+        x -= face * 0.91 * leap;
+        y = -0.25 * Math.sin(Math.PI * progress(u, -130, 380));
+        tilt = -face * 0.13 * leap;
+      } else {
+        const force = Math.sin(Math.PI * progress(v, 0, 221));
+        x -= face * 0.095 * force;
+        tilt = face * (0.06 * pre * restore - 0.16 * force);
+        glow = u < 0 ? 0 : 0.35 * Math.exp(-u / 60);
+      }
     } else {
       const guard = (shot || solo) && victim;
       // 两边各自蓄力，进攻方多前探一点。顶住时脚下、刀和身体都锁在同一时刻。
-      const recoil = Math.min(cap, (guard ? 0.075 : 0.21) * strength) * pre;
+      const recoil = Math.min(cap, (guard ? 0.075 : 0.31) * strength) * pre;
       const reach = shot
         ? 0
         : solo
@@ -221,7 +276,9 @@ export function sample(seq, t) {
           if (wall && w >= 0) glow = Math.exp(-w / 72);
         } else {
           const recover = smooth(progress(v, 0, advance ? Math.min(dash - release, 160) : 215));
-          x = lerp(x, start[i], recover);
+          const retreat = advance ? Math.min(cap, 0.28 * strength) : 0;
+          const springBack = start[i] - face * retreat;
+          x = lerp(x, springBack, recover);
           // 低点数和平局也要有顿挫，但最终不能换格。
           const spring = Math.sin(Math.PI * progress(v, 0, 216));
           if (!attacker) x -= face * Math.min(cap, 0.16 * strength) * spring;
@@ -231,7 +288,7 @@ export function sample(seq, t) {
           squash *= 1 - recover;
           if (advance && t >= dash) {
             const arc = Math.sin(Math.PI * chase);
-            x = lerp(start[i], end[i], smooth(chase));
+            x = lerp(springBack, end[i], smooth(chase));
             y = -0.12 * arc;
             tilt = face * 0.32 * arc;
             swing = 0.68 * arc;
@@ -248,23 +305,45 @@ export function sample(seq, t) {
     if (t >= step.finish) return { x: end[i], y: 0, tilt: 0, swing: 0, squash: 0, glow: 0, face };
     return { x, y, tilt, swing, squash, glow, face };
   });
+  // 在双方分开的整段时间内平移，空挥和起手不改变景别。
   const focus = mean(start);
-  let pan = lerp(focus, mean(end), smooth(progress(t, release - 15, Math.max(220, arrive - release + 92))));
-  if (approach && t < approach)
-    pan = lerp(mean(scene.start), focus, smooth(progress(t, 120, approach - 120)));
-  const impact = (elapsed) => (elapsed < 0 ? 0 : Math.exp(-elapsed / 77));
-  const shake = old ? 0 : ((impact(u) * (solo ? 1.35 : 1) + (wall ? impact(w) * 1.55 : 0)) * opt.shock) / 100;
-  const zoom = old ? 1 : 1 + (pre * 0.07 + impact(u) * 0.042) * (1 - smooth(progress(t, release, 265)));
+  let pan = lerp(
+    focus,
+    mean(end),
+    smooth(progress(t, release - 84, Math.max(1, (solo || shot ? land + 35 : step.finish) - release + 84))),
+  );
+  if (approach && t < approach) pan = lerp(mean(scene.start), focus, smooth(t / approach));
+  if (opt.fixed) pan = (seq.left + seq.right) / 2;
+  const impact = (elapsed) => (elapsed < 0 ? 0 : Math.exp(-elapsed / 61));
+  const shake =
+    old || opt.fixed || step.reaction === 'dodge'
+      ? 0
+      : ((impact(u) * (solo ? 1.35 : 1) + (wall ? impact(w) * 1.55 : 0)) * opt.shock) / 100;
   let label;
   if (intro) label = '突进';
   else if (t < ready) label = '对峙';
   else if (old && !solo && t >= release && u < 0) label = follow && t >= dash ? '瞬移追击' : '瞬移击退';
   else if (t < hit - 140) label = '蓄力';
   else if (u < 0) label = shot ? '射击' : '迎击';
+  else if (step.reaction) label = step.reaction === 'dodge' ? '闪避' : '防御';
   else if (win < 0) label = '平局 · 重掷';
   else if (v < 0) label = step.broken ? '破币' : solo ? '命中' : '碰撞';
   else if (wall && w >= 0) label = '震颤引爆';
   else if (!moved) label = '招架';
   else label = (follow && w >= 0 ? '追击 ' : '击退 ') + moved + ' 格';
-  return { t, step, actors, pan, shake, zoom, label, u, v, w };
+  return { t, step, actors, pan, shake, label, u, v, w };
+}
+
+// 戏内坐标以格为单位。留出刀尖、后撤的边距，只有当全景放不下时才水平跟随。
+export function framing(seq, frame, visibleCells) {
+  const center = (seq.left + seq.right) / 2;
+  const full = seq.right - seq.left + 2.5;
+  const width = Math.max(visibleCells, seq.opt.fixed || seq.scene.ranged ? full : Math.max(6.25, full - 2.5));
+  const travel = Math.max(0, (full - width) / 2);
+  const target = Math.max(center - travel, Math.min(center + travel, lerp(center, frame.pan, 0.48)));
+  const margin = width / 2 - 0.87;
+  const pan = seq.opt.fixed
+    ? center
+    : Math.max(frame.actors[1].x - margin, Math.min(frame.actors[0].x + margin, target));
+  return { pan, width };
 }

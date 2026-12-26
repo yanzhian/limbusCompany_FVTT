@@ -1,4 +1,4 @@
-// node tools/knockback-preview/build.mjs [Clash-Motion.html]
+// node tools/knockback-preview/build.mjs [Clash-Actions.html]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ClashKnockback as K } from '../../module/helpers/knockback.mjs';
 import { TokenRingHUD as H } from '../../module/helpers/token-ring-hud.mjs';
@@ -9,7 +9,7 @@ const data = (path) => readFileSync(new URL(path, import.meta.url));
 const read = (path) => data(path).toString();
 const inline = (path) =>
   read(path)
-    .replace(/^import .+;$/gm, '')
+    .replace(/^import [^;]+;/gm, '')
     .replace(/^export /gm, '');
 const uri = (mime, raw) => 'data:' + mime + ';base64,' + Buffer.from(raw).toString('base64');
 const icon = (path) => uri('image/webp', data('../../assets/icons/' + path + '.webp'));
@@ -67,10 +67,15 @@ const script = [
   shared,
   render,
   inline('motion.mjs'),
+  inline('actions.mjs'),
+  inline('figures.mjs'),
+  inline('library.mjs'),
+  inline('editor.mjs'),
   inline('stage.mjs'),
   inline('player.mjs'),
 ].join('\n');
 const output = read('index.html')
-  .replace('/* CSS */', () => read('display.css'))
+  .replace('/* CSS */', () => read('display.css') + '\n' + read('editor.css'))
+  .replace('<!-- actions -->', () => read('editor.html'))
   .replace('/* JS */', () => script.replaceAll('</script', '<\\/script'));
-writeFileSync(process.argv[2] || 'Clash-Motion.html', output);
+writeFileSync(process.argv[2] || 'Clash-Actions.html', output);

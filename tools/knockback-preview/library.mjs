@@ -1,0 +1,98 @@
+import { selectSlot, sampleSet, readSet } from './actions.mjs';
+import { figureSource } from './figures.mjs';
+
+// 用透明轮廓定位躯干和落脚点。刀尖很长时按整张图居中会把身体挤到一侧。
+// 仅计算显示变换，保留导入的原图。
+function measureSprite(img) {
+  const f = Math.min(1, 360 / Math.max(img.width, img.height));
+  const small = surface(Math.max(1, Math.round(img.width * f)), Math.max(1, Math.round(img.height * f)));
+  const c = small.getContext('2d');
+  const { width: w, height: h } = small;
+  c.drawImage(img, 0, 0, w, h);
+  const rgba = c.getImageData(0, 0, w, h).data;
+  let top = h,
+    bottom = -1,
+    weight = 0,
+    center = 0;
+  for (let x = 0; x < w; x++) {
+    let count = 0;
+    for (let y = 0; y < h; y++)
+      if (rgba[(y * w + x) * 4 + 3] > 48) {
+        count++;
+        top = Math.min(y, top);
+        bottom = Math.max(y, bottom);
+      }
+    center += x * count ** 2;
+    weight += count ** 2;
+  }
+  if (!weight) throw Error('图片完全透明，请换一张图');
+  const factor = Math.min(202 / (bottom - top + 1), 400 / w);
+  return { ox: (center / weight) * factor, oy: (bottom + 1) * factor, w: w * factor, h: h * factor };
+}
+export async function makeSprite(source, side) {
+  if (!source) return null;
+  const builtIn = source.startsWith('sample:');
+  const src = builtIn
+    ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(figureSource(side, Number(source.slice(7))))
+    : source;
+  const img = await loadImage(src);
+  const m = builtIn ? { ox: 305, oy: (375 * 610) / 900, w: 610, h: (480 * 610) / 900 } : measureSprite(img);
+  const f = Math.min(1, 1350 / Math.max(img.width, img.height));
+  const sprite = surface(Math.max(1, Math.round(img.width * f)), Math.max(1, Math.round(img.height * f)));
+  sprite.getContext('2d').drawImage(img, 0, 0, sprite.width, sprite.height);
+  return { ...m, sprite };
+}
+
+export function paintFigure(g, set, key, face = 1) {
+  const entry = set[selectSlot(set, key)];
+  if (!entry?.image) return;
+  const { sprite, ox, oy, w, h } = entry.image;
+  g.save();
+  g.scale(face, 1);
+  g.translate(entry.x, entry.y);
+  const z = entry.scale / 100;
+  g.scale(entry.flip ? -z : z, z);
+  g.drawImage(sprite, -ox, -oy, w, h);
+  g.restore();
+}
+
+// 一个文件只描述一名 Token 的动作，内置示例使用短标识，外部立绘嵌入原始数据。
+export const serializeSet = (set) => ({ version: 1, actions: set.map(({ image, ...slot }) => slot) });
+export async function decodeSet(set, side) {
+  const rows = [];
+  for (const slot of set) rows.push({ ...slot, image: await makeSprite(slot.source, side) });
+  return rows;
+}
+const storeName = 'limbus-clash-motion-poses';
+let database;
+export async function storedSets(put) {
+  if (!database)
+    database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(storeName, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('poses');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction('poses', put ? 'readwrite' : 'readonly');
+    const store = tx.objectStore('poses');
+    const r = put ? store.put(put, 'actors') : store.get('actors');
+    tx.oncomplete = () => resolve(r.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+export async function restoreFigures() {
+  let saved;
+  try {
+    saved = await storedSets();
+  } catch {}
+  return Promise.all(
+    [0, 1].map(async (i) => {
+      if (saved?.[i])
+        try {
+          return await decodeSet(readSet(saved[i]), i);
+        } catch {}
+      return decodeSet(sampleSet(), i);
+    }),
+  );
+}

@@ -1,5 +1,7 @@
 import { defaults, scenes, sequence } from './motion.mjs';
 import { makeStage } from './stage.mjs';
+import { setupEditor } from './editor.mjs';
+import { actionName, selectSlot } from './actions.mjs';
 const el = (s) => document.getElementById(s),
   all = (s) => Array.from(document.querySelectorAll(s));
 const paths = {
@@ -82,6 +84,7 @@ for (const [key, name] of Object.entries({
   fx: '招式特效',
   rings: '生命环',
   grid: '地面网格',
+  fixed: '固定全景',
 })) {
   const label = document.createElement('label');
   label.innerHTML = '<input id="' + key + '" type="checkbox">' + name;
@@ -89,6 +92,7 @@ for (const [key, name] of Object.entries({
   el(key).onchange = () => {
     opt[key] = el(key).checked;
     plan.opt[key] = opt[key];
+    el('shock').disabled = opt.fixed;
     paint();
   };
 }
@@ -101,6 +105,12 @@ function paint() {
   el('seek').value = Math.round(time);
   el('seek').style.setProperty('--pos', (time / plan.duration) * 100 + '%');
   el('now').textContent = stamp(time);
+  for (const [i, side] of sides.entries()) {
+    const label = side.querySelector('.running');
+    const key = f.actors[i].action;
+    const value = key == null ? '' : actionName(key < 5 ? key : selectSlot(stage.art[i].set, key));
+    if (label.textContent !== value) label.textContent = value;
+  }
   const scored = f.u >= 0,
     crack = f.u >= 95 && s.broken;
   const key = [s.index, scored, crack, f.label].join('|');
@@ -144,7 +154,15 @@ function rebuild(keep = false) {
   const at = plan.list.findIndex((s) => time < s.finish),
     ratio = time / plan.duration;
   const dt = at < 0 ? 0 : time - plan.list[at].hit;
-  plan = sequence(scenes[scene], opt);
+  const selected = scenes[scene];
+  // 演练补足平局轮次，保证任意数量的攻击立绘都有一次实际出手机会。
+  const extra =
+    scene === 'drill'
+      ? Math.max(0, ...stage.art.map((a, i) => a.set.slice(5).filter((x) => x.source).length - (4 - i)))
+      : 0;
+  const rounds = selected.rounds.slice();
+  if (extra) rounds.splice(-1, 0, ...Array.from({ length: extra }, () => [16, 16]));
+  plan = sequence({ ...selected, rounds }, opt);
   time = keep
     ? at < 0
       ? ratio * plan.duration
@@ -161,6 +179,7 @@ function rebuild(keep = false) {
     el(key).nextElementSibling.textContent = opt[key] + suffix;
   }
   all('#checks input').forEach((input) => (input.checked = opt[input.id]));
+  el('shock').disabled = opt.fixed;
   el('end').textContent = stamp(plan.duration);
   el('seek').max = Math.ceil(plan.duration);
   el('marks').innerHTML = plan.list
@@ -178,7 +197,8 @@ function rebuild(keep = false) {
 function events(seq) {
   const list = [];
   for (const s of seq.list) {
-    list.push([s.hit - 132, 'wind'], [s.hit, s.solo ? 'heavy' : 'hit']);
+    list.push([s.hit - 132, 'wind']);
+    if (s.reaction !== 'dodge') list.push([s.hit, s.solo ? 'heavy' : 'hit']);
     if (s.wall) list.push([s.land, 'wall']);
     if (s.broken) list.push([s.hit + 87, 'coin']);
     if (s.follow) list.push([s.dash, 'wind']);
@@ -299,32 +319,30 @@ el('save').onclick = () => {
 };
 el('reset').onclick = () => {
   opt = { ...defaults };
-  for (const a of stage.art) a.custom = null;
+
   rebuild();
   play(true);
 };
-all('.files input').forEach(
-  (input, i) =>
-    (input.onchange = async () => {
-      const file = input.files[0];
-      if (!file) return;
-      const src = URL.createObjectURL(file);
-      try {
-        const image = await stage.loadImage(src);
-        const ratio = Math.min(1, 640 / Math.max(image.width, image.height));
-        const sprite = surface(Math.round(image.width * ratio) || 1, Math.round(image.height * ratio) || 1);
-        sprite.getContext('2d').drawImage(image, 0, 0, sprite.width, sprite.height);
-        stage.art[i].custom = sprite;
-        paint();
-      } catch {
-        alert('无法读取图片，请选用 PNG、WebP 或 JPEG。');
-      } finally {
-        URL.revokeObjectURL(src);
-        input.value = '';
-      }
-    }),
-);
+const openActions = setupEditor(stage, {
+  isPlaying: () => playing,
+  play,
+  preview(stored) {
+    scene = 'drill';
+    opt.original = false;
+    panel(false);
+    rebuild();
+    play(true);
+    const note = el('pose-message');
+    note.hidden = false;
+    note.textContent = stored ? '动作已保存到当前浏览器' : '本次预览已应用，浏览器存储不可用，请导出配置';
+    clearTimeout(note.timer);
+    note.timer = setTimeout(() => (note.hidden = true), stored ? 1400 : 4000);
+  },
+});
+el('costumes').onclick = () => openActions();
+all('#pose-links button').forEach((b, i) => (b.onclick = () => openActions(i)));
 document.addEventListener('keydown', (e) => {
+  if (el('wardrobe').open) return;
   if (e.code === 'Escape') panel(false);
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.matches('input') && e.target.id !== 'seek') return;

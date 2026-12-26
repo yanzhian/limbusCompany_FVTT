@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sequence, scenes, sample } from '../tools/knockback-preview/motion.mjs';
+import { sequence, scenes, sample, framing } from '../tools/knockback-preview/motion.mjs';
+import { actionKey, baseSlot, sampleSet, selectSlot, readSet } from '../tools/knockback-preview/actions.mjs';
+import { serializeSet } from '../tools/knockback-preview/library.mjs';
 import { ClashKnockback as K } from '../module/helpers/knockback.mjs';
 
 test('示例取正式的击退档位，交换胜负后方向相反', () => {
@@ -86,6 +88,70 @@ test('平局与低点数有动作但不换格，远程不追击，原版对照�
       const f = sample(custom, t);
       assert.ok(f.actors.every((a) => Object.values(a).every(Number.isFinite)));
       assert.equal(f.shake, 0);
+    }
+  }
+});
+
+test('双方按各自出手次数切换立绘，闪避无碰撞，防御不击退，追击切回移动', () => {
+  const seq = sequence(scenes.drill);
+  const [miss, block, reverse, guard, cross, final] = seq.list;
+  const pair = (t) => [0, 1].map((i) => selectSlot(sampleSet(), actionKey(sample(seq, t), i)));
+  assert.deepEqual(pair(0), [0, 0]);
+  assert.deepEqual(pair(260), [1, 0]);
+  assert.deepEqual(pair(miss.hit), [5, 2]);
+  assert.deepEqual(pair(block.hit), [4, 5]);
+  assert.deepEqual(pair(reverse.hit), [2, 6]);
+  assert.deepEqual(pair(guard.hit), [6, 4]);
+  assert.equal(miss.release, miss.hit);
+  assert.equal(sample(seq, miss.hit).shake, 0);
+  assert.ok(block.release > block.hit);
+  for (const step of [miss, block, reverse, guard]) assert.deepEqual(step.start, step.end);
+  assert.deepEqual(pair(cross.hit), [5, 5]);
+  assert.deepEqual(pair(cross.release + 30), [5, 3]);
+  assert.deepEqual(pair(cross.dash + 10), [1, 3]);
+  assert.deepEqual(pair(final.hit), [6, 4]);
+  assert.deepEqual(pair(final.release + 1), [6, 3]);
+  assert.deepEqual(pair(seq.duration), [0, 0]);
+  assert.deepEqual(pair(reverse.hit), [2, 6]);
+});
+
+test('配置可独立往返，基础动作留空沿用闲置，攻击按顺序跳过空图', () => {
+  const set = sampleSet();
+  set[1] = baseSlot();
+  set.splice(6, 0, baseSlot());
+  set.push({ ...baseSlot(), source: 'data:image/png;base64,QUJD', flip: true, x: 23, scale: 83 });
+  const decoded = readSet(
+    JSON.parse(JSON.stringify(serializeSet(set.map((slot) => ({ ...slot, image: {} }))))),
+  );
+  assert.deepEqual(decoded, set);
+  assert.equal(selectSlot(decoded, 1), 0);
+  assert.deepEqual(
+    [5, 6, 7, 8, 9, 10].map((k) => selectSlot(decoded, k)),
+    [5, 7, 8, 5, 7, 8],
+  );
+  assert.equal(selectSlot(decoded.slice(0, 5), 23), 0);
+  for (const source of [null, 'sample:7', 'https://example.com/test.png', 'data:image/svg+xml;base64,QUJD']) {
+    assert.throws(() => readSet(serializeSet([{ ...set[0], source }, ...set.slice(1)])));
+  }
+  assert.throws(() => readSet({ version: 1, actions: [] }));
+});
+
+test('镜头取景不随出手缩放，固定全景不跟随或震动，两者不改变结算', () => {
+  for (const scene of Object.values(scenes)) {
+    const held = sequence(scene, { fixed: true, shock: 100 });
+    const free = sequence(scene);
+    assert.deepEqual(held.list, free.list);
+    const initial = framing(held, sample(held, 0), 6.45);
+    const width = framing(free, sample(free, 0), 6.45).width;
+    for (let t = 0; t < free.duration; t += 17) {
+      const f = sample(held, t);
+      const moving = sample(free, t);
+      assert.equal(f.shake, 0);
+      assert.ok(moving.shake <= 0.2);
+      assert.deepEqual(f.actors, moving.actors);
+      assert.deepEqual(framing(held, f, 6.45), initial);
+      assert.equal(framing(free, moving, 6.45).width, width);
+      for (const actor of f.actors) assert.ok(Math.abs(actor.x - initial.pan) < initial.width / 2);
     }
   }
 });

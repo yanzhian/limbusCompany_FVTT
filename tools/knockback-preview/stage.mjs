@@ -1,4 +1,6 @@
-import { sample } from './motion.mjs';
+import { actionKey } from './actions.mjs';
+import { paintFigure, restoreFigures } from './library.mjs';
+import { sample, framing } from './motion.mjs';
 const PI = Math.PI,
   TAU = PI * 2,
   CELL = 200;
@@ -318,7 +320,8 @@ function rim(i) {
 }
 function life(g, i, t) {
   g.save();
-  g.scale(2, 2);
+  g.translate(0, 11);
+  g.scale(1.74, 1.74);
   g.translate(0, 45);
   const poly = (n) => assets.ribbons[n].map((p) => [p.x, p.y]);
   path(g, poly(0), '#441510', '#100c0c', 3);
@@ -355,25 +358,25 @@ function life(g, i, t) {
   }
   g.restore();
 }
-function actor(g, art, pose, i, t, hud, ghost = false) {
+function actor(g, art, pose, ghost = false) {
   const { x, y, face, tilt, squash, swing } = pose;
   g.save();
   g.translate(x * CELL, 0);
   if (!ghost) {
     glow(g, 0, 96, 143, 28, '#000000f5');
-    glow(g, 0, 57, 150, 90, palette[i] + '24');
+    glow(g, 0, 57, 150, 90, palette[face > 0 ? 0 : 1] + '24');
   }
   g.translate(0, y * CELL);
   g.save();
-  g.translate(0, 74);
-  g.rotate(tilt);
-  g.scale(1 + squash, 1 - squash);
-  g.translate(0, -74);
-  if (art.custom) {
-    const { width: w, height: h } = art.custom;
-    const f = 218 / Math.max(w, h);
-    draw(g, art.custom, 0, 0, w * f, h * f);
+  if (pose.action !== undefined) {
+    g.translate(0, 84);
+    g.rotate(tilt * 0.43);
+    paintFigure(g, art.set, pose.action, face);
   } else {
+    g.translate(0, 74);
+    g.rotate(tilt);
+    g.scale(1 + squash, 1 - squash);
+    g.translate(0, -74);
     draw(g, art.rim, 0, 1, 194);
     g.scale(face, 1);
     draw(g, art.body, 0, 1, 232);
@@ -394,12 +397,48 @@ function actor(g, art, pose, i, t, hud, ghost = false) {
           .toString(16)
           .padStart(2, '0'),
     );
-  if (hud && !ghost) {
-    g.globalAlpha = hud;
-    life(g, i, t);
-  }
   g.restore();
 }
+// 破开对手时才扫出完整刀弧。弧尾沿同一椭圆追上刃尖，不缩放整张特效。
+function bladeWake(g, x, dir, age, rise, heavy = false) {
+  const span = heavy ? 340 : 265;
+  if (age < 0 || age >= span) return;
+  const head = out(sat(age / (span * 0.74)));
+  const tail = sat((age / span - 0.18) / 0.82) ** 1.3;
+  if (head <= tail) return;
+  g.save();
+  g.translate(x - dir * (heavy ? 98 : 51), 4);
+  g.scale(dir, rise ? -1 : 1);
+  g.rotate(-0.14);
+  const rx = heavy ? 304 : 215,
+    ry = heavy ? 148 : 87;
+  const color = dir > 0 ? '#ffcf2a' : '#ff6326';
+  const opacity = 1 - smooth(sat((age / span - 0.5) * 2));
+  function ribbon(offset, thickness, lead, finish, paint, alpha) {
+    const points = [];
+    const lo = tail + (head - tail) * lead,
+      hi = tail + (head - tail) * finish;
+    for (const side of [1, -1]) {
+      for (let i = 0; i <= 48; i++) {
+        const pct = side > 0 ? i / 48 : 1 - i / 48;
+        const a = PI * (1.06 + lerp(lo, hi, pct) * (heavy ? 1.16 : 1));
+        const delta = offset + side * thickness * Math.sin(pct * PI) ** 0.7 * Math.sqrt(pct);
+        points.push([Math.cos(a) * (rx + delta), Math.sin(a) * (ry + delta)]);
+      }
+    }
+    g.globalAlpha = opacity * alpha;
+    path(g, points, paint);
+  }
+  g.globalCompositeOperation = 'lighter';
+  ribbon(0, heavy ? 48 : 25, 0, 1, color, 0.13);
+  ribbon(0, heavy ? 28 : 14, 0.08, 1, color, 0.42);
+  ribbon(-1, heavy ? 14 : 8, 0, 1, color, 0.98);
+  ribbon(4, heavy ? 4 : 2, 0.23, 1, '#fff5b9', 0.92);
+  ribbon(heavy ? 28 : 17, 2, 0.16, 0.91, color, 0.8);
+  ribbon(-17, 2, 0.48, 0.95, color, 0.9);
+  g.restore();
+}
+
 function spark(g, x, y, r, age, wall, side) {
   if (age < 0 || age > 660) return;
   const pulse = Math.exp(-age / 79),
@@ -583,7 +622,7 @@ async function prepareAttack(project) {
   const main = cuts.find((l) => l.name === '主刃');
   return {
     hit,
-    render(g, t, scale) {
+    render(g, t, scale, contact) {
       const age = t - hit;
       const f = sat((t - main.start - Math.min(Math.max(age, 0), project.hold)) / main.duration);
       const a = x(sat((f - 0.36) / 0.64) ** 1.3),
@@ -594,7 +633,7 @@ async function prepareAttack(project) {
         g.drawImage(blade, a * 0.8, 0, (b - a) * 0.8, 480, a - token.pos[0], -token.pos[1] - 50, b - a, 600);
         g.restore();
       }
-      rest(g, t, scale, false);
+      if (contact) rest(g, t, scale, false);
     },
   };
 }
@@ -614,20 +653,28 @@ export async function makeStage(canvas) {
       sword: raster(await loadImage(sword)),
     })),
   );
+  const figures = await restoreFigures();
+  art.forEach((role, i) => (role.set = figures[i]));
+  function readFrame(seq, t) {
+    const f = sample(seq, t);
+    if (!seq.opt.original) f.actors.forEach((a, i) => (a.action = actionKey(f, i)));
+    return f;
+  }
   const coin = await loadImage(assets.coin);
   const fx = await Promise.all(assets.effects.map(prepareAttack));
+  // 闪避时只有挥空的刀锋，不播放命中光、破片与接触音。
   function render(seq, t) {
-    const frame = sample(seq, t);
-    const { step: s, actors, pan, shake, zoom, u, v, w } = frame;
+    const frame = readFrame(seq, t);
+    const { step: s, actors, shake, u, v, w } = frame;
     const { opt, scene } = seq,
       { dir, wall, moved, contact, shot, solo, win, lose } = s;
     const W = canvas.width,
       H = canvas.height;
-    const margin = Math.max(...actors.map((o) => Math.abs(o.x - pan))) + 1.02;
-    const scale = Math.min(H / 544, W / (W < H ? 860 : 1160), W / (CELL * margin * 2 * zoom));
-    const unit = scale * zoom;
-    const cx = W / 2 + shake * Math.sin(t * 0.247) * unit * 13,
-      cy = H * 0.515 + shake * Math.cos(t * 0.152) * unit * 8;
+    const base = Math.min(H / 544, W / (W < H ? 860 : 1160));
+    const { pan, width } = framing(seq, frame, W / (base * CELL));
+    const unit = W / (width * CELL);
+    const cx = W / 2 + shake * Math.sin(t * 0.105) * unit * 12,
+      cy = H * 0.515 + shake * Math.cos(t * 0.079) * unit * 6;
     g.setTransform(1, 0, 0, 1, 0, 0);
     rect(g, 0, 0, W, H, '#0e0c0f');
     g.save();
@@ -676,7 +723,7 @@ export async function makeStage(canvas) {
     }
     // 跟随真实轨迹取样残影，反向拖动时间轴也能看到同一帧。
     if (opt.trails && !opt.original) {
-      const echoes = [96, 69, 44, 22].map((dt) => sample(seq, Math.max(0, t - dt)));
+      const echoes = [96, 69, 44, 22].map((dt) => readFrame(seq, Math.max(0, t - dt)));
       actors.forEach((o, i) => {
         const distance = (echoes[0].actors[i].x - o.x) * CELL;
         if (Math.abs(distance) < 26) return;
@@ -685,7 +732,7 @@ export async function makeStage(canvas) {
           if (Math.abs(fr.actors[i].x - o.x) < 0.06) return;
           g.save();
           g.globalAlpha = (0.048 + 0.052 * k) * sat(Math.abs(distance) / 110);
-          actor(g, art[i], fr.actors[i], i, t, false, true);
+          actor(g, art[i], fr.actors[i], true);
           g.restore();
         });
       });
@@ -701,7 +748,15 @@ export async function makeStage(canvas) {
     }
     const spacing = actors[1].x - actors[0].x;
     const hud = opt.rings ? smooth(sat((spacing - 0.82) / 0.175)) : 0;
-    for (const i of win === 0 ? [1, 0] : [0, 1]) actor(g, art[i], actors[i], i, t, hud);
+    for (const i of win === 0 ? [1, 0] : [0, 1]) actor(g, art[i], actors[i]);
+    if (hud)
+      actors.forEach((actor, i) => {
+        g.save();
+        g.translate(actor.x * CELL, actor.y * CELL);
+        g.globalAlpha = hud;
+        life(g, i, t);
+        g.restore();
+      });
     const mx = contact * CELL;
     if (opt.fx) {
       // 各招式有自己的命中毫秒。按接触帧倒推起手，避免两边的刀光错拍。
@@ -713,10 +768,26 @@ export async function makeStage(canvas) {
         g.translate(x, y);
         g.scale(factor * side, factor);
         g.rotate(angle);
-        effect.render(g, local, unit * factor, false);
+        effect.render(g, local, unit * factor, key < 2 && s.reaction !== 'dodge');
         g.restore();
       }
-      if (shot) {
+      if (s.reaction) {
+        const forward = s.striker === 0 ? 1 : -1;
+        if (s.reaction === 'dodge') bladeWake(g, mx, forward, u + 95, s.striker === 1);
+        else effect(s.striker === 0 ? 1 : 0, u, forward, mx, 0, 0.42);
+        if (s.reaction === 'block' && u >= 0 && u < 250) {
+          g.save();
+          g.translate(mx, 0);
+          g.scale(forward, 1);
+          g.globalAlpha = 1 - u / 250;
+          g.strokeStyle = '#ffcf80';
+          g.lineWidth = 5 * (1 - u / 250);
+          g.beginPath();
+          g.arc(66, 0, 112 + u * 0.12, PI * 0.69, PI * 1.31);
+          g.stroke();
+          g.restore();
+        }
+      } else if (shot) {
         const a = s.start[0] * CELL;
         const pulse = progress(u, -155, 155);
         if (u >= -155 && u < 76) {
@@ -733,13 +804,17 @@ export async function makeStage(canvas) {
           glow(g, end, 0, 120, 35, '#ffe7a1e7');
         }
         effect(3, u, 1, mx, 0, 0.52);
-      } else if (solo) effect(2, u, dir, mx, 6, 0.58);
-      else {
+      } else if (solo) {
+        effect(2, u, dir, mx, 6, 0.58);
+        if (!opt.original) bladeWake(g, mx, dir, u + 68, true, true);
+      } else {
+        if (!opt.original && moved) bladeWake(g, mx, dir, v + 43, s.index % 2 === 1, s.broken);
         effect(0, u, -1, mx, -5, 0.39, s.index % 2 ? -0.68 : 0.025);
         effect(1, u, 1, mx, -5, 0.37, s.index % 2 ? 0.5 : 0);
       }
     }
-    if (opt.fx || !opt.original) spark(g, mx, -4, (solo ? 1.18 : 0.88) * (opt.fx ? 1 : 0.64), u, false, dir);
+    if (s.reaction !== 'dodge' && (opt.fx || !opt.original))
+      spark(g, mx, -4, (solo ? 1.18 : 0.88) * (opt.fx ? 1 : 0.64), u, false, dir);
     if (s.broken) shatter(g, mx, u, dir, coin);
     if (wall && w >= 0) {
       const edge = scene.wall * CELL;
