@@ -50,7 +50,7 @@
         <div id="spread">
           <article class="sample updated">
             <h2>新版</h2>
-            <div class="card limbuscompany sheet item ib-new"></div>
+            <div class="card limbuscompany sheet item lc-item-ui"></div>
             <button
               id="card-resize"
               type="button"
@@ -72,7 +72,7 @@
           </article>
           <article class="sample previous">
             <h2>原版</h2>
-            <div class="card limbuscompany sheet item"></div>
+            <div class="card limbuscompany sheet item lc-item-compare"></div>
           </article>
         </div>
       </section>
@@ -97,7 +97,7 @@
     </footer>
     <div id="notice" role="status"></div>
     <dialog>
-      <form method="dialog" class="ib-new">
+      <form method="dialog" class="lc-item-ui">
         <h3></h3>
         <div id="dialog-content"></div>
         <div id="answer">
@@ -140,20 +140,6 @@
           <button type="button" class="ib-tool" data-window="reset">重置当前样例</button>
         </div>
       </div>
-    </template>
-    <template id="stack-limit">
-      <label class="stack-limit" title="每组物品的数量上限，留空表示不限">
-        上限
-        <input
-          type="number"
-          name="system.stackLimit"
-          aria-label="堆叠上限"
-          placeholder="不限"
-          min="1"
-          step="1"
-          inputmode="numeric"
-        />
-      </label>
     </template>
     <!-- script -->
   </body>

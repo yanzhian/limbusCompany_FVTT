@@ -423,3 +423,73 @@ test("4×6 小型背包的失效引用不占格，预览与实际放入一致，
   assert.deepEqual(box.system.contents, [...grid.list, { ...at(c, 1, 1), h: 2 }]);
   assert.equal(char.items.size, 4);
 });
+
+test("消耗品合并按实际转移量检查上限，越限不改原堆，旧物品仍不限量", async () => {
+  const { camp, add, at, act } = fixture();
+  const potion = (quantity, stackLimit) => add(camp, "药剂", "consumable", { stackable: true, quantity, stackLimit });
+  const a = potion(4, 5), b = potion(3, 5), old = potion(80), second = potion(40);
+  camp.system.warehouseContents = [a, b, old, second].map((item, i) => at(item, i, 0));
+  const move = { uuid: a.uuid, to: "wh", stack: b.uuid };
+  await assert.rejects(act(move), /上限/);
+  await assert.rejects(act({ ...move, stack: old.uuid }), /不匹配/);
+  assert.equal(a.system.quantity, 4);
+  assert.equal(b.system.quantity, 3);
+  await act({ ...move, quantity: 2 });
+  assert.equal(a.system.quantity, 2);
+  assert.equal(b.system.quantity, 5);
+  await act({ uuid: old.uuid, to: "wh", stack: second.uuid });
+  assert.equal(second.system.quantity, 120);
+});
+
+test("制作补满同上限的堆，余量按上限分成新堆，仓库与角色背包都保留全部产出", async () => {
+  const { camp, char, add, at, recipe, craft, notices, Sheet, pl } = await connectedCamp();
+  const system = { quantity: 1, stackable: true, stackLimit: 3 };
+  recipe.outputItemData = { type: "consumable", name: "绷带", system };
+  recipe.outputQuantity = 8;
+  const cloth = add(camp, "布料", "material", { quantity: 6 });
+  const existing = add(camp, "绷带", "consumable", { ...system, quantity: 2 });
+  camp.system.warehouseContents = [at(cloth, 0, 0), at(existing, 1, 0)];
+  await craft();
+  assert.deepEqual(notices, []);
+  const amounts = actor => actor.items.contents.filter(i => i.name === "绷带").map(i => i.system.quantity);
+  assert.deepEqual(amounts(camp), [3, 3, 3, 1]);
+  const slots = camp.system.warehouseContents;
+  assert.equal(slots.length, 5);
+  assert.equal(new Set(slots.map(p => [p.x, p.y].join())).size, 5);
+  await Sheet._gmExecuteCraft({ campActorId: camp.id, recipeId: recipe.id, userId: pl.id, dest: "bag", charId: char.id });
+  assert.deepEqual(amounts(char), [3, 3, 2]);
+  assert.equal(camp.items.has(cloth.id), false);
+  assert.equal(camp.system.warehouseContents.length, 4);
+});
+
+test("制作会占多个格子且没有接收角色时，空间不足不扣原料", async () => {
+  const { camp, add, at, recipe, craft, notices } = await connectedCamp();
+  const cloth = add(camp, "布料", "material", { quantity: 3 });
+  camp.system.warehouseSize = { width: 2, height: 1 };
+  camp.system.warehouseContents = [at(cloth, 0, 0)];
+  recipe.outputItemData = { type: "consumable", name: "绷带", system: { quantity: 1, stackable: true, stackLimit: 3 } };
+  recipe.outputQuantity = 7;
+  await craft();
+  assert.match(notices[0], /仓库空间不足/);
+  assert.deepEqual(camp.items.contents, [cloth]);
+  assert.equal(cloth.system.quantity, 3);
+});
+
+test("仓库只能容纳一堆时，其余产出按上限进入接收角色的背包", async () => {
+  const { camp, char, add, at, recipe, Sheet, pl } = await connectedCamp();
+  const cloth = add(camp, "布料", "material", { quantity: 3 });
+  camp.system.warehouseSize = { width: 1, height: 1 };
+  camp.system.warehouseContents = [at(cloth, 0, 0)];
+  recipe.outputItemData = { type: "consumable", name: "绷带", system: { quantity: 1, stackable: true, stackLimit: 3 } };
+  recipe.outputQuantity = 8;
+  const previous = globalThis.ui;
+  try {
+    globalThis.ui = { notifications: { info() {} } };
+    await Sheet._gmExecuteCraft({ campActorId: camp.id, recipeId: recipe.id, userId: pl.id, charId: char.id });
+  } finally {
+    globalThis.ui = previous;
+  }
+  assert.deepEqual(camp.items.contents.map(item => item.system.quantity), [3]);
+  assert.deepEqual(char.items.contents.map(item => item.system.quantity), [3, 2]);
+  assert.equal(camp.system.warehouseContents[0].uuid, camp.items.contents[0].uuid);
+});

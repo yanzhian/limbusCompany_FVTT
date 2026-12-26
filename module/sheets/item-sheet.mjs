@@ -1,3 +1,5 @@
+import { ensureItemStyles } from "./fullscreen-styles.mjs";
+import { decorateItemButtons } from "./item-buttons.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * item-sheet.mjs — 物品卡界面
@@ -86,13 +88,13 @@ export class LimbusItemSheet extends ItemSheet {
 
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
-      classes:  ["limbuscompany", "sheet", "item"],
+      classes:  ["limbuscompany", "sheet", "item", "lc-item-ui"],
       width:    460,
       height:   500,
       tabs:     [],
       resizable: true,
       // 卡内任意改动都会重渲染，需保留正文滚动位置，否则会回滚置顶
-      scrollY:  [".equip-body"],
+      scrollY:  [".equip-body", ".rewards-scroll", ".background-sheet .item-desc-display"],
     });
   }
 
@@ -298,6 +300,9 @@ export class LimbusItemSheet extends ItemSheet {
   /* ─── 数据准备 ──────────────────────────────────────────────────────────── */
 
   async getData() {
+    if (typeof document !== "undefined") {
+      await ensureItemStyles().catch(err => console.warn("[limbus] 物品卡样式加载失败", err));
+    }
     const context  = await super.getData();
     const item     = this.item;
     const sys      = item.system;
@@ -716,19 +721,35 @@ export class LimbusItemSheet extends ItemSheet {
   /* ─── 事件绑定 ──────────────────────────────────────────────────────────── */
 
   activateListeners(html) {
+    const root = html[0];
+    const form = root.matches("form.item-sheet") ? root : root.querySelector("form.item-sheet");
+    if (form) decorateItemButtons(form);
     super.activateListeners(html);
+
+    // 使用原有操作节点，保留 V1 的监听和窗口拖动。标题栏会在 render 钩子里合并。
+    html.find('.sheet-lock-icon, .ego-form-toggle, .skill-train-badge[role="button"], .stellar-cost-edit').on("keydown", event => {
+      if (!["Enter", " "].includes(event.key) || event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.click();
+    });
+    if (this._scrollToActivities) {
+      this._scrollToActivities = false;
+      const panel = root.querySelector(".activity-editor-panel:not(.skill-vfx-panel)");
+      requestAnimationFrame(() => panel?.isConnected && panel.scrollIntoView({ block: "nearest" }));
+    }
 
     // ── 只读 ─────────────────────────────────────────────────────────────
     html.find(".item-send-chat").on("click", () => this.item.sendToChat?.());
-    html.find(".item-start-clash").on("click", this._onStartClash.bind(this));
-    html.find(".item-activate").on("click",   this._onActivateItem.bind(this));
     html.find(".item-use-btn").on("click",    this._onUseItem.bind(this));
 
     // ── 编辑锁切换 ────────────────────────────────────────────────────────
     // 容器网格：放在只读段里绑定——权限判定交给写入时的 GM 代执行通道
     this._bindContainerGrid(html);
 
-    html.find(".sheet-lock-icon").on("click", this._onToggleLock.bind(this));
+    const lock = html.find(".sheet-lock-icon");
+    if (this.isEditable) lock.on("click", this._onToggleLock.bind(this));
+    else lock.attr({ "aria-disabled": "true", tabindex: "-1", title: "只读", "aria-label": "只读" });
     html.find(".ego-form-toggle").on("click", this._onEgoFormToggle.bind(this));
     html.find(".skill-train-badge").on("click", this._onTrainLevelToggle.bind(this));
     html.find(".skill-train-badge").on("contextmenu", this._onTrainLevelDelete.bind(this));
@@ -774,7 +795,7 @@ export class LimbusItemSheet extends ItemSheet {
     });
 
     // ── 图标点击：锁定时查看插图，解锁时由 Foundry data-edit 处理 ─────────
-    html.find(".item-sheet-icon").on("click", (event) => {
+    html.find(".item-sheet-icon, .equip-icon-col .skill-slot-img").on("click", (event) => {
       if (!this.isLocked) return;       // 解锁状态：让 data-edit="img" 正常触发
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -783,8 +804,8 @@ export class LimbusItemSheet extends ItemSheet {
     });
 
     // 根元素同步锁定 class（供 CSS 选择器使用）
-    if (this.isLocked) html.closest(".app").addClass("item-sheet-locked");
-    else               html.closest(".app").removeClass("item-sheet-locked");
+    const app = root.closest(".window-app, .app") ?? this.element?.[0];
+    app?.classList.toggle("item-sheet-locked", this.isLocked);
 
     if (this.item.type === "skill") {
       bindSkillVfx(this, html, ClashManager._vfxCategory(this.item));
@@ -801,6 +822,13 @@ export class LimbusItemSheet extends ItemSheet {
     html.find(".activity-paste-json-btn").on("click", this._onActivityPasteJson.bind(this));
 
     if (!this.isEditable) return;
+
+    if (this.item.type === "consumable") {
+      html.find('[name="system.stackable"]').on("input", event => {
+        const enabled = event.currentTarget.checked;
+        html.find(".stack-limit").prop("hidden", !enabled).find("input").prop("disabled", !enabled);
+      });
+    }
 
     // ── 装备子类型：强制同步当前值（避免浏览器回退首项） ───────────────
     if (this.item.type === "equipment") {
@@ -893,6 +921,32 @@ export class LimbusItemSheet extends ItemSheet {
 
 
   async _updateObject(event, formData) {
+    if (this.item.type === "consumable") {
+      const data = formData.system ?? formData;
+      const field = key => formData.system ? key : "system." + key;
+      const limitKey = field("stackLimit");
+      const qtyKey = field("quantity");
+      const stackable = data[field("stackable")] ?? this.item.system.stackable;
+      if (!stackable) {
+        // 关闭再开启可沿用原上限。禁用的数字输入在部分版本中可能仍被提交。
+        delete data[limitKey];
+      } else if (limitKey in data || qtyKey in data || field("stackable") in data) {
+        const raw = limitKey in data
+          ? (this.form?.elements?.namedItem?.("system.stackLimit")?.value ?? data[limitKey])
+          : this.item.system.stackLimit;
+        const limit = raw == null || raw === "" ? null : Number(raw);
+        if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) {
+          ui.notifications.warn("堆叠上限请填写正整数，留空表示不限。");
+          return this.render(false);
+        }
+        if (limit !== null && Number(data[qtyKey] ?? this.item.system.quantity) > limit) {
+          ui.notifications.warn("当前数量超过堆叠上限，请先拆分或调整数量。");
+          return this.render(false);
+        }
+        if (limitKey in data) data[limitKey] = limit;
+      }
+    }
+
     if (this.item.type === "equipment") {
       const validSubtypes = ["upper", "lower", "weapon", "accessory"];
       const validResists  = ["x0.5", "x1.0", "x2.0"];
@@ -1089,48 +1143,6 @@ export class LimbusItemSheet extends ItemSheet {
     });
   }
 
-  /* ─── 发起对抗（与角色卡 item-start-clash 逻辑一致）────────────────────── */
-
-  async _onStartClash(event) {
-    const item  = this.item;
-    const actor = item.parent ?? null;
-    if (!actor) { ui.notifications.warn("请从角色卡背包发起对抗。"); return; }
-    // 行动值不再是使用技能的门槛，它代表可承受的拼点失败次数
-    await ClashManager.showInitiateDialog(actor, item, -2);
-  }
-
-  /* ─── 激活消耗品（与角色卡背包激活逻辑一致）────────────────────────────── */
-
-  async _onActivateItem(event) {
-    const item  = this.item;
-    const actor = item.parent ?? null;
-    if (item.type === "consumable") {
-      const qty = item.system.quantity ?? 0;
-      if (qty <= 0) { ui.notifications.warn("数量不足。"); return; }
-    }
-    // 守备技能激活不再消耗行动值，但仍要做[使用时]次数预检
-    if (item.type === "skill" && item.system?.type === "defense" && actor) {
-      const { blocked, reasons } = ClashManager._checkAllActivitiesBlocked(item, "使用时", actor);
-      if (blocked) {
-        const detail = reasons.length ? `（${reasons.join("；")}）` : "";
-        ui.notifications.warn(`【${item.name}】的使用次数已达上限，本次使用被取消。${detail}`);
-        return;
-      }
-    }
-    await ClashManager._applyActivities(item, "使用时", {
-      owner: actor, atkActor: actor, defActor: null, _fireCounts: {}, _actMsgs: [],
-    });
-    if (item.type === "consumable") {
-      const qty      = (item.system.quantity ?? 1) - 1;
-      const reusable = item.system.reusable ?? false;
-      if (qty <= 0 && !reusable) {
-        await item.delete();
-      } else {
-        await item.update({ "system.quantity": Math.max(0, qty) });
-      }
-    }
-  }
-
   /* ─── 使用消耗品（旧路径，保留备用）──────────────────────────────────────── */
 
   async _onUseItem(event) {
@@ -1157,6 +1169,7 @@ export class LimbusItemSheet extends ItemSheet {
 
   _onActivityToggle(event) {
     this._activitiesExpanded = !this.activitiesExpanded;
+    this._scrollToActivities = this._activitiesExpanded;
     this.render(false);
   }
 

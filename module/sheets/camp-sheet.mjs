@@ -13,7 +13,7 @@ import { inventoryMenu } from "./inventory-ui.mjs";
  *         （玩家操作通过 socket 委托 GM 执行）
  */
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
-import { campQuantity } from "../helpers/camp-inventory.mjs";
+import { campQuantity, stackLimit } from "../helpers/camp-inventory.mjs";
 import { openRecipeEditor } from "../helpers/recipe-editor.mjs";
 import { buildPlacementGrid, canPlace, autoPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
@@ -1363,7 +1363,7 @@ export class LimbusCampSheet extends ActorSheet {
 
   /* ─── 静态：GM 端执行制作 ────────────────────────────────────────────── */
 
-  static async _gmExecuteCraft({ campActorId, recipeId, userId, dest = "camp", charId = "" }) {
+  static async _gmExecuteCraft({ campActorId, recipeId, userId, dest = "camp", charId = "", type }) {
     const campActor = game.actors.get(campActorId);
     const recipe    = (campActor?.system?.recipes ?? []).find(r => r.id === recipeId);
     if (!campActor || !recipe) return;
@@ -1409,6 +1409,23 @@ export class LimbusCampSheet extends ActorSheet {
       }
     }
 
+    // 先按扣料后的库存预留位置。有限堆叠可能一次产出多格，不能扣完原料才发现放不下。
+    const dead = new Set(idsToDelete);
+    const contents = (campActor.system.warehouseContents ?? [])
+      .filter(p => !dead.has(p.uuid.split(".").pop()));
+    const outData = foundry.utils.deepClone(recipe.outputItemData);
+    delete outData._id;
+    const bag = dest === "bag" ? game.actors.get(charId) : null;
+    const fallback = game.actors.get(charId) ?? game.users.get(userId)?.character;
+    const plan = LimbusCampSheet._planCraftOutput(bag ?? campActor, outData, recipe.outputQuantity,
+      bag ? {} : { contents, bulkUpdates });
+    if (plan.overflow && !fallback) {
+      const reason = "仓库空间不足，请先腾出位置或选择接收产出的角色。";
+      if (type === "campGrid") throw Error(reason);
+      ui.notifications.warn(reason);
+      return;
+    }
+
     // ── 3. 执行原料消耗 ──────────────────────────────────────────────
     // 删物品之前先把容器里的占位记录摘掉：留着就成了孤儿格，
     // 箱子里会空出一块点不动的位置（仓库那侧的记录在第 4 步统一处理）
@@ -1434,99 +1451,19 @@ export class LimbusCampSheet extends ActorSheet {
     if (bulkUpdates.length)
       await campActor.updateEmbeddedDocuments("Item", bulkUpdates);
 
-    // ── 4. 创建产出物品 ──────────────────────────────────────────────
-    const outData = foundry.utils.deepClone(recipe.outputItemData);
-    delete outData._id;
-    if (outData.system?.quantity !== undefined) outData.system.quantity = recipe.outputQuantity;
+    // ── 4. 批量创建产出，同一次制作只更新一次仓库网格和聊天卡 ──
+    const created = await LimbusCampSheet._placeCraftOutput(bag ?? campActor, outData, plan);
+    if (!bag) created.forEach((item, i) => contents.push({ uuid: item.uuid, ...plan.spots[i] }));
+    await campActor.update({ "system.warehouseContents": contents });
 
-    // 产出去向：角色背包 / 营地仓库（背包分支不碰 warehouseContents）
-    const toBagActor = dest === "bag" ? game.actors.get(charId) : null;
-    if (dest === "bag" && !toBagActor) {
-      ui.notifications.warn("[营地] 找不到目标角色，产出改存营地仓库。");
+    let where = bag ? "背包" : "营地仓库";
+    if (plan.overflow) {
+      const extra = LimbusCampSheet._planCraftOutput(fallback, outData, plan.overflow);
+      await LimbusCampSheet._placeCraftOutput(fallback, outData, extra);
+      where = plan.overflow === recipe.outputQuantity ? `${fallback.name} 的背包` : `营地仓库和 ${fallback.name} 的背包`;
+      ui.notifications.info(`[营地] 仓库空间不足，${recipe.outputName} ×${plan.overflow} 已改放进【${fallback.name}】的背包。`);
     }
-    if (toBagActor) {
-      await LimbusCampSheet._placeCraftOutput(toBagActor, outData, recipe.outputQuantity);
-      // 原料记录仍要从仓库摘掉
-      const deadIds = new Set(idsToDelete);
-      await campActor.update({
-        "system.warehouseContents": (campActor.system.warehouseContents ?? [])
-          .filter(p => !deadIds.has(p.uuid.split(".").pop())),
-      });
-      await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, "背包");
-      return;
-    }
-
-    // 仓库里已经摆着的同名可堆叠物品直接加数量，不再多占一格
-    const placedIdsNow = new Set(
-      (campActor.system.warehouseContents ?? []).map(p => p.uuid.split(".").pop()));
-    const { item: outItem, merged: outMerged } =
-      await LimbusCampSheet._placeCraftOutput(campActor, outData, recipe.outputQuantity,
-        { onlyIds: placedIdsNow });
-
-    // ── 5. 用预先计算的 idsToDelete 集合过滤 warehouseContents ──────
-    // 不依赖 campActor.items.contents 的即时刷新状态（EmbeddedCollection
-    // 在 deleteEmbeddedDocuments resolve 时可能仍有短暂缓存延迟），
-    // 而是明确排除本次制作中已标记删除的物品 ID。
-    const deletedIds  = new Set(idsToDelete);
-    const newContents = (campActor.system.warehouseContents ?? []).filter(p =>
-      !deletedIds.has(p.uuid.split(".").pop())
-    );
-
-    const sys  = campActor.system;
-    const cols = sys.warehouseSize?.width  ?? 7;
-    const rows = sys.warehouseSize?.height ?? 7;
-    const cap  = outData.system?.capacity ?? { w: 1, h: 1 };
-    const ow   = Math.max(1, cap.w ?? 1), oh = Math.max(1, cap.h ?? 1);
-
-    const canPlaceStatic = (x, y, w, h, cur) => {
-      if (x < 0 || y < 0 || x + w > cols || y + h > rows) return false;
-      for (const p of cur) {
-        const pw = p.w ?? 1, ph = p.h ?? 1;
-        for (let dy = 0; dy < h; dy++)
-          for (let dx = 0; dx < w; dx++)
-            if (p.x <= x + dx && x + dx < p.x + pw &&
-                p.y <= y + dy && y + dy < p.y + ph) return false;
-      }
-      return true;
-    };
-
-    let place = null;
-    if (outMerged) {
-      // 并进了已有堆叠：只需把消耗掉的原料记录写回去
-      await campActor.update({ "system.warehouseContents": newContents });
-      await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, "营地仓库");
-      return;
-    }
-    outer: for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        if (canPlaceStatic(x, y, ow, oh, newContents)) { place = { x, y, w: ow, h: oh, rotated: false }; break outer; }
-        if (ow !== oh && canPlaceStatic(x, y, oh, ow, newContents)) { place = { x, y, w: oh, h: ow, rotated: true }; break outer; }
-      }
-    }
-
-    if (place) {
-      newContents.push({ uuid: outItem.uuid, ...place });
-      await campActor.update({ "system.warehouseContents": newContents });
-      await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, "营地仓库");
-      return;
-    }
-
-    // 仓库摆不下：改放制作者的背包（找不到人才退回悬空物品）
-    const fallbackChar = game.actors.get(charId) ?? game.users.get(userId)?.character ?? null;
-    await campActor.update({ "system.warehouseContents": newContents });
-    if (fallbackChar) {
-      const moved = outItem.toObject();
-      delete moved._id;
-      await campActor.deleteEmbeddedDocuments("Item", [outItem.id]);
-      await LimbusCampSheet._placeCraftOutput(fallbackChar, moved, recipe.outputQuantity);
-      ui.notifications.info(
-        `[营地] 仓库放不下 ${recipe.outputName}，已改放进【${fallbackChar.name}】的背包。`);
-      await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, `${fallbackChar.name} 的背包`);
-      return;
-    }
-
-    ui.notifications.warn(`[营地] 产出 ${recipe.outputName} 无法放入仓库（空间不足），已创建为悬空物品。`);
-    await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, "营地仓库");
+    await LimbusCampSheet._sendCraftCard(campActor, recipe, userId, where);
     } finally {
       // 闸门再多留一会儿：制作触发的那几次重渲染的孤儿清理都排在后面
       setTimeout(() => _CRAFTING.delete(campActorId), 1500);
@@ -1558,28 +1495,50 @@ export class LimbusCampSheet extends ActorSheet {
     });
   }
 
-  /**
-   * 产出落地：可堆叠的物品并进已有的同名同类物品（数量相加），
-   * 不可堆叠的才新建一份。
-   * @returns {Promise<{item: Item|null, merged: boolean}>}
-   *          merged=true 表示并进了已有物品，调用方不需要再安排摆放位置
-   */
-  static async _placeCraftOutput(target, outData, qty, { onlyIds = null } = {}) {
-    const stackable = outData.system?.stackable ?? true;
-    if (stackable) {
-      const same = target.items.find(i =>
-        i.name === outData.name &&
-        i.type === outData.type &&
-        (i.system?.stackable ?? true) &&
-        (!onlyIds || onlyIds.has(i.id)));
-      if (same) {
-        const cur = campQuantity(same);
-        await same.update({ "system.quantity": cur + qty });
-        return { item: same, merged: true };
+  /** 先补满匹配的堆，再为每个新堆预留单独的位置。contents 为空值时直接放背包。 */
+  static _planCraftOutput(target, outData, qty, { contents, bulkUpdates = [] } = {}) {
+    if (!Number.isSafeInteger(qty) || qty < 1) throw Error("配方产出数量无效。");
+    const limit = stackLimit(outData);
+    const updates = [], stacks = [], spots = [];
+    if (outData.system?.stackable ?? true) {
+      const placed = contents && new Set(contents.map(p => p.uuid));
+      const afterUse = new Map(bulkUpdates.map(u => [u._id, u["system.quantity"]]));
+      for (const item of target.items) {
+        if (placed && !placed.has(item.uuid)) continue;
+        if (item.name !== outData.name || item.type !== outData.type ||
+            !(item.system?.stackable ?? true) || stackLimit(item) !== limit) continue;
+        const current = afterUse.get(item.id) ?? campQuantity(item);
+        const add = Math.min(qty, limit - current);
+        if (add <= 0) continue;
+        updates.push({ _id: item.id, "system.quantity": current + add });
+        qty -= add;
+        if (!qty) break;
       }
     }
-    const [created] = await target.createEmbeddedDocuments("Item", [outData]);
-    return { item: created, merged: false };
+    const { width = 7, height = 7 } = target.system.warehouseSize ?? {};
+    const cap = outData.system?.capacity;
+    while (qty > 0) {
+      if (contents) {
+        const spot = autoPlace([...contents, ...spots], Math.max(1, cap?.w ?? 1), Math.max(1, cap?.h ?? 1), width, height);
+        if (!spot) break;
+        spots.push(spot);
+      }
+      const quantity = Math.min(qty, limit);
+      stacks.push(quantity);
+      qty -= quantity;
+    }
+    return { updates, stacks, spots, overflow: qty };
+  }
+
+  static async _placeCraftOutput(target, outData, { updates, stacks }) {
+    if (updates.length) await target.updateEmbeddedDocuments("Item", updates);
+    if (!stacks.length) return [];
+    const docs = stacks.map(quantity => {
+      const data = foundry.utils.deepClone(outData);
+      if (data.system?.quantity !== undefined || stackLimit(data) !== Infinity) data.system.quantity = quantity;
+      return data;
+    });
+    return target.createEmbeddedDocuments("Item", docs);
   }
 
   /* ─── 静态：GM 端执行取出物品 ──────────────────────────────────────── */

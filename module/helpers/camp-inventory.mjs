@@ -94,9 +94,17 @@ export function sortedLayout(grid) {
   return grid.list.map(p => placed.get(p));
 }
 
-export function sameStack(a, b) {
+// 旧消耗品、材料、禁用堆叠的物品没有额外数量限制。不同上限的物品不互相覆盖。
+export function stackLimit(item) {
+  const limit = item?.system?.stackLimit;
+  return item?.type === "consumable" && (item.system?.stackable ?? true) && Number.isSafeInteger(limit) && limit > 0
+    ? limit : Infinity;
+}
+
+export function sameStack(a, b, amount) {
   return a?.system.stackable && b?.system.stackable && a.uuid !== b.uuid && a.type === b.type && a.name === b.name &&
-    a.system.rarity === b.system.rarity && !b.system.infinite && !a.system.infinite && b.type !== "container";
+    a.system.rarity === b.system.rarity && !b.system.infinite && !a.system.infinite && b.type !== "container" &&
+    stackLimit(a) === stackLimit(b) && campQuantity(a) + (amount ?? campQuantity(b)) <= stackLimit(a);
 }
 
 // 在本地校验整个容器树，预分配目标 ID。一次写入所有物品，避免逐件等待服务器回传。
@@ -212,8 +220,8 @@ export async function inventoryAction(camp, char, msg) {
   const split = partial ? quantity : null;
   const merge = target ? null : dst.list
     .filter(p => !msg.stack || p.uuid === msg.stack)
-    .map(p => byUuid(dst.actor, p.uuid)).find(other => sameStack(other, item));
-  if (msg.stack && !merge) throw Error("目标堆叠已改变，请重试。");
+    .map(p => byUuid(dst.actor, p.uuid)).find(other => sameStack(other, item, split ?? available));
+  if (msg.stack && !merge) throw Error("目标堆叠不匹配或超过堆叠上限。");
   const spot = !merge && campMoveSpot(dst, entry, rot, target);
   if (!merge && !spot) throw Error("目标空间不足。");
 

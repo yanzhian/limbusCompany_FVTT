@@ -15,7 +15,7 @@
     {{!-- 顶部：图标 + 名字 --}}
     <div class="equip-header">
       <div class="equip-icon-col">
-        {{#if isEditable}}
+        {{#if (and isEditable (not isLocked))}}
           <img src="{{item.img}}" class="item-sheet-icon" data-edit="img" title="更换图标" alt="icon">
         {{else}}
           <img src="{{item.img}}" class="item-sheet-icon" alt="icon">
@@ -81,8 +81,8 @@
   {{!-- ── 固定底部按钮栏 ─────────────────────────────────────────── --}}
   <div class="item-sheet-footer">
     <div class="footer-actions">
-      <button class="item-send-chat sheet-btn">发送聊天框</button>
-      <button class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
+      <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
+      <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
     </div>
   </div>
 

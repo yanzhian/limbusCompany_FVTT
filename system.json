@@ -23,7 +23,8 @@
     "styles/fullscreen-camp.css",
     "styles/fullscreen-merchant.css",
     "styles/fullscreen-loot.css",
-    "styles/inventory-box.css"
+    "styles/inventory-box.css",
+    "styles/item-sheet.css"
   ],
   "languages": [
     {

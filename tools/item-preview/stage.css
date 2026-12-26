@@ -372,36 +372,6 @@ aside:after {
     0 14px 35px #0009,
     0 0 0 1px #a17a4f;
 }
-.card form.item-sheet {
-  height: 100%;
-  max-height: none;
-  min-height: 0;
-  overflow: hidden;
-}
-.card .item-sheet .equip-body {
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #9a683a #100c08;
-}
-.card .equip-body > * {
-  flex-shrink: 0;
-}
-.card .equip-body .item-desc-block {
-  flex-shrink: 0;
-  flex-basis: auto;
-}
-.card .item-sheet .item-desc-display {
-  font-size: 14px;
-  line-height: 1.8;
-  color: #d8b58b;
-  overflow-wrap: anywhere;
-}
-.card .item-desc-display p {
-  margin: 6px 0 10px;
-}
-.card .item-desc-display p:last-child {
-  margin-bottom: 6px;
-}
 .card .item-desc-display .trigger {
   color: #a8ce8e;
   font-weight: 700;
@@ -417,75 +387,9 @@ aside:after {
   vertical-align: middle;
   margin: 0 3px;
 }
-.card .item-sheet .equip-body {
-  padding: 14px 13px 10px;
-  gap: 9px;
-}
-.card .equip-body .item-name-display {
-  font-size: 20px;
-  line-height: 1.5;
-}
-.card .equip-body .equip-divider {
-  margin: 3px 0;
-  border: 0;
-  height: 1px;
-  background: linear-gradient(90deg, #6f4e2c, #4c321d);
-}
-.card .equip-body .equip-header {
-  gap: 14px;
-}
-.card .skill-card-main {
-  border: 0;
-}
-.card .skill-tags-row {
-  margin: 8px 0;
-}
-.card .item-sheet .tag {
-  font-size: 12px;
-  color: #dda364;
-}
-.card .item-sheet-icon {
-  object-fit: contain;
-}
-.card .item-sheet .equip-header .equip-info-col {
-  gap: 5px;
-}
-.card .item-desc-block {
-  min-height: 86px;
-}
-.card .activity-editor-panel {
-  margin-top: 8px;
-}
-.card .activity-editor-header,
-.card .activity-trigger-badge,
-.card .activity-empty {
-  color: #d6ae83;
-  font-size: 12px;
-}
-.card .activity-name {
-  font-size: 13px;
-}
-.card input:not([type='checkbox']),
-.card select {
-  padding: 2px 4px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 13px;
-  background: #281c13;
-  color: #ebc995;
-  border-color: #553a24;
-  min-height: 25px;
-}
-.card .item-name-input {
-  width: 90%;
-  font-size: 16px !important;
-}
-.card .skill-sheet .skill-train-badge:not(.locked) {
-  position: relative;
-  order: 2;
-  flex: none;
-  width: 34px;
-  height: 34px;
+.lc-item-ui .skill-card-main .editor-sample {
+  flex: 1 0 auto;
+  resize: none;
 }
 .card .editor-sample {
   width: 100%;
@@ -496,63 +400,6 @@ aside:after {
   border: 1px solid #734c2c;
   font: 14px/1.65 var(--font-main);
   padding: 7px;
-}
-.card .skill-train-badge.locked {
-  pointer-events: none;
-}
-.card .cg-wrap {
-  margin-inline: auto;
-}
-.card .item-sheet .skill-sin-row,
-.card .item-sheet .skill-cat-dice-row,
-.card .item-sheet .weight-row,
-.card .item-sheet .equip-range-row {
-  flex-wrap: wrap;
-}
-.card .spread-box {
-  flex-wrap: wrap;
-}
-.card .skill-icon-frame {
-  max-width: none;
-}
-.card .skill-icon-big--ego .skill-icon-frame {
-  --skill-frame-scale: 110%;
-}
-.card .skill-icon-big--ego .skill-slot-img {
-  clip-path: circle(48%);
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.card .consumable-sheet .equip-type-row {
-  flex-wrap: wrap;
-}
-.card .consumable-sheet .equip-category-input {
-  flex-basis: 100%;
-}
-.card .skillbook-slot .skill-slot-img {
-  max-width: 100%;
-  max-height: 100%;
-}
-.card .item-sheet :is(.tags-input, .activity-name, .equip-name-row, .rb-main, .equip-category-input) {
-  min-width: 0;
-}
-.card .rb-main {
-  flex: 1;
-}
-.card .item-sheet .item-tags-row {
-  flex-wrap: wrap;
-}
-.card .rb-row {
-  flex-wrap: wrap;
-}
-.card .item-sheet .ego-resist-block,
-.card .item-sheet .ego-cost-block {
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.card .item-sheet .equip-name-row {
-  max-width: 100%;
 }
 .previous .sheet-lock-icon svg {
   width: 15px;

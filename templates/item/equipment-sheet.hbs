@@ -17,7 +17,7 @@
 
       {{!-- 图标 --}}
       <div class="equip-icon-col">
-        {{#if isEditable}}
+        {{#if (and isEditable (not isLocked))}}
           <img src="{{item.img}}" class="item-sheet-icon" data-edit="img" title="更换图标" alt="icon">
         {{else}}
           <img src="{{item.img}}" class="item-sheet-icon" alt="icon">
@@ -34,6 +34,16 @@
           {{else}}
             <div class="item-name-display">{{item.name}}</div>
           {{/if}}
+          <div class="footer-stellar">
+            <img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Starlight.webp" class="stellar-icon" alt="星芒">
+            {{#if (and isEditable (not isLocked))}}
+              <input type="number" name="system.stellarCost" value="{{system.stellarCost}}" class="stellar-edit-input" aria-label="星芒费用" min="0" style="width:40px"/>
+            {{else if isEditable}}
+              <span class="stellar-cost-edit" title="编辑星芒费用">{{system.stellarCost}}</span>
+            {{else}}
+              <span>{{system.stellarCost}}</span>
+            {{/if}}
+          </div>
         </div>
 
         {{!-- 类型 + 分类 --}}
@@ -214,17 +224,8 @@
   {{!-- ── 固定底部按钮栏 ─────────────────────────────────────────── --}}
   <div class="item-sheet-footer">
     <div class="footer-actions">
-      <button class="item-send-chat sheet-btn">发送聊天框</button>
-      <button class="item-activate sheet-btn">激活</button>
-      <button class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
-    </div>
-    <div class="footer-stellar">
-      <img src="systems/limbusCompany_FVTT/assets/icons/Base_icon/Starlight.webp" class="stellar-icon" alt="星芒">
-      {{#if (and isEditable (not isLocked))}}
-        <input type="number" name="system.stellarCost" value="{{system.stellarCost}}" class="stellar-edit-input" min="0" style="width:40px"/>
-      {{else}}
-        <span class="stellar-cost-edit">{{system.stellarCost}}</span>
-      {{/if}}
+      <button type="button" class="item-send-chat sheet-btn">发送聊天框</button>
+      <button type="button" class="activity-edit-toggle sheet-btn">编辑激活效果 {{#if activitiesExpanded}}▼{{else}}▲{{/if}}</button>
     </div>
   </div>
 

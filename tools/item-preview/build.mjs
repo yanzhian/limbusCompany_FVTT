@@ -62,13 +62,14 @@ const script = [
   'const templates = {' + templates + '};',
   'const config = ' + embed(JSON.stringify(cfg)) + ';',
   embed(read('data.js')),
+  read('../../module/sheets/item-buttons.mjs').replace(/^export function /gm, 'function '),
   read('buttons.js'),
   read('preview.js'),
 ].join('\n');
 const html = read('template.html')
   .replace(
     '<!-- style -->',
-    () => '<style>' + embed(styles + read('stage.css') + read('buttons.css')) + '</style>',
+    () => '<style>' + embed(styles + read('stage.css') + read('../../styles/item-sheet.css') + read('buttons.css')) + '</style>',
   )
   .replace('<!-- script -->', () => '<script>' + script.replaceAll('</script', '<\\/script') + '</script>');
 writeFileSync(process.argv[2] || 'Item-Buttons.html', html);

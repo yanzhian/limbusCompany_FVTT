@@ -5,7 +5,7 @@ import { OPEN_MS } from "./fullscreen-motion.mjs";
 import { ensureCampStyles } from "./fullscreen-styles.mjs";
 import { crest, funnel, icon, marks, numerals, tileFrame, tileArt } from "./camp-art.mjs";
 import { campGrid, campMoveSpot, inventoryAction, pinned, sameStack } from "../helpers/camp-inventory.mjs";
-import { buildCells, autoPlace } from "../helpers/grid-layout.mjs";
+import { buildCells } from "../helpers/grid-layout.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { canContainerAccept } from "../helpers/container-rules.mjs";
 import { toggleTitleCardLock } from "./item-sheet.mjs";
@@ -717,11 +717,6 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         const stock = LimbusCampSheet._collectWarehouseStock(camp).items;
         const ingredients = LimbusCampSheet._getIngredientDetails(r, stock);
         if (ingredients.some(ing => !ing.sufficient)) throw Error("仓库材料不足。");
-        if (msg.dest !== "bag" && !char) {
-          const cap = r.outputItemData.system?.capacity ?? {};
-          const { list, cols, rows } = campGrid(camp, char, "wh");
-          if (!autoPlace(list, cap.w ?? 1, cap.h ?? 1, cols, rows)) throw Error("请预留仓库空间，或选择接收产出的角色。");
-        }
         await LimbusCampSheet._gmExecuteCraft(msg);
       }
     }).catch(error => {

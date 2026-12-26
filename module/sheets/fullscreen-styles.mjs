@@ -7,6 +7,7 @@ export const ensureNPCStyles = loader("fullscreen-npc.css");
 export const ensureMenuStyles = loader("fullscreen-menus.css");
 export const ensureLootStyles = loader("fullscreen-loot.css");
 export const ensureMerchantStyles = loader("fullscreen-merchant.css");
+export const ensureItemStyles = loader("item-sheet.css");
 export const ensureCampStyles = loader("fullscreen-camp.css");
 
 // 容器必须与全屏样式同层加载，避免单独补载的角色卡重置规则覆盖主样式中的图片与按钮。

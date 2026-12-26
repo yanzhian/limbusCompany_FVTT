@@ -122,20 +122,18 @@ function render(scroll = 'keep') {
   });
   const html = templates[type === 'material' ? 'consumable' : type](data);
   for (const root of $$('.card')) {
-    const modern = root.classList.contains('ib-new');
+    const modern = root.classList.contains('lc-item-ui');
     const h = ($('.rewards-scroll', root) ?? $('.equip-body', root))?.scrollTop || 0;
     const intro = $('.background-sheet :is(.item-desc-display,.editor-sample)', root)?.scrollTop || 0;
     root.innerHTML = html;
     root.classList.toggle('item-sheet-locked', locked);
-    prepButtons(root, modern, !!copy);
     if (modern) {
+      decorateItemButtons(root, !!copy);
       setupItemHeader(root);
-      if (type === 'consumable') setupStackLimit(root, system);
       if (type === 'background') {
-        setupBackground(root);
         if (scroll !== 'top') $('.item-desc-display,.editor-sample', root).scrollTop = intro;
       }
-    } else if (type === 'consumable') $('.item-activate', root).disabled = system.quantity <= 0;
+    } else setupOriginal(root, type, data);
     const scroller = $('.rewards-scroll', root) ?? $('.equip-body', root);
     scroller.scrollTop = scroll === 'end' ? scroller.scrollHeight : scroll === 'top' ? 0 : h;
   }
@@ -533,6 +531,7 @@ $('#spread').onchange = (e) => {
   if (type === 'consumable' && t.name === 'system.stackable') {
     data.system.stackable = t.checked;
     $('.stack-limit').hidden = !t.checked;
+    $('.stack-limit input').disabled = !t.checked;
     return;
   }
   if (t.name === 'system.stackLimit') {

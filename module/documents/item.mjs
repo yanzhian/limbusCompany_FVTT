@@ -446,6 +446,8 @@ export class ConsumableData extends foundry.abstract.TypeDataModel {
       // 可堆叠：这件东西才有「数量」的说法（丹药、弹药、饮料这类）。
       // 关掉就是一件即一件——买卖时不问数量，货架上也不显示 ×N。
       stackable: new fields.BooleanField({ required: true, initial: true }),
+      // 留空时沿用旧物品的不限量行为。
+      stackLimit: new fields.NumberField({ required: false, nullable: true, integer: true, min: 1, initial: null }),
       reusable: new fields.BooleanField({ required: true, initial: false }),
       infinite: new fields.BooleanField({ required: true, initial: false }),
       tags:     new fields.StringField({ required: false, initial: "" }),
