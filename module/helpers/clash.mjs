@@ -8,6 +8,7 @@ import { damagePatch, isCreature } from "./npc.mjs";
 import { SANITY, clampSanity } from "./sanity.mjs";
 import { SinResourceHUD } from "./sin-resource-hud.mjs";
 import { ClashTotalFX }   from "./clash-total-fx.mjs";
+import { TokenActions } from "./token-actions.mjs";
 import { ClashKnockback } from "./knockback.mjs";
 import { effectRef } from "./vfx/lab-library.mjs";
 import { ClashVFX }       from "./clash-vfx.mjs";
@@ -3832,12 +3833,14 @@ export class ClashManager {
     const _rollsFx = { atk: atkRollFx, def: defRollFx };
 
     // ── 出手前的站位 ────────────────────────────────────────────────────
-    // 近战武器（含长矛/锁链这种范围 >1 的）在拼点前瞬移到目标身旁，之后一切照旧；
+    // 击退模式下，近战武器（含长矛/锁链这种范围 >1 的）在拼点前贴近目标；
     // 远程武器**不移动**，隔着距离直接开拼——击退与追击的差异见 knockback.mjs。
     if (canvas?.ready) {
       const atkTok0 = ClashManager._tokenOfActor(atkActor);
       const defTok0 = ClashManager._tokenOfActor(defActor);
-      if (atkTok0 && defTok0 && !ClashKnockback.weaponRangeOf(atkActor).ranged) {
+      TokenActions.warm(atkTok0);
+      TokenActions.warm(defTok0);
+      if (atkTok0 && defTok0 && ClashKnockback.active && !ClashKnockback.weaponRangeOf(atkActor).ranged) {
         await ClashKnockback.approach(atkTok0, defTok0);
       }
     }
@@ -3845,9 +3848,8 @@ export class ClashManager {
     const _sumParts = (parts) => parts.reduce((a, p) => a + (p.value ?? 0), 0);
     const _atkEffFx = _sumParts(_atkPartsFx);
     const _defEffFx = _sumParts(_defPartsFx);
-    const _hit = (attacker, target, skill) => {
-      ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
-      ClashManager._strikeVfx(attacker, target, skill);
+    const _hit = (attacker, target, skill, defense) => {
+      return ClashManager._strikeVfx(attacker, target, skill, {defense});
     };
 
     // 反击 / 格挡不是交锋，而是一前一后各骰一次：
@@ -3868,18 +3870,25 @@ export class ClashManager {
         onSideDone: async (side) => {
           if (side === "atk") {
             // 反击：进攻方照常把守方打退；格挡：挡住了就不推，没挡住才推
-            if (defCategory === "block" && _atkEffFx <= _defEffFx) return;
-            _hit(atkActor, defActor, atkItem);
+            if (defCategory === "block" && _atkEffFx <= _defEffFx) {
+              await ClashVFX.broadcastReaction(atkActor, defActor, "guard", ClashKnockback.weaponRangeOf(atkActor).ranged);
+              return;
+            }
+            await _hit(atkActor, defActor, atkItem, defCategory === "block" ? "guard" : undefined);
             await ClashKnockback.repel({
               winner: atkActor, loser: defActor, winScore: _atkEffFx, chase: false,
               onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: atkCtx._actMsgs }),
             });
           } else if (defCategory === "counter") {
             // 反击方反手扑回来，再把进攻方打退
-            _hit(defActor, atkActor, defItem);
+            if (ClashKnockback.active) {
+              const a = ClashManager._tokenOfActor(defActor), b = ClashManager._tokenOfActor(atkActor);
+              if (a && b && !ClashKnockback._facing(a, b)) await ClashKnockback.approach(a,b);
+            }
+            await _hit(defActor, atkActor, defItem);
             await ClashKnockback.repel({
               winner: defActor, loser: atkActor, winScore: _defEffFx,
-              chase: false, approachFirst: true,
+              chase: false,
               onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: defActor, bucket: defCtx._actMsgs }),
             });
           }
@@ -3963,11 +3972,13 @@ export class ClashManager {
       });
       // 闪避成功不击退；没闪过才被推开一次，且攻方不追击
       if (atkEffFx > defEffFx) {
-        _hit(atkActor, defActor, atkItem);
+        await _hit(atkActor, defActor, atkItem, "dodge");
         await ClashKnockback.repel({
           winner: atkActor, loser: defActor, winScore: atkEffFx, chase: false,
           onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: atkCtx._actMsgs }),
         });
+      } else {
+        await ClashVFX.broadcastReaction(atkActor, defActor, "dodge", ClashKnockback.weaponRangeOf(atkActor).ranged);
       }
     }
     // ── 连击：行动币 = 失败重投机会，输光了才由这一次的胜方结算伤害 ──────
@@ -4178,8 +4189,12 @@ export class ClashManager {
     const bonusStr = (b) => b ? `${b > 0 ? "+" : ""}${b}` : "";
 
     // 每轮独立抽取双方招式，平局和未破币的决胜轮也各播一次。
-    const playExchange = (coin = false) => {
-      ClashVFX.broadcastClash(atkActor, defActor, {
+    const playExchange = (coin = false, loser = null, burst = false) => {
+      return ClashVFX.broadcastClash(atkActor, defActor, {
+        attack: exchanges - 1, loser, burst,
+        defense: defCategory === "clashBlock" ? "guard" : undefined,
+        rangedA: ClashKnockback.weaponRangeOf(atkActor).ranged,
+        rangedB: ClashKnockback.weaponRangeOf(defActor).ranged,
         sinA: atkItem?.system?.sinType ?? "", sinD: defItem?.system?.sinType ?? "",
         catA: ClashManager._vfxCategory(atkItem), catD: ClashManager._vfxCategory(defItem),
         fxA: effectRef(atkItem), fxD: effectRef(defItem),
@@ -4246,13 +4261,19 @@ export class ClashManager {
 
       // 平局：不分胜负、不扣币、不加惩罚，直接双方重掷再拼一次（激烈的碰撞）
       if (aEff === dEff) {
-        playExchange();
+        await playExchange();
         ClashTotalFX._log("平局：双方重掷，再拼一次");
         continue;
       }
       const atkWon = aEff > dEff;
 
-      // 斥力：分出胜负后双方一起被震开，胜方随即瞬移追回贴身；撞墙触发【震颤引爆】
+      const loserSide   = atkWon ? "def" : "atk";
+      const loserActor  = atkWon ? defActor : atkActor;
+      const loserItem   = atkWon ? defItem  : atkItem;
+      const loserUnbreak = loserItem?.system?.diceType === "unbreakable";
+      // 先按当前行动币预判破币画面。行动币结算仍在斥力及撞墙效果之后。
+      const lastChance = fails[loserSide] >= apOf(loserActor);
+      await playExchange(lastChance && !loserUnbreak && apOf(loserActor) > 0, loserSide, !lastChance);
       await ClashKnockback.repel({
         winner: atkWon ? atkActor : defActor,
         loser:  atkWon ? defActor : atkActor,
@@ -4262,14 +4283,8 @@ export class ClashManager {
           { attacker: atkWon ? atkActor : defActor, bucket: atkCtx._actMsgs }),
       });
 
-      const loserSide   = atkWon ? "def" : "atk";
-      const loserActor  = atkWon ? defActor : atkActor;
-      const loserItem   = atkWon ? defItem  : atkItem;
-      const loserUnbreak = loserItem?.system?.diceType === "unbreakable";
-      // 币是容量：允许失败 apOf(败方) 次；用满即彻底失败
       fails[loserSide] += 1;
       const canReroll = fails[loserSide] <= apOf(loserActor);
-
       if (!canReroll) {
         winSide  = atkWon ? "atk" : "def";
         winRoll  = atkWon ? atkRollCur : defRollCur;
@@ -4278,19 +4293,14 @@ export class ClashManager {
           `${loserActor?.name ?? "败方"} 的失败次数已用满（${apOf(loserActor)} 次），对抗结束`);
         // 对抗结束：胜方摧毁败方 1 枚币（币数 -1，一直持续到回合开始补满；
         // 【不可摧毁】骰不被摧毁，已经 0 枚则无事发生）
-        const breakCoin = !loserUnbreak && apOf(loserActor) > 0;
-        if (breakCoin) {
+        if (!loserUnbreak && apOf(loserActor) > 0) {
           await ClashManager._safeDocUpdate(loserActor,
             { "system.ap.value": apOf(loserActor) - 1 });
           ClashTotalFX._log(`胜方摧毁 ${loserActor?.name ?? "败方"} 1 枚行动币`);
         }
-        playExchange(breakCoin);
         break;
       }
 
-      // 续拼——两边同时朝中点挥出，兵器在那里撞上（币不扣，只是把失败次数用掉一次）
-      ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
-      playExchange();
       // 一般骰每失败一次累计 -1 拼点威力；【不可摧毁】免惩罚
       if (!loserUnbreak) pen[loserSide] += 1;
       lastRerollSide = loserSide;
@@ -4314,8 +4324,7 @@ export class ClashManager {
       // 最后一击：朝败方连挥，次数 = 骰式里的骰子数量（3D6 挥三次）
       const loseActor = winSide === "atk" ? defActor : atkActor;
       const winItem   = winSide === "atk" ? atkItem : defItem;
-      ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, defActor));
-      ClashManager._strikeVfx(winActor, loseActor, winItem);
+      await ClashManager._strikeVfx(winActor, loseActor, winItem, {attack:exchanges});
       await ClashKnockback.repel({
         winner: winActor, loser: loseActor,
         winScore: winParts.reduce((a, p) => a + (p.value ?? 0), 0),
@@ -5429,8 +5438,7 @@ export class ClashManager {
     await ClashManager._dispatchTakeDamage(atkItem2, baseActor, atkActor, defCtx2, _takeEffectRows2);
 
     // 单方面攻击（承受）：不拼点，只把对方打退一次，攻击方不追击
-    ClashVFX.broadcastBurst(ClashVFX.midPoint(atkActor, baseActor));
-    ClashManager._strikeVfx(atkActor, baseActor, atkItem2);
+    await ClashManager._strikeVfx(atkActor, baseActor, atkItem2);
     await ClashKnockback.repel({
       winner: atkActor, loser: baseActor, winScore: step, chase: false,
       onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: _actMsgs2 }),
@@ -5790,8 +5798,7 @@ export class ClashManager {
   /** 攻击方 token（优先控制中的那一个） */
   static _tokenOfActor(actor) {
     if (!actor || !canvas?.ready) return null;
-    const list = canvas.tokens?.placeables?.filter(t => t.actor?.id === actor.id) ?? [];
-    return list.find(t => t.controlled) ?? list[0] ?? null;
+    return TokenActions.tokenOf(actor);
   }
 
   /**
@@ -6972,9 +6979,10 @@ export class ClashManager {
     return t;
   }
 
-  static _strikeVfx(attacker, target, item) {
+  static _strikeVfx(attacker, target, item, { attack=0, defense } = {}) {
     const swings = this._vfxSwings(item);
-    ClashVFX.broadcastStrike(attacker, target, {
+    return ClashVFX.broadcastStrike(attacker, target, {
+      attack, defense, burst: true, rangedA: ClashKnockback.weaponRangeOf(attacker).ranged,
       sin: item?.system?.sinType ?? "",
       category: this._vfxCategory(item),
       swings,

@@ -66,6 +66,7 @@ const script = [
   'const assets=' + JSON.stringify(assets) + ';',
   shared,
   render,
+  inline('../../module/helpers/clash-tempo.mjs'),
   inline('motion.mjs'),
   inline('actions.mjs'),
   inline('figures.mjs'),

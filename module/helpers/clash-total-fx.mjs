@@ -24,6 +24,7 @@
  * 演出层挂在 body 上、pointer-events:none，不拦截任何操作。
  */
 
+import { currentTempo } from "./clash-tempo.mjs";
 import { ClashFlowEdge } from "./clash-flow-edge.mjs";
 
 /** 分段：{ name: 显示名, value: 数值 } */
@@ -288,9 +289,7 @@ export class ClashTotalFX {
    */
   static SPEED_BASE = 0.35;
   static _speed() {
-    const mode = game.settings?.get?.("limbusCompany_FVTT", "clashTotalFxSpeed") ?? "standard";
-    const mult = { slow: 3, standard: 1, fast: 1 / 3 }[mode] ?? 1;
-    return this.SPEED_BASE * mult;
+    return this.SPEED_BASE * currentTempo();
   }
 
   /* ─── 基础动作 ────────────────────────────────────────────────────────── */
@@ -478,7 +477,7 @@ export class ClashTotalFX {
   }
 
   /** 结束一次交锋：留出连击窗口，窗口内没有新交锋才退场 */
-  static _exitExchange() {
+  static _exitExchange(motionMs = 0) {
     const chain = this._chain;
     if (chain.timer) clearTimeout(chain.timer);
     chain.timer = setTimeout(() => {
@@ -486,7 +485,12 @@ export class ClashTotalFX {
       chain.timer = null; chain.active = false; chain.combo = 0; chain.sides = [];
       this._tremorPending = false;
       this._bandsOut(sides);
-    }, Math.round(this.CHAIN_GRACE * this._speed()));
+    }, Math.round(this.CHAIN_GRACE * this._speed() + motionMs));
+  }
+
+  // 等刀光或位移结束后再开始计算连击间隔，避免同次拼点的黑条反复退场。
+  static holdForMotion(ms) {
+    if (this._chain.timer) this._exitExchange(ms);
   }
 
   static _bump(numEl, value) {
@@ -634,7 +638,14 @@ export class ClashTotalFX {
   static async playSequence({ order = ["def", "atk"], parts = {}, diceType = {}, coins = {},
                               hitOn = [], label = "", startDice = null, onSideDone = null,
                               broadcast = true } = {}) {
-    if (!this._enabled()) { for (const side of order) startDice?.(side); return; }
+    if (!this._enabled()) {
+      // TOTAL 是客户端显示选项，不能连同格挡、反击的动作和斥力回调一起跳过。
+      for (const side of order) {
+        startDice?.(side);
+        await onSideDone?.(side);
+      }
+      return;
+    }
 
     const fxId = this._nextFxId();
     if (broadcast) {

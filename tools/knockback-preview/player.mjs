@@ -1,4 +1,5 @@
-import { defaults, scenes, sequence, advanceTime, MAX_COMBO } from './motion.mjs';
+import { clashTempo } from '../../module/helpers/clash-tempo.mjs';
+import { defaults, scenes, sequence } from './motion.mjs';
 import { makeStage } from './stage.mjs';
 import { setupEditor } from './editor.mjs';
 import { actionName, selectSlot } from './actions.mjs';
@@ -25,11 +26,11 @@ const pressed = (btn, value) => btn.setAttribute('aria-pressed', String(value));
 const stamp = (ms) => (ms / 1000).toFixed(2) + 's';
 const board = el('board'),
   stage = await makeStage(board);
-let scene = 'rush',
+let scene = 'chain',
   opt = { ...defaults },
   plan = sequence(scenes[scene]),
   time = 0,
-  rate = 1,
+  tempo = 'standard',
   playing = true,
   loop = true,
   sound = false,
@@ -116,19 +117,7 @@ function paint() {
   const key = [s.index, scored, crack, f.label].join('|');
   if (key !== previous) {
     previous = key;
-    const label = el('seal').querySelector('small');
-    const combo = el('combo');
-    const showCombo = s.combo > 0 && plan.scene.rounds.length > 1;
-    label.hidden = showCombo;
-    combo.hidden = !showCombo;
-    if (showCombo) {
-      combo.querySelector('b').textContent = String(s.combo).padStart(2, '0');
-      combo.querySelector('em').textContent = '×' + s.speed.toFixed(2);
-      combo.style.setProperty('--progress', (s.combo / MAX_COMBO) * 100 + '%');
-      combo.classList.toggle('full', s.combo === MAX_COMBO);
-    } else {
-      label.textContent = s.solo ? '伤害计算' : s.reaction ? '攻防演练' : '第 ' + (s.index + 1) + ' 次拼点';
-    }
+    el('seal').querySelector('small').textContent = s.solo ? '伤害计算' : '第 ' + (s.index + 1) + ' 次拼点';
     sides.forEach((a, i) => {
       a.querySelector('b').textContent = s.solo && s.lose === i ? '—' : s.points[i];
       a.classList.toggle('dim', scored && s.lose === i);
@@ -209,10 +198,10 @@ function rebuild(keep = false) {
 function events(seq) {
   const list = [];
   for (const s of seq.list) {
-    list.push([s.hit - 132 / s.speed, 'wind']);
+    list.push([s.hit - 132, 'wind']);
     if (s.reaction !== 'dodge') list.push([s.hit, s.solo ? 'heavy' : 'hit']);
     if (s.wall) list.push([s.land, 'wall']);
-    if (s.broken) list.push([s.hit + 87 / s.speed, 'coin']);
+    if (s.broken) list.push([s.hit + 87, 'coin']);
     if (s.follow) list.push([s.dash, 'wind']);
   }
   if (seq.approach) list.push([145, 'wind']);
@@ -253,7 +242,7 @@ function frame(now) {
   raf = 0;
   if (!playing) return;
   const from = time;
-  if (last) time = advanceTime(plan, time, Math.min(76, now - last), rate);
+  if (last) time += Math.min(76, now - last) / clashTempo(tempo);
   last = now;
   if (sound)
     for (const [ms, k] of events(plan)) if (ms > from && ms <= time) foley(context, k, context.currentTime);
@@ -306,7 +295,7 @@ el('sound').onclick = async () => {
 all('#rates button').forEach(
   (b) =>
     (b.onclick = () => {
-      rate = parseFloat(b.textContent);
+      tempo = b.dataset.tempo;
       all('#rates button').forEach((x) => pressed(x, x === b));
     }),
 );
@@ -322,7 +311,7 @@ function panel(show) {
 el('settings').onclick = () => panel(el('panel').hidden);
 el('close').onclick = () => panel(false);
 el('save').onclick = () => {
-  const payload = { scene, ...opt, speed: rate };
+  const payload = { scene, ...opt, clashTotalFxSpeed: tempo };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   link.download = '拼点击退-演出参数.json';
@@ -331,6 +320,7 @@ el('save').onclick = () => {
 };
 el('reset').onclick = () => {
   opt = { ...defaults };
+  el('rates').querySelector('[data-tempo="standard"]').click();
 
   rebuild();
   play(true);

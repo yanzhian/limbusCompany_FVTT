@@ -1,27 +1,7 @@
 // 横轴以一格为单位。剧本只提供已结算点数，位移档位取自正式的 ClashKnockback。
 import { ClashKnockback as K } from '../../module/helpers/knockback.mjs';
 
-export const MAX_COMBO = 10;
-export const MAX_SPEED = 3;
 export const scenes = {
-  rush: {
-    name: '十连拼点',
-    start: [-2.5, 0.5],
-    // 每次交锋都移动一格，直观看出相同距离下的加速。
-    rounds: [
-      [15, 11],
-      [13, 16],
-      [12, 18],
-      [17, 14],
-      [19, 16],
-      [12, 15],
-      [16, 14],
-      [12, 17],
-      [15, 18],
-      [19, 17],
-    ],
-    damage: true,
-  },
   chain: {
     name: '连环拼点',
     start: [-2.5, 0.5],
@@ -94,7 +74,6 @@ export function sequence(scene, config = {}) {
   const rounds = scene.rounds.slice();
   const last = rounds.at(-1);
   if (scene.damage && last[0] !== last[1]) rounds.push(last);
-  let combo = 0;
   const ap = [2, 1],
     swings = [0, 0];
   for (const [index, points] of rounds.entries()) {
@@ -104,11 +83,8 @@ export function sequence(scene, config = {}) {
       dir = win === 1 ? -1 : 1;
     const shot = scene.ranged && win === 0;
     const reaction = scene.responses?.[index];
-    // 只累计双方近战拼点。单独结算伤害、演练反应和原版对照都用正常速度。
-    const clash = !original && !scene.ranged && !solo && !reaction;
-    combo = clash ? Math.min(combo + 1, MAX_COMBO) : 0;
-    if (combo > 1) list.at(-1).continues = true;
-    const speed = combo ? 1 + ((combo - 1) * (MAX_SPEED - 1)) / (MAX_COMBO - 1) : 1;
+    const linked = !original && !scene.ranged && !solo && !reaction && index > 0 && !list.at(-1).reaction;
+    if (linked) list.at(-1).continues = true;
     const striker = scene.strikers?.[index] ?? (solo || shot ? win : null);
     const turn = swings.slice();
     for (let i = 0; i < 2; i++) if (striker == null || striker === i) swings[i]++;
@@ -124,21 +100,19 @@ export function sequence(scene, config = {}) {
     const coins = ap.slice();
     const broken = !solo && !!scene.damage && index === scene.rounds.length - 1 && win >= 0 && ap[lose] > 0;
     if (broken) ap[lose]--;
-    // 对外的所有时刻均为播放时间，便于定位到任意击、拖动进度和排音效。
-    const ready = time + (index === 0 ? approach + 230 : 65) / speed;
-    const decision = ready + (opt.wind + 140) / speed;
+    const ready = time + (index === 0 ? approach + 230 : 65);
+    const decision = ready + opt.wind + 140;
     const hold = reaction === 'dodge' ? 0 : Math.round(opt.hold * (solo ? 1.35 : 1));
     const hit =
       original && !solo && cells ? decision + K.DELAY_RECOIL + (follow ? K.DELAY_CHASE : 0) + 170 : decision;
-    const release = original ? decision + K.DELAY_RECOIL : hit + hold / speed;
+    const release = original ? decision + K.DELAY_RECOIL : hit + hold;
     const land =
       release +
-      (original ? 0 : !cells ? 190 : !moved ? 42 : opt.flight * (0.59 + 0.205 * moved) * (wall ? 0.78 : 1)) /
-        speed;
+      (original ? 0 : !cells ? 190 : !moved ? 42 : opt.flight * (0.59 + 0.205 * moved) * (wall ? 0.78 : 1));
     // 弹开后留出一拍，下一次突进从后撤位置起步。
-    const dash = original ? land + K.DELAY_CHASE : land + 34 / speed;
-    const arrive = follow ? dash + (original ? 0 : (opt.chase * (0.72 + 0.16 * moved)) / speed) : land;
-    const finish = Math.max(hit + 380 / speed, arrive + (wall ? 390 : 225) / speed);
+    const dash = original ? land + K.DELAY_CHASE : land + 34;
+    const arrive = follow ? dash + (original ? 0 : opt.chase * (0.72 + 0.16 * moved)) : land;
+    const finish = Math.max(hit + 380, arrive + (wall ? 390 : 225));
     const contact = reaction
       ? mean(pos) + (striker === 0 ? 1 : -1) * (reaction === 'dodge' ? 0.49 : 0.19)
       : solo || shot
@@ -147,8 +121,7 @@ export function sequence(scene, config = {}) {
     list.push({
       index,
       points,
-      combo,
-      speed,
+      linked,
       reaction,
       striker,
       swings: turn,
@@ -189,20 +162,6 @@ export function sequence(scene, config = {}) {
   return { scene, opt, list, approach, left, right, duration: time + 660 };
 }
 
-// 手动快放叠加连击时仍遵守 3 倍上限。跨步的一帧按两段各自的速度推进。
-export function advanceTime(seq, t, dt, rate) {
-  if (rate <= 1) return t + dt * rate;
-  for (const step of seq.list) {
-    if (step.finish <= t) continue;
-    const factor = Math.min(rate, MAX_SPEED / step.speed);
-    const remaining = (step.finish - t) / factor;
-    if (dt <= remaining) return t + dt * factor;
-    t = step.finish;
-    dt -= remaining;
-  }
-  return t + dt * rate;
-}
-
 export function sample(seq, t) {
   const { opt, scene, approach } = seq;
   const step = seq.list.find((r) => t < r.finish) ?? seq.list.at(-1);
@@ -223,14 +182,12 @@ export function sample(seq, t) {
     wall,
     moved,
     ready,
-    speed,
   } = step;
-  // 以本次交锋的原始动画毫秒采样，立绘、刀光、停顿和残影共享同一节奏。
-  const u = (t - hit) * speed,
-    v = (t - release) * speed,
-    w = (t - land) * speed,
+  const u = t - hit,
+    v = t - release,
+    w = t - land,
     old = opt.original;
-  const pre = smooth(sat(((t - ready) * speed) / opt.wind));
+  const pre = smooth(progress(t, ready, opt.wind));
   const surge = progress(u, -140, 140) ** 2;
   const slide = progress(t, release, land - release || 1);
   const chase = progress(t, dash, arrive - dash || 1);
@@ -281,7 +238,7 @@ export function sample(seq, t) {
           x = lerp(x, end[i], f);
           if (wall && w >= 0) glow = Math.exp(-w / 72);
         } else {
-          const recover = smooth(progress(v, 0, advance ? Math.min((dash - release) * speed, 160) : 215));
+          const recover = smooth(progress(v, 0, advance ? Math.min(dash - release, 160) : 215));
           const back = start[i] - face * (advance ? Math.min(cap, 0.28 * strength) : 0);
           x = lerp(x, back, recover);
           if (!attacker) x -= face * Math.min(cap, 0.16 * strength) * Math.sin(Math.PI * progress(v, 0, 216));
@@ -298,9 +255,7 @@ export function sample(seq, t) {
   let pan = lerp(
     focus,
     mean(end),
-    smooth(
-      progress(v, -84, ((solo || shot ? land : step.finish) - release) * speed + (solo || shot ? 119 : 84)),
-    ),
+    smooth(progress(v, -84, (solo || shot ? land : step.finish) - release + (solo || shot ? 119 : 84))),
   );
   if (approach && t < approach) pan = lerp(mean(scene.start), focus, smooth(t / approach));
   if (opt.fixed) pan = (seq.left + seq.right) / 2;

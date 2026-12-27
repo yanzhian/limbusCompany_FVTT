@@ -1,0 +1,297 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { TokenActions, actionSet, actionSlot } from "../module/helpers/token-actions.mjs";
+import { ClashKnockback } from "../module/helpers/knockback.mjs";
+import { ClashTotalFX } from "../module/helpers/clash-total-fx.mjs";
+import { ClashVFX } from "../module/helpers/clash-vfx.mjs";
+import { VfxStage } from "../module/helpers/vfx/vfx-stage.mjs";
+import { currentTempo } from "../module/helpers/clash-tempo.mjs";
+
+const ns = "limbusCompany_FVTT";
+function setup(t) {
+  const settings = {
+    clashTotalFxSpeed: "standard",
+    knockbackMode: true,
+    vfxLevel: "full",
+    clashTotalFx: false,
+  };
+  let now = 0,
+    serial = 0;
+  const queue = new Map(),
+    messages = [],
+    writes = [],
+    images = new Set();
+  const point = (x = 0, y = 0) => ({
+    x,
+    y,
+    set(x, y) {
+      this.x = x;
+      this.y = y;
+    },
+  });
+  const tick = (ms) => {
+    now += ms;
+    const calls = [...queue.values()];
+    queue.clear();
+    for (const fn of calls) fn(now);
+  };
+  t.mock.method(performance, "now", () => now);
+  globalThis.requestAnimationFrame = (fn) => {
+    queue.set(++serial, fn);
+    return serial;
+  };
+  globalThis.cancelAnimationFrame = (id) => queue.delete(id);
+  globalThis.game = {
+    user: {},
+    settings: { get: (s, k) => settings[k] },
+    socket: { emit: (channel, msg) => messages.push(msg) },
+  };
+  globalThis.CONFIG = { Canvas: {} };
+  globalThis.PIXI = {
+    Sprite: class {
+      anchor = point();
+      scale = point();
+      position = point();
+      destroy() {
+        this.destroyed = true;
+      }
+    },
+  };
+  globalThis.loadTexture = async (path) => {
+    if (path === "missing") throw Error();
+    return { width: 120, height: 100, path };
+  };
+  function make(id, x) {
+    const actor = { id, system: { equipment: {} } };
+    const doc = {
+      id,
+      uuid: id,
+      actor,
+      flags: { [ns]: {} },
+      texture: { src: "idle.webp" },
+      canUserModify: () => true,
+    };
+    const token = {
+      actor,
+      document: doc,
+      id,
+      w: 100,
+      h: 100,
+      center: { x, y: 150 },
+      mesh: { position: point(x, 150), alpha: 1, renderable: true },
+      _limbusRing: { _inPrimary: true, position: point(x, 150) },
+    };
+    doc.update = async (data, opts) => {
+      writes.push({ id, data, opts });
+      token.center = { x: data.x + 50, y: data.y + 50 };
+      token.mesh.position.set(data.x + 50, data.y + 50);
+    };
+    return token;
+  }
+  const a = make("a", 150),
+    b = make("b", 250);
+  globalThis.canvas = {
+    ready: true,
+    grid: { size: 100 },
+    scene: { id: "scene" },
+    dimensions: { sceneX: 0, sceneY: 0, sceneWidth: 1200, sceneHeight: 900 },
+    tokens: { placeables: [a, b] },
+    primary: {
+      addChild(sprite) {
+        images.add(sprite);
+        sprite.parent = this;
+      },
+      removeChild(sprite) {
+        images.delete(sprite);
+      },
+    },
+  };
+  t.after(() => {
+    TokenActions.clear();
+    for (const k of [
+      "game",
+      "canvas",
+      "CONFIG",
+      "PIXI",
+      "loadTexture",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+    ])
+      delete globalThis[k];
+  });
+  return { a, b, tick, settings, messages, writes, images };
+}
+
+test("TOTAL 三档决定 Token 和特效时长，出手序号对时长没有影响", async (t) => {
+  const { a, b, settings, tick } = setup(t);
+  for (const [mode, duration] of [
+    ["slow", 3],
+    ["standard", 1],
+    ["fast", 1 / 3],
+  ]) {
+    settings.clashTotalFxSpeed = mode;
+    assert.equal(currentTempo(), duration);
+    assert.equal(ClashTotalFX._speed(), ClashTotalFX.SPEED_BASE * duration);
+    for (const attack of [0, 9, 13]) {
+      TokenActions.pair({ a: a.id, b: b.id, attack }, 120, currentTempo(), true);
+      tick(duration * 120);
+      assert.ok(Math.abs(a.mesh.position.x - 165) < 1e-7);
+      assert.equal(a.mesh.position.y, 150);
+      assert.equal(b.mesh.position.x, 235);
+      tick(duration * 161);
+      assert.equal(a.mesh.position.x, 150);
+    }
+  }
+});
+
+test("动作留空、图片无效和未配攻击时保留原图，正常配置按攻击序号循环", async (t) => {
+  const { a, b, images, tick } = setup(t);
+  const set = { move: { src: "missing" }, attacks: [{ src: "one" }, null, { src: "two", flip: true }] };
+  a.actor.prototypeToken = { flags: { [ns]: { tokenActions: set } } };
+  assert.equal(actionSet(a.document), set);
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => actionSlot(set, "attack", i)?.src),
+    ["one", "two", "one", "two"],
+  );
+  assert.equal(actionSlot(set, "guard"), null);
+  assert.equal(actionSlot({}, "attack"), null);
+  TokenActions.warm(a);
+  await new Promise((resolve) => setImmediate(resolve));
+  TokenActions.pair({ a: "a", b: "b", attack: 1 }, 180, 1, true);
+  assert.equal([...images][0].texture.path, "two");
+  assert.equal(a.mesh.renderable, false);
+  assert.equal(b.mesh.renderable, true);
+  assert.equal(a.document.texture.src, "idle.webp");
+  tick(200);
+  TokenActions.slide({ id: "a", from: a.center, to: { x: 350, y: 150 }, kind: "move", ms: 200 });
+  assert.equal(images.size, 0);
+  assert.equal(a.mesh.renderable, true);
+  tick(100);
+  assert.equal(a.mesh.position.x, 250);
+  assert.equal(a._limbusRing.position.x, 250);
+  TokenActions.clear();
+  assert.equal(a.mesh.position.x, 150);
+  assert.equal(a._limbusRing.position.x, 150);
+  assert.equal(a.document.texture.src, "idle.webp");
+});
+
+test("同一场景可接收动作，跨场景、隐藏、关闭时不显示，远端动作消息不修改文档", async (t) => {
+  const { b, tick, writes, settings } = setup(t);
+  const msg = {
+    type: "clashVfx",
+    kind: "slide",
+    sceneId: "other",
+    data: { id: b.id, kind: "hurt", ms: 200, from: b.center, to: { x: 450, y: 150 } },
+  };
+  for (const variant of ["other", "hidden", "off", "ok"]) {
+    msg.sceneId = variant === "other" ? "other" : "scene";
+    b.visible = variant !== "hidden";
+    settings.vfxLevel = variant === "off" ? "off" : "full";
+    await ClashVFX.handleSocketMsg(msg);
+    tick(100);
+    if (variant === "ok") assert.ok(b.mesh.position.x > 250 && b.mesh.position.x < 450);
+    else assert.equal(b.mesh.position.x, 250);
+  }
+  assert.equal(writes.length, 0);
+  VfxStage.clear();
+  assert.equal(b.mesh.position.x, 250);
+});
+
+test("墙前截停、追击各仅提交一次真实坐标，撞墙只结算一次", async (t) => {
+  const { a, b, tick, messages, writes } = setup(t);
+  t.mock.method(ClashKnockback, "_wait", async (ms) => tick(ms + 1));
+  t.mock.method(ClashVFX, "broadcastDash", () => {});
+  CONFIG.Canvas.polygonBackends = { move: { testCollision: (_, to) => to.x > 450 } };
+  const hits = [];
+  await ClashKnockback.repel({
+    winner: a.actor,
+    loser: b.actor,
+    winScore: 31,
+    onWallHit: (actor) => hits.push(actor.id),
+  });
+  assert.deepEqual(hits, ["b"]);
+  assert.deepEqual(
+    writes.map(({ id, data }) => [id, data.x]),
+    [
+      ["b", 400],
+      ["a", 300],
+    ],
+  );
+  assert.ok(writes.every((w) => w.opts.teleport && !w.opts.animate));
+  assert.deepEqual(
+    messages.map((m) => [m.kind, m.data.kind]),
+    [
+      ["slide", "hurt"],
+      ["slide", "move"],
+    ],
+  );
+  assert.equal(a.mesh.position.x, 350);
+  assert.equal(b.mesh.position.x, 450);
+});
+
+test("非所有者触发击退仍走 GM 委托，伤害阶段不追击", async (t) => {
+  const { a, b, messages, writes } = setup(t);
+  t.mock.method(ClashKnockback, "_wait", async () => {});
+  b.document.canUserModify = () => false;
+  await ClashKnockback.repel({ winner: a.actor, loser: b.actor, winScore: 10, chase: false });
+  const gm = messages.filter((m) => m.type === "gmDocUpdate");
+  assert.equal(gm.length, 1);
+  assert.deepEqual(gm[0].data, { x: 300, y: 100 });
+  assert.equal(gm[0].uuid, b.document.uuid);
+  assert.equal(writes.length, 0);
+});
+
+test("关闭 TOTAL 黑条后，防御与反击回调仍按顺序执行一次", async (t) => {
+  setup(t);
+  const calls = [];
+  await ClashTotalFX.playSequence({
+    order: ["def", "atk"],
+    startDice: (k) => calls.push("roll " + k),
+    onSideDone: async (k) => calls.push("act " + k),
+  });
+  assert.deepEqual(calls, ["roll def", "act def", "roll atk", "act atk"]);
+});
+
+test("按双方最晚命中帧触发碰撞，慢速和快速只按 TOTAL 缩放一次", async (t) => {
+  const { a, b, settings } = setup(t);
+  const log = [];
+  t.mock.method(VfxStage, "_resolve", async () => null);
+  t.mock.method(VfxStage, "_play", (_, sin) => ({
+    hit: sin === "A" ? 120 : 210,
+    engine: {
+      clashAt() {
+        log.push("spark");
+      },
+    },
+  }));
+  t.mock.method(VfxStage, "_wait", async (ms) => {
+    log.push(ms);
+  });
+  t.mock.method(TokenActions, "pair", (pair, ms, tempo) => log.push([pair.a, pair.b, ms, tempo]));
+  t.mock.method(ClashVFX, "burst", () => log.push("burst"));
+  for (const [mode, factor] of [
+    ["slow", 3],
+    ["standard", 1],
+    ["fast", 1 / 3],
+  ]) {
+    settings.clashTotalFxSpeed = mode;
+    log.length = 0;
+    await ClashVFX.broadcastClash(a.actor, b.actor, { sinA: "A", sinD: "D", burst: true, attack: 18 });
+    assert.deepEqual(log, [["a", "b", 210, factor], 210 * factor, "burst", "spark", "spark", 160 * factor]);
+  }
+});
+
+test("同名 NPC 副本只移动发起交锋的 Token，击退模式关闭时不产生位移", async (t) => {
+  const { a, b, settings, writes, messages } = setup(t);
+  const copy = { ...a, document: { id: "copy" }, controlled: true };
+  canvas.tokens.placeables.unshift(copy);
+  a.actor.token = a.document;
+  assert.equal(TokenActions.tokenOf(a.actor), a);
+  settings.knockbackMode = false;
+  TokenActions.pair({ a: "a", b: "b", defense: "dodge" }, 100, 1);
+  await ClashKnockback.repel({ winner: a.actor, loser: b.actor, winScore: 30 });
+  assert.equal(a.mesh.position.x, 150);
+  assert.equal(b.mesh.position.x, 250);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(messages, []);
+});

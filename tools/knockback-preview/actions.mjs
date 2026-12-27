@@ -7,14 +7,14 @@ export const sampleSet = () =>
 export const actionKey = (frame, i) => {
   const { step: s, t, u, v, w } = frame;
   // 连续交锋不在追击与下一次出刀之间闪回站姿。
-  if (s.combo > 1 && u < -118) return 1;
+  if (s.linked && u < -118) return 1;
   if (t < s.ready) {
     if (i === 0 && s.index === 0 && t >= 120 && t < 490 && s.ready > 650) return 1;
     return 0;
   }
   if (s.follow && s.win === i && v >= 0) {
     if (t < s.dash) return 5 + s.swings[i];
-    if (s.continues || t < s.arrive + 34 / s.speed) return 1;
+    if (s.continues || t < s.arrive + 34) return 1;
   }
   if (s.reaction && i !== s.striker) {
     if (s.reaction === 'dodge') return u >= -154 && u <= 290 ? 2 : 0;

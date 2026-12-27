@@ -710,13 +710,12 @@ export async function makeStage(canvas) {
     }
     g.globalAlpha = 1;
     if (!opt.original) {
-      const dim =
-        sat(((t - s.ready) * s.speed) / opt.wind) * (0.24 + 0.12 * (solo ? 1 : 0)) * (1 - sat(v / 240));
+      const dim = sat((t - s.ready) / opt.wind) * (0.24 + 0.12 * (solo ? 1 : 0)) * (1 - sat(v / 240));
       rect(g, focus - W / unit, -H / unit, (2 * W) / unit, (2 * H) / unit, 'rgba(7,3,11,' + dim + ')');
     }
     // 跟随真实轨迹取样残影，反向拖动时间轴也能看到同一帧。
     if (opt.trails && !opt.original) {
-      const echoes = [96, 69, 44, 22].map((dt) => readFrame(seq, Math.max(0, t - dt / s.speed)));
+      const echoes = [96, 69, 44, 22].map((dt) => readFrame(seq, Math.max(0, t - dt)));
       actors.forEach((o, i) => {
         const distance = (echoes[0].actors[i].x - o.x) * CELL;
         if (Math.abs(distance) < 26) return;
@@ -736,7 +735,7 @@ export async function makeStage(canvas) {
       for (const i of [0, 1])
         if (!solo || win === i) debris(g, s.start[i] * CELL, u + 104, i ? 1 : -1, false);
       if (moved) debris(g, s.end[lose] * CELL, w, -dir, false);
-      if (s.follow) debris(g, s.end[win] * CELL, (t - s.arrive) * s.speed, -dir, false);
+      if (s.follow) debris(g, s.end[win] * CELL, t - s.arrive, -dir, false);
       if (seq.approach && t < 780) debris(g, scene.start[0] * CELL, t - 150, -1, false);
     }
     const spacing = actors[1].x - actors[0].x;
