@@ -1,3 +1,4 @@
+import { isUnit } from "./actor-types.mjs";
 import { gifSpeed, isActionGif, loadActionGif } from "./action-gif.mjs";
 import { ClashTotalFX } from "./clash-total-fx.mjs";
 import { currentTempo } from "./clash-tempo.mjs";
@@ -11,6 +12,25 @@ const running = new Map();
 // 立绘统一朝右。只镜像 Token 的图像层，生命环、状态文字和文档坐标不跟着翻转。
 // 动作结束后仍保留面对对手的闲置姿势，下一场交锋重新计算左右。
 const facings = new Map();
+const lastX = new WeakMap();
+
+function horizontalFacing(token, dx) {
+  // 正上、正下没有水平分量，沿用上一次朝向（包括原图已有的水平镜像）。
+  return Math.sign(dx) || facings.get(token)?.direction || Math.sign(token.mesh?.scale?.x) || 1;
+}
+
+// 读取原生移动每一段的横坐标，不使用位移演出临时移动的 mesh，也不修改文档。
+function trackMovement(token) {
+  const x = token.document?.x;
+  if (!Number.isFinite(x)) return;
+  const previous = lastX.get(token);
+  if (previous === x) return;
+  lastX.set(token, x);
+  // 击退时文档会先落到终点，朝向仍由对抗动作控制。
+  if (previous === undefined || running.has(token) || !isUnit(token.actor) || !TokenActions.enabled) return;
+  faceIdle(token, horizontalFacing(token, x - previous));
+}
+
 function faceIdle(token, direction) {
   const mesh = token?.mesh;
   if (!direction || token.visible === false || mesh?.destroyed || !mesh?.scale?.x) return;
@@ -224,19 +244,23 @@ export class TokenActions {
   }
 
   static init() {
+    Hooks.on("drawToken", trackMovement);
     Hooks.on("destroyToken", (t) => {
+      lastX.delete(t);
       stop(t);
       resetFacing(t);
       loaded.delete(t);
     });
     // 文档落点可能先于下一帧到达；在原生刷新中立即重新对齐，避免闪到终点。
     Hooks.on("refreshToken", (t) => {
+      trackMovement(t);
       faceIdle(t, facings.get(t)?.direction);
       running.get(t)?.refresh();
     });
     Hooks.on("canvasTearDown", () => this.clear());
     Hooks.on("updateToken", (doc, changes) => {
       if (changes.texture && doc.object) resetFacing(doc.object);
+      if (changes.x !== undefined && doc.object) trackMovement(doc.object);
       if (changes.flags && doc.object) loaded.delete(doc.object);
     });
   }
@@ -257,9 +281,9 @@ export class TokenActions {
     this.warm(first);
     this.warm(second);
     if (first.visible === false || second.visible === false) return;
-    const direction = Math.sign(second.center.x - first.center.x);
-    faceIdle(first, direction);
-    faceIdle(second, -direction);
+    const dx = second.center.x - first.center.x;
+    faceIdle(first, horizontalFacing(first, dx));
+    faceIdle(second, horizontalFacing(second, -dx));
   }
 
   static warm(token) {
@@ -281,7 +305,7 @@ export class TokenActions {
     const hurt = kind === "hurt";
     const duration = clamp(ms, 1, 600) * currentTempo();
     ClashTotalFX.holdForMotion(duration);
-    const face = Math.sign(to.x - from.x) * (hurt ? -1 : 1) || facings.get(token)?.direction || 1;
+    const face = horizontalFacing(token, hurt ? from.x - to.x : to.x - from.x);
     faceIdle(token, face);
     animate(token, duration, (t) => {
       const f = hurt ? 1 - (1 - t / duration) ** 2.25 : smooth(t / duration);
@@ -312,7 +336,7 @@ export class TokenActions {
     for (const [i, token] of [left, right].entries()) {
       const { x, y } = token.center;
       const sign = i ? -1 : 1,
-        face = Math.sign(dx) * sign || facings.get(token)?.direction || sign;
+        face = horizontalFacing(token, dx * sign);
       const defending = i === 1 && (!clash || defense === "guard");
       const dodge = defending && defense === "dodge" && token.id !== loser && canMove;
       const hurt = token.id === loser;

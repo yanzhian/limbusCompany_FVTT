@@ -337,12 +337,17 @@ test("命中只切换攻击者，目标受伤，命中 GIF 独立播完且可以
   assert.deepEqual(paths(), ["first"]);
 });
 
-test("掷骰前就镜像右侧闲置，动作结束和刷新保留朝向，换边重新计算，清场还原", async (t) => {
-  const { a, b, messages, writes, tick } = setup(t);
+function actionHooks(t) {
   const hooks = {};
   globalThis.Hooks = { on: (key, fn) => (hooks[key] = fn) };
   t.after(() => delete globalThis.Hooks);
   TokenActions.init();
+  return hooks;
+}
+
+test("掷骰前就镜像右侧闲置，动作结束和刷新保留朝向，换边重新计算，清场还原", async (t) => {
+  const { a, b, messages, writes, tick } = setup(t);
+  const hooks = actionHooks(t);
   a.mesh.scale = { x: 0.8, y: 1 };
   b.mesh.scale = { x: 1.25, y: 1.5 };
   await ClashVFX.broadcastFacing(a, b);
@@ -390,4 +395,72 @@ test("五骰伤害首道特效直接播放一次命中，后四道不重启，�
   assert.deepEqual(after[3], []);
   assert.ok(!after.flat().includes("swing"));
   assert.deepEqual(paths(), []);
+});
+
+test("原生移动按每段水平位移翻面，纯上下移动保持朝向，设施不翻转", (t) => {
+  const { a, b, writes } = setup(t);
+  const hooks = actionHooks(t);
+  for (const token of [a, b]) {
+    token.actor.type = token === a ? "character" : "npc";
+    token.mesh.scale = { x: 1.25, y: 0.75 };
+    const doc = token.document;
+    doc.object = token;
+    doc.x = 100;
+    hooks.drawToken(token);
+    doc.x = 70;
+    hooks.refreshToken(token);
+    assert.deepEqual(token.mesh.scale, { x: -1.25, y: 0.75 });
+    doc.y = 30;
+    hooks.updateToken(doc, { y: doc.y });
+    hooks.refreshToken(token);
+    assert.equal(token.mesh.scale.x, -1.25);
+    doc.x = 90;
+    hooks.updateToken(doc, { x: doc.x });
+    assert.equal(token.mesh.scale.x, 1.25);
+    doc.x = 0;
+    hooks.refreshToken(token);
+    assert.equal(token.mesh.scale.x, -1.25);
+    assert.equal(doc.rotation, undefined);
+  }
+  VfxStage.clear();
+  b.actor.type = "merchant";
+  b.document.x = -100;
+  hooks.refreshToken(b);
+  assert.equal(b.mesh.scale.x, 1.25);
+  assert.deepEqual(writes, []);
+});
+
+test("上下对抗沿用原来的左右朝向，斜向对抗看目标，击退落点不覆盖朝向", async (t) => {
+  const { a, b, images, tick } = setup(t);
+  const hooks = actionHooks(t);
+  b.center = { x: a.center.x, y: a.center.y + 100 };
+  for (const token of [a, b]) {
+    token.actor.type = "character";
+    token.mesh.scale = { x: token === a ? -1 : 1, y: 1 };
+    token.mesh.position.set(token.center.x, token.center.y);
+    token.document.object = token;
+    token.document.x = token.center.x - 50;
+    token.document.flags[ns].tokenActions = { attacks: [{ src: token.id }] };
+    hooks.drawToken(token);
+  }
+  const pair = { a: a.id, b: b.id };
+  TokenActions.preparePair(pair);
+  await new Promise((resolve) => setImmediate(resolve));
+  TokenActions.pair(pair, 120, 1, true);
+  assert.deepEqual([...images].map((sprite) => Math.sign(sprite.scale.x)), [-1, 1]);
+  tick(300);
+  b.center.x += 100;
+  b.document.x += 100;
+  b.mesh.position.set(b.center.x, b.center.y);
+  hooks.refreshToken(b);
+  TokenActions.preparePair(pair);
+  assert.deepEqual([a.mesh.scale.x, b.mesh.scale.x], [1, -1]);
+  const to = { x: b.center.x + 100, y: b.center.y };
+  TokenActions.slide({ id: b.id, from: b.center, to, kind: "hurt", ms: 180 });
+  b.center = to;
+  b.document.x += 100;
+  hooks.updateToken(b.document, { x: b.document.x });
+  tick(200);
+  hooks.refreshToken(b);
+  assert.equal(b.mesh.scale.x, -1);
 });
