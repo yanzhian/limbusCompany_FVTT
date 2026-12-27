@@ -1,3 +1,4 @@
+import { gifSpeed, isActionGif, loadActionGif } from "./action-gif.mjs";
 import { ClashTotalFX } from "./clash-total-fx.mjs";
 import { currentTempo } from "./clash-tempo.mjs";
 
@@ -27,6 +28,12 @@ function textureFor(token, slot) {
   if (!cache.has(slot.src)) {
     const loader = globalThis.foundry?.canvas?.loadTexture ?? globalThis.loadTexture;
     cache.set(slot.src, null);
+    if (isActionGif(slot.src)) {
+      loadActionGif(slot.src)
+        .then((gif) => cache.set(slot.src, gif))
+        .catch((error) => console.warn("Token GIF 加载失败", error));
+      return null;
+    }
     // 解码不阻塞判定。加载失败或这次出手已结束时绝不覆盖当前立绘。
     Promise.resolve()
       .then(() => (loader ? loader(slot.src) : PIXI.Assets.load(slot.src)))
@@ -55,6 +62,7 @@ function stop(token) {
     sprite.parent?.removeChild(sprite);
     sprite.destroy({ texture: false, baseTexture: false });
   }
+  state.gifTexture?.destroy(true);
   if (!mesh.destroyed) {
     if (state.hidden) mesh.renderable = rendered;
     if (!token.destroyed && token.mesh === mesh) {
@@ -95,9 +103,43 @@ function animate(token, duration, sample) {
         return stop(token);
       const elapsed = Math.max(0, performance.now() - start);
       const { x, y, kind, attack = 0, face = 1 } = sample(Math.min(duration, elapsed));
-      if (elapsed >= duration && Math.hypot(token.center.x - x, token.center.y - y) < 1) return stop(token);
+      if (elapsed >= duration) {
+        const atRest = Math.hypot(token.center.x - x, token.center.y - y) < 1;
+        if (state.gifEnd ? !atRest || elapsed >= state.gifEnd : atRest) return stop(token);
+      }
       const slot = actionSlot(set, kind, attack);
-      const texture = textureFor(token, slot);
+      let texture = textureFor(token, slot);
+      if (state.slot !== slot) {
+        state.slot = slot;
+        state.since = elapsed;
+      }
+      if (texture && isActionGif(slot.src)) {
+        // Allow a hit GIF to finish after the lunge without delaying the combat clock.
+        // A new animation calls stop() and immediately takes priority.
+        if (kind === "hit" && !state.gifEnd) {
+          state.since = elapsed;
+          state.gifEnd = elapsed + texture.duration / gifSpeed(slot.speed);
+          clearTimeout(state.timeout);
+          state.timeout = setTimeout(
+            () => {
+              if (running.get(token) === state) stop(token);
+            },
+            Math.max(duration, state.gifEnd) - elapsed + 450,
+          );
+        }
+        if (state.gif !== texture) {
+          state.gifTexture?.destroy(true);
+          state.gif = texture;
+          state.player = texture.create();
+          state.gifTexture = PIXI.Texture.from(state.player.canvas);
+        }
+        texture = state.gifTexture;
+        if (
+          state.player.seek(Math.min(elapsed, (state.gifEnd ?? Infinity) - 0.01) - state.since, slot.speed)
+        ) {
+          (texture.source ?? texture.baseTexture).update();
+        }
+      }
       mesh.position.set(x + state.anchor.x, y + state.anchor.y);
       const ring = token._limbusRing;
       if (ring?._inPrimary && !ring.destroyed) ring.position.set(x, y);
@@ -180,7 +222,7 @@ export class TokenActions {
   static warm(token) {
     if (!token || token.visible === false || !this.enabled) return;
     const set = actionSet(token.document);
-    for (const kind of ["move", "hurt", "dodge", "guard"]) textureFor(token, set[kind]);
+    for (const kind of ["move", "hurt", "dodge", "guard", "hit"]) textureFor(token, set[kind]);
     if (Array.isArray(set.attacks)) for (const slot of set.attacks) textureFor(token, slot);
   }
 
@@ -237,6 +279,9 @@ export class TokenActions {
         const offset = defending ? (dodge ? -grid * 0.5 : 0) : reach;
         let kind = defending ? defense || "idle" : "attack";
         if (hurt && age >= 0) kind = "hurt";
+        // 只在实际打击接触时切换，拼点胜负、格挡和闪避均不算命中。
+        if (!clash && !defending && loser === b && !defense && age >= 0 && actionSet(token.document).hit?.src)
+          kind = "hit";
         const k = (sign * offset * pre * release) / dist;
         return { x: x + dx * k, y: y + dy * k, face, kind, attack };
       });

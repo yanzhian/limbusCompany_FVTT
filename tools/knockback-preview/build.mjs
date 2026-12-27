@@ -68,6 +68,8 @@ const script = [
   render,
   inline('../../module/helpers/clash-tempo.mjs'),
   inline('motion.mjs'),
+  inline('../../module/vendor/omggif-reader.mjs'),
+  inline('../../module/helpers/action-gif.mjs'),
   inline('actions.mjs'),
   inline('figures.mjs'),
   inline('library.mjs'),

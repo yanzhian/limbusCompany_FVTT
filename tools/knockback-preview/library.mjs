@@ -1,3 +1,4 @@
+import { isActionGif, loadActionGif } from '../../module/helpers/action-gif.mjs';
 import { selectSlot, sampleSet, readSet } from './actions.mjs';
 import { figureSource } from './figures.mjs';
 
@@ -29,13 +30,22 @@ function measureSprite(img) {
   const factor = Math.min(202 / (bottom - top + 1), 400 / w);
   return { ox: (center / weight) * factor, oy: (bottom + 1) * factor, w: w * factor, h: h * factor };
 }
-export async function makeSprite(source, side) {
+export async function makeSprite(source, side, token = false) {
   if (!source) return null;
   const builtIn = source.startsWith('sample:');
   const src = builtIn
     ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(figureSource(side, Number(source.slice(7))))
     : source;
-  const img = await loadImage(src);
+  const gif = isActionGif(src) ? (await loadActionGif(src)).create() : null;
+  const img = gif?.canvas ?? new Image();
+  if (!gif) {
+    img.src = src;
+    await img.decode();
+  }
+  if (token || gif) {
+    const w = (200 * img.width) / img.height;
+    return { sprite: img, gif, ox: w / 2, oy: 200, w, h: 200 };
+  }
   const m = builtIn ? { ox: 305, oy: (375 * 610) / 900, w: 610, h: (480 * 610) / 900 } : measureSprite(img);
   const f = Math.min(1, 1350 / Math.max(img.width, img.height));
   const sprite = surface(Math.max(1, Math.round(img.width * f)), Math.max(1, Math.round(img.height * f)));
@@ -43,13 +53,14 @@ export async function makeSprite(source, side) {
   return { ...m, sprite };
 }
 
-export function paintFigure(g, set, key, face = 1) {
-  const entry = set[selectSlot(set, key)];
+export function paintFigure(g, set, key, face = 1, elapsed = 0, unit = 1, exact = false) {
+  const entry = set[exact ? key : selectSlot(set, key)];
   if (!entry?.image) return;
   const { sprite, ox, oy, w, h } = entry.image;
+  entry.image.gif?.seek(elapsed, entry.speed);
   g.save();
   g.scale(face, 1);
-  g.translate(entry.x, entry.y);
+  g.translate(entry.x * unit, entry.y * unit);
   const z = entry.scale / 100;
   g.scale(entry.flip ? -z : z, z);
   g.drawImage(sprite, -ox, -oy, w, h);
@@ -57,10 +68,10 @@ export function paintFigure(g, set, key, face = 1) {
 }
 
 // 一个文件只描述一名 Token 的动作，内置示例使用短标识，外部立绘嵌入原始数据。
-export const serializeSet = (set) => ({ version: 1, actions: set.map(({ image, ...slot }) => slot) });
-export async function decodeSet(set, side) {
+export const serializeSet = (set) => ({ version: 2, actions: set.map(({ image, ...slot }) => slot) });
+export async function decodeSet(set, side, token = false) {
   const rows = [];
-  for (const slot of set) rows.push({ ...slot, image: await makeSprite(slot.source, side) });
+  for (const slot of set) rows.push({ ...slot, image: await makeSprite(slot.source, side, token) });
   return rows;
 }
 const storeName = 'limbus-clash-motion-poses';

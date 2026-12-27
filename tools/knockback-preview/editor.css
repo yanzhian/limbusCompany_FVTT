@@ -597,3 +597,31 @@ header nav button {
     padding-inline: 5px;
   }
 }
+#gif-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #dfba85;
+  font-size: 14px;
+}
+#gif-speed {
+  flex: 1;
+  min-width: 45px;
+  accent-color: #ffb750;
+}
+#gif-rate {
+  color: #ffd494;
+  min-width: 4em;
+}
+#gif-info {
+  font-size: 12px;
+}
+#wardrobe .art-editor {
+  overflow: auto;
+}
+#wardrobe .art-stage {
+  min-height: 130px;
+}
+#wardrobe .art-editor > :not(.art-stage) {
+  flex-shrink: 0;
+}

@@ -295,3 +295,44 @@ test("同名 NPC 副本只移动发起交锋的 Token，击退模式关闭时不
   assert.deepEqual(writes, []);
   assert.deepEqual(messages, []);
 });
+
+test("命中只切换攻击者，目标受伤，命中 GIF 独立播完且可以被下一击打断", async (t) => {
+  const { a, b, images, tick } = setup(t);
+  const src =
+    "data:image/gif;base64,R0lGODlhKAAoAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAKAAoAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQAh+QQAFAAAACwAAAAAKAAoAIAAAP8AAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7";
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+      }),
+    }),
+  };
+  t.after(() => delete globalThis.document);
+  PIXI.Texture = { from: () => ({ height: 40, path: "hit", baseTexture: { update() {} }, destroy() {} }) };
+  a.document.flags[ns].tokenActions = {
+    attacks: [{ src: "first" }, { src: "second" }],
+    hit: { src, speed: 0.5 },
+  };
+  b.document.flags[ns].tokenActions = { hurt: { src: "hurt" } };
+  TokenActions.warm(a);
+  TokenActions.warm(b);
+  await new Promise((r) => setImmediate(r));
+  const paths = () => Array.from(images, (x) => x.texture.path);
+  const attack = { a: "a", b: "b", loser: "b", attack: 1 };
+  TokenActions.pair(attack, 100, 1, true);
+  tick(110);
+  assert.deepEqual(paths(), ["second", "hurt"]);
+  TokenActions.pair(attack, 100, 1);
+  assert.deepEqual(paths(), ["second"]);
+  tick(100);
+  assert.deepEqual(paths(), ["hit", "hurt"]);
+  tick(200);
+  assert.deepEqual(paths(), ["hit"]);
+  tick(400);
+  assert.deepEqual(paths(), []);
+  TokenActions.pair(attack, 100, 1);
+  tick(100);
+  TokenActions.pair({ ...attack, attack: 0 }, 100, 1);
+  assert.deepEqual(paths(), ["first"]);
+});

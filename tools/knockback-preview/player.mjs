@@ -109,7 +109,7 @@ function paint() {
   for (const [i, side] of sides.entries()) {
     const label = side.querySelector('.running');
     const key = f.actors[i].action;
-    const value = key == null ? '' : actionName(key < 5 ? key : selectSlot(stage.art[i].set, key));
+    const value = key == null ? '' : actionName(key < 6 ? key : selectSlot(stage.art[i].set, key));
     if (label.textContent !== value) label.textContent = value;
   }
   const scored = f.u >= 0,
@@ -159,7 +159,7 @@ function rebuild(keep = false) {
   // 演练补足平局轮次，保证任意数量的攻击立绘都有一次实际出手机会。
   const extra =
     scene === 'drill'
-      ? Math.max(0, ...stage.art.map((a, i) => a.set.slice(5).filter((x) => x.source).length - (4 - i)))
+      ? Math.max(0, ...stage.art.map((a, i) => a.set.slice(6).filter((x) => x.source).length - (4 - i)))
       : 0;
   const rounds = selected.rounds.slice();
   if (extra) rounds.splice(-1, 0, ...Array.from({ length: extra }, () => [16, 16]));

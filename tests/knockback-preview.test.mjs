@@ -98,38 +98,42 @@ test('双方按各自出手次数切换立绘，闪避无碰撞，防御不击�
   const pair = (t) => [0, 1].map((i) => selectSlot(sampleSet(), actionKey(sample(seq, t), i)));
   assert.deepEqual(pair(0), [0, 0]);
   assert.deepEqual(pair(260), [1, 0]);
-  assert.deepEqual(pair(miss.hit), [5, 2]);
-  assert.deepEqual(pair(block.hit), [4, 5]);
-  assert.deepEqual(pair(reverse.hit), [2, 6]);
-  assert.deepEqual(pair(guard.hit), [6, 4]);
+  assert.deepEqual(pair(miss.hit), [6, 2]);
+  assert.deepEqual(pair(block.hit), [4, 6]);
+  assert.deepEqual(pair(reverse.hit), [2, 7]);
+  assert.deepEqual(pair(guard.hit), [7, 4]);
   assert.equal(miss.release, miss.hit);
   assert.equal(sample(seq, miss.hit).shake, 0);
   assert.ok(block.release > block.hit);
   for (const step of [miss, block, reverse, guard]) assert.deepEqual(step.start, step.end);
-  assert.deepEqual(pair(cross.hit), [5, 5]);
-  assert.deepEqual(pair(cross.release + 30), [5, 3]);
+  assert.deepEqual(pair(cross.hit), [6, 6]);
+  assert.deepEqual(pair(cross.release + 30), [6, 3]);
   assert.deepEqual(pair(cross.dash + 10), [1, 3]);
-  assert.deepEqual(pair(final.hit), [6, 4]);
-  assert.deepEqual(pair(final.release + 1), [6, 3]);
+  assert.deepEqual(pair(final.hit), [7, 3]);
+  assert.deepEqual(pair(final.release + 1), [7, 3]);
   assert.deepEqual(pair(seq.duration), [0, 0]);
-  assert.deepEqual(pair(reverse.hit), [2, 6]);
+  assert.deepEqual(pair(reverse.hit), [2, 7]);
 });
 
 test('配置可独立往返，基础动作留空沿用闲置，攻击按顺序跳过空图', () => {
   const set = sampleSet();
   set[1] = baseSlot();
-  set.splice(6, 0, baseSlot());
+  set.splice(7, 0, baseSlot());
   set.push({ ...baseSlot(), source: 'data:image/png;base64,QUJD', flip: true, x: 23, scale: 83 });
   const decoded = readSet(
     JSON.parse(JSON.stringify(serializeSet(set.map((slot) => ({ ...slot, image: {} }))))),
   );
   assert.deepEqual(decoded, set);
   assert.equal(selectSlot(decoded, 1), 0);
+  const legacy = serializeSet(set);
+  legacy.version = 1;
+  legacy.actions.splice(5, 1);
+  assert.deepEqual(readSet(legacy), set);
   assert.deepEqual(
-    [5, 6, 7, 8, 9, 10].map((k) => selectSlot(decoded, k)),
-    [5, 7, 8, 5, 7, 8],
+    [6, 7, 8, 9, 10, 11].map((k) => selectSlot(decoded, k)),
+    [6, 8, 9, 6, 8, 9],
   );
-  assert.equal(selectSlot(decoded.slice(0, 5), 23), 0);
+  assert.equal(selectSlot(decoded.slice(0, 6), 23), 0);
   for (const source of [null, 'sample:7', 'https://example.com/test.png', 'data:image/svg+xml;base64,QUJD']) {
     assert.throws(() => readSet(serializeSet([{ ...set[0], source }, ...set.slice(1)])));
   }

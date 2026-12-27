@@ -2,8 +2,8 @@ import { baseSlot, actionName, sampleSet, readSet } from './actions.mjs';
 import { paintFigure, makeSprite, serializeSet, storedSets, decodeSet } from './library.mjs';
 
 function imageData(file) {
-  if (!['image/webp', 'image/png', 'image/jpeg'].includes(file.type))
-    throw Error('请选择 PNG、WebP 或 JPEG 立绘');
+  if (!['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(file.type))
+    throw Error('请选择 GIF、PNG、WebP 或 JPEG 立绘');
   return new Promise((resolve, reject) => {
     const input = new FileReader();
     input.onload = () => resolve(input.result);
@@ -12,8 +12,9 @@ function imageData(file) {
   });
 }
 
-export function setupEditor(stage, player) {
-  const box = document.getElementById('wardrobe');
+export function setupEditor(stage, player, host) {
+  const unit = host?.unit ?? 1;
+  const box = host?.box ?? document.getElementById('wardrobe');
   const by = (id) => box.querySelector('#' + id);
   const list = by('pose-list'),
     view = by('pose-preview'),
@@ -32,6 +33,30 @@ export function setupEditor(stage, player) {
     by('pose-status').classList.toggle('alert', bad);
   };
   const snapValue = (n, lo = -300, hi = 300) => Math.max(lo, Math.min(hi, Math.round(n)));
+  let started, raf;
+  function animateGif() {
+    if (!box.open || !active()?.image?.gif) return;
+    if (active().image.gif.seek(performance.now() - started, active().speed)) showPose();
+    raf = requestAnimationFrame(animateGif);
+  }
+  function speedLabel() {
+    const { speed, image } = active();
+    by('gif-tools').hidden = !image?.gif || (!!host && !selected);
+    if (!image?.gif) return;
+    by('gif-speed').value = speed;
+    by('gif-rate').textContent = speed.toFixed(1) + '×';
+    by('gif-info').textContent = image.gif.count + ' 帧 · ' + Math.round(image.gif.duration / speed) + ' ms';
+  }
+  by('gif-speed').oninput = (e) => {
+    const now = performance.now();
+    started = now - ((now - started) * active().speed) / +e.target.value;
+    active().speed = +e.target.value;
+    speedLabel();
+  };
+  by('gif-reset').onclick = () => {
+    by('gif-speed').value = 1;
+    by('gif-speed').oninput({ target: by('gif-speed') });
+  };
   function sync() {
     const e = active();
     by('pose-x').value = e.x;
@@ -40,7 +65,8 @@ export function setupEditor(stage, player) {
     by('scale-read').textContent = e.scale + '%';
     by('flip').setAttribute('aria-pressed', e.flip);
     by('ghost').setAttribute('aria-pressed', compare);
-    for (const o of by('transform').querySelectorAll('input,button')) o.disabled = !e.source;
+    for (const o of by('transform').querySelectorAll('input,button'))
+      o.disabled = !e.source || (!!host && selected === 0);
   }
   function showPose() {
     if (!box.open) return;
@@ -74,7 +100,7 @@ export function setupEditor(stage, player) {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#fdb3569f';
-    ctx.fillRect(-800, 0, 1600, 1 / ratio);
+    ctx.fillRect(-800, 0, 1600, 1 / ratio / unit);
     ctx.save();
     ctx.fillStyle = '#0006';
     ctx.beginPath();
@@ -88,7 +114,7 @@ export function setupEditor(stage, player) {
       paintFigure(ctx, set, 0, face);
       ctx.globalAlpha = 1;
     }
-    if (active().source) paintFigure(ctx, set, selected, face);
+    if (active().source) paintFigure(ctx, set, selected, face, performance.now() - started, unit, true);
     ctx.fillStyle = '#f8ca76';
     ctx.beginPath();
     ctx.moveTo(0, 1);
@@ -108,7 +134,7 @@ export function setupEditor(stage, player) {
     }
     c.translate(70, 94);
     c.scale(0.39, 0.39);
-    paintFigure(c, sets[side], key, side ? -1 : 1);
+    paintFigure(c, sets[side], key, side ? -1 : 1, 0, unit, true);
   }
   function change() {
     sync();
@@ -117,20 +143,29 @@ export function setupEditor(stage, player) {
   }
   function pick(index, scroll = true) {
     selected = index;
+    cancelAnimationFrame(raf);
+    started = performance.now();
+    speedLabel();
+    if (active().image?.gif) raf = requestAnimationFrame(animateGif);
+    if (host) by('local-image').disabled = by('replace-image').disabled = !index;
     Array.from(list.children).forEach((btn, i) => btn.setAttribute('aria-pressed', i === index));
     if (scroll) list.children[selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const attack = index >= 5;
+    const attack = index >= 6;
     by('attack-tools').hidden = !attack;
-    by('earlier').disabled = index <= 5;
+    by('earlier').disabled = index <= 6;
     by('later').disabled = index === sets[side].length - 1;
     by('remove-image').disabled = index === 0 || !active().source;
     by('ghost').disabled = index === 0;
     by('empty-pose').hidden = !!active().source;
     by('current-pose').textContent = actionName(index);
     indicate(
-      attack
-        ? '攻击按列表顺序循环，跳过空位。拖入多张图片可继续追加。'
-        : '批量导入顺序为闲置、移动、闪避、受伤、防御、攻击 1、攻击 2……',
+      index === 5
+        ? '实际命中时由攻击者播放，目标播放受伤。留空继续当前攻击。'
+        : attack
+          ? '攻击按列表顺序循环，跳过空位。拖入多张图片可继续追加。'
+          : host
+            ? '闲置沿用 Token 图像。批量导入顺序为移动、闪避、受伤、防御、命中、攻击…'
+            : '批量导入顺序为闲置、移动、闪避、受伤、防御、命中、攻击 1、攻击 2……',
     );
     sync();
     showPose();
@@ -142,15 +177,23 @@ export function setupEditor(stage, player) {
       .forEach((btn, i) => btn.setAttribute('aria-pressed', side === i));
     sets[side].forEach(({ source }, i) => {
       const btn = document.createElement('button');
-      btn.className = 'pose-pick' + (i === 5 ? ' first-strike' : '');
+      btn.className = 'pose-pick' + (i === 6 ? ' first-strike' : '');
       btn.innerHTML =
         '<canvas width="140" height="106"></canvas>' +
         actionName(i) +
         '<small>' +
-        (source ? (source.startsWith('sample:') ? '示例' : '已设置') : i >= 5 ? '跳过' : '沿用闲置') +
+        (source
+          ? source.startsWith('sample:')
+            ? '示例'
+            : '已设置'
+          : i === 5
+            ? '沿用攻击'
+            : i >= 6
+              ? '跳过'
+              : '沿用闲置') +
         '</small>';
       btn.onclick = () => pick(i);
-      btn.ondblclick = () => by('image-one').click();
+      btn.ondblclick = () => by('replace-image').click();
       drop(btn, (files) => put(files, i));
       list.append(btn);
       thumb(btn.firstElementChild, i);
@@ -172,16 +215,17 @@ export function setupEditor(stage, player) {
     }
   }
   function put(files, index, bulk = false) {
-    if (!files.length) return;
+    if (!files.length || (host && !index && !bulk)) return;
     return run(async () => {
       indicate('正在读取立绘…');
       const rows = [];
       for (const file of files) {
-        const source = await imageData(file);
-        rows.push({ ...baseSlot(), source, image: await makeSprite(source, side) });
+        const source = typeof file === 'string' ? file : await imageData(file);
+        rows.push({ ...baseSlot(), source, image: await makeSprite(source, side, !!host) });
       }
       if (bulk) {
-        while (rows.length < 5) rows.push(baseSlot());
+        if (host) rows.unshift(sets[side][0]);
+        while (rows.length < 6) rows.push(baseSlot());
         sets[side] = rows;
       } else {
         const current = sets[side];
@@ -225,11 +269,20 @@ export function setupEditor(stage, player) {
     };
   }
   fileButton('replace-image', 'image-one', (files) => put(files, selected));
+  if (host)
+    by('replace-image').onclick = () => {
+      const index = selected;
+      host.pick(active().source, (path) => put([path], index));
+    };
   fileButton('bulk', 'image-many', (files) => put(files, 0, true));
   fileButton('load-set', 'set-json', (files) =>
     run(async () => {
-      const contents = readSet(JSON.parse(await files[0].text()));
-      sets[side] = await decodeSet(contents, side);
+      const contents = readSet(JSON.parse(await files[0].text()), !!host);
+      if (host) {
+        contents[0] = sets[side][0];
+        if (contents.some((r) => r.source?.startsWith('sample:'))) throw Error('请先替换离线示例图片');
+      }
+      sets[side] = await decodeSet(contents, side, !!host);
       rebuildList();
       indicate('已导入动作配置，保存后生效。');
     }),
@@ -239,7 +292,7 @@ export function setupEditor(stage, player) {
     link.href = URL.createObjectURL(
       new Blob([JSON.stringify(serializeSet(sets[side]))], { type: 'application/json' }),
     );
-    link.download = (side ? '赤锋' : '夜巡') + '-Token动作.json';
+    link.download = (host?.name ?? (side ? '赤锋' : '夜巡')) + '-Token动作.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
@@ -263,14 +316,14 @@ export function setupEditor(stage, player) {
     rebuildList(sets[side].length - 1);
   };
   by('delete-attack').onclick = () => {
-    if (selected < 5) return;
+    if (selected < 6) return;
     sets[side].splice(selected, 1);
     rebuildList(Math.min(selected, sets[side].length - 1));
   };
   function move(d) {
     const rows = sets[side],
       to = selected + d;
-    if (to < 5 || to >= rows.length) return;
+    if (to < 6 || to >= rows.length) return;
     [rows[selected], rows[to]] = [rows[to], rows[selected]];
     rebuildList(to);
   }
@@ -291,7 +344,7 @@ export function setupEditor(stage, player) {
   };
   by('restore-set').onclick = () =>
     run(async () => {
-      sets[side] = await decodeSet(sampleSet(), side);
+      sets[side] = host ? stage.art[0].set.map((row) => ({ ...row })) : await decodeSet(sampleSet(), side);
       rebuildList();
     });
   by('pose-size').oninput = (e) => {
@@ -304,14 +357,16 @@ export function setupEditor(stage, player) {
       change();
     };
   view.onwheel = (e) => {
+    if (host && !selected) return;
     if (!active().source) return;
     e.preventDefault();
     active().scale = snapValue(active().scale - Math.sign(e.deltaY) * 5, 10, 350);
     change();
   };
   view.onpointerdown = (e) => {
+    if (host && !selected) return;
     if (!active().source) {
-      by('image-one').click();
+      by('replace-image').click();
       return;
     }
     if (e.button !== 0) return;
@@ -320,8 +375,8 @@ export function setupEditor(stage, player) {
   };
   view.onpointermove = (e) => {
     if (!drag) return;
-    active().x = snapValue(drag.ox + ((side ? -1 : 1) * (e.clientX - drag.x)) / ratio);
-    active().y = snapValue(drag.oy + (e.clientY - drag.y) / ratio);
+    active().x = snapValue(drag.ox + ((side ? -1 : 1) * (e.clientX - drag.x)) / ratio / unit);
+    active().y = snapValue(drag.oy + (e.clientY - drag.y) / ratio / unit);
     change();
   };
   view.onlostpointercapture =
@@ -330,12 +385,18 @@ export function setupEditor(stage, player) {
       () => {
         drag = null;
       };
-  new ResizeObserver(showPose).observe(view.parentElement);
+  const observer = new ResizeObserver(showPose);
+  observer.observe(view.parentElement);
   by('cancel-set').onclick = by('pose-close').onclick = () => box.close();
   box.oncancel = (e) => {
     if (busy) e.preventDefault();
   };
   box.onclose = () => {
+    cancelAnimationFrame(raf);
+    if (host) {
+      observer.disconnect();
+      host.close();
+    }
     sets = [];
     drag = null;
     list.replaceChildren();
@@ -343,6 +404,11 @@ export function setupEditor(stage, player) {
   };
   by('apply-set').onclick = () =>
     run(async () => {
+      if (host) {
+        await host.save(sets[0]);
+        box.close();
+        return;
+      }
       let stored = true;
       try {
         await storedSets(sets.map(serializeSet));
@@ -361,8 +427,9 @@ export function setupEditor(stage, player) {
     side = i;
     compare = false;
     sets = stage.art.map((role) => role.set.map((slot) => ({ ...slot })));
-    box.showModal();
+    if (host) box.show();
+    else box.showModal();
     rebuildList();
-    by('role-switch').querySelectorAll('button')[side].focus();
+    if (!host) by('role-switch').querySelectorAll('button')[side].focus();
   };
 }

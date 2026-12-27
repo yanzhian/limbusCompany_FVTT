@@ -370,7 +370,7 @@ function actor(g, art, pose, ghost = false) {
   g.save();
   if (pose.action !== undefined) {
     g.translate(0, 84);
-    paintFigure(g, art.set, pose.action, face);
+    paintFigure(g, art.set, pose.action, face, pose.gifTime);
   } else {
     draw(g, art.rim, 0, 1, 194);
     g.scale(face, 1);
@@ -650,7 +650,7 @@ export async function makeStage(canvas) {
   art.forEach((role, i) => (role.set = figures[i]));
   function readFrame(seq, t) {
     const f = sample(seq, t);
-    if (!seq.opt.original) f.actors.forEach((a, i) => (a.action = actionKey(f, i)));
+    if (!seq.opt.original) f.actors.forEach((a, i) => (a.action = actionKey(f, i, art[i].set)));
     return f;
   }
   const coin = await loadImage(assets.coin);
@@ -740,6 +740,13 @@ export async function makeStage(canvas) {
     }
     const spacing = actors[1].x - actors[0].x;
     const hud = opt.rings ? smooth(sat((spacing - 0.82) / 0.175)) : 0;
+    for (const [i, pose] of actors.entries()) {
+      if (art[i].lastAction !== pose.action || t < art[i].started) {
+        art[i].lastAction = pose.action;
+        art[i].started = t;
+      }
+      pose.gifTime = t - art[i].started;
+    }
     for (const i of win === 0 ? [1, 0] : [0, 1]) actor(g, art[i], actors[i]);
     if (hud)
       actors.forEach((actor, i) => {
