@@ -8,6 +8,27 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const loaded = new WeakMap();
 const running = new Map();
 
+// 立绘统一朝右。只镜像 Token 的图像层，生命环、状态文字和文档坐标不跟着翻转。
+// 动作结束后仍保留面对对手的闲置姿势，下一场交锋重新计算左右。
+const facings = new Map();
+function faceIdle(token, direction) {
+  const mesh = token?.mesh;
+  if (!direction || token.visible === false || mesh?.destroyed || !mesh?.scale?.x) return;
+  const previous = facings.get(token);
+  if (previous?.mesh !== mesh) {
+    facings.set(token, { mesh, original: Math.sign(mesh.scale.x), direction });
+  } else previous.direction = direction;
+  mesh.scale.x = Math.abs(mesh.scale.x) * direction;
+}
+
+function resetFacing(token) {
+  const entry = facings.get(token);
+  if (!entry) return;
+  facings.delete(token);
+  const { mesh, original } = entry;
+  if (!mesh.destroyed && mesh === token.mesh) mesh.scale.x = Math.abs(mesh.scale.x) * original;
+}
+
 export function actionSet(doc) {
   return doc?.flags?.[NS]?.tokenActions ?? doc?.actor?.prototypeToken?.flags?.[NS]?.tokenActions ?? {};
 }
@@ -205,18 +226,40 @@ export class TokenActions {
   static init() {
     Hooks.on("destroyToken", (t) => {
       stop(t);
+      resetFacing(t);
       loaded.delete(t);
     });
     // 文档落点可能先于下一帧到达；在原生刷新中立即重新对齐，避免闪到终点。
-    Hooks.on("refreshToken", (t) => running.get(t)?.refresh());
+    Hooks.on("refreshToken", (t) => {
+      faceIdle(t, facings.get(t)?.direction);
+      running.get(t)?.refresh();
+    });
     Hooks.on("canvasTearDown", () => this.clear());
     Hooks.on("updateToken", (doc, changes) => {
+      if (changes.texture && doc.object) resetFacing(doc.object);
       if (changes.flags && doc.object) loaded.delete(doc.object);
     });
   }
 
   static clear() {
     for (const token of running.keys()) stop(token);
+    for (const token of facings.keys()) resetFacing(token);
+  }
+
+  static hasHit(id) {
+    return !!actionSet(tokenById(id)?.document).hit?.src;
+  }
+
+  static preparePair({ a, b }) {
+    if (!this.enabled) return;
+    const first = tokenById(a), second = tokenById(b);
+    if (!first || !second || first === second) return;
+    this.warm(first);
+    this.warm(second);
+    if (first.visible === false || second.visible === false) return;
+    const direction = Math.sign(second.center.x - first.center.x);
+    faceIdle(first, direction);
+    faceIdle(second, -direction);
   }
 
   static warm(token) {
@@ -238,7 +281,8 @@ export class TokenActions {
     const hurt = kind === "hurt";
     const duration = clamp(ms, 1, 600) * currentTempo();
     ClashTotalFX.holdForMotion(duration);
-    const face = (to.x < from.x ? -1 : 1) * (hurt ? -1 : 1);
+    const face = Math.sign(to.x - from.x) * (hurt ? -1 : 1) || facings.get(token)?.direction || 1;
+    faceIdle(token, face);
     animate(token, duration, (t) => {
       const f = hurt ? 1 - (1 - t / duration) ** 2.25 : smooth(t / duration);
       return {
@@ -256,17 +300,19 @@ export class TokenActions {
     const left = tokenById(a),
       right = tokenById(b);
     if (!left || !right || left === right) return;
+    this.preparePair({ a, b });
     const dx = right.center.x - left.center.x,
       dy = right.center.y - left.center.y;
     const dist = Math.hypot(dx, dy) || 1,
       grid = canvas.grid.size;
+    // 伤害结算一开始就播命中，防御成功的 reaction 没有 loser，拼点仍轮换攻击。
+    const directHit = !clash && loser === b && this.hasHit(a);
     const canMove = game.settings.get(NS, "knockbackMode") !== false;
     const near = dist <= grid * 1.6 && canMove;
     for (const [i, token] of [left, right].entries()) {
-      this.warm(token);
       const { x, y } = token.center;
       const sign = i ? -1 : 1,
-        face = sign * (dx < 0 ? -1 : 1);
+        face = Math.sign(dx) * sign || facings.get(token)?.direction || sign;
       const defending = i === 1 && (!clash || defense === "guard");
       const dodge = defending && defense === "dodge" && token.id !== loser && canMove;
       const hurt = token.id === loser;
@@ -279,9 +325,7 @@ export class TokenActions {
         const offset = defending ? (dodge ? -grid * 0.5 : 0) : reach;
         let kind = defending ? defense || "idle" : "attack";
         if (hurt && age >= 0) kind = "hurt";
-        // 只在实际打击接触时切换，拼点胜负、格挡和闪避均不算命中。
-        if (!clash && !defending && loser === b && !defense && age >= 0 && actionSet(token.document).hit?.src)
-          kind = "hit";
+        if (directHit && !defending) kind = "hit";
         const k = (sign * offset * pre * release) / dist;
         return { x: x + dx * k, y: y + dy * k, face, kind, attack };
       });

@@ -650,7 +650,13 @@ export async function makeStage(canvas) {
   art.forEach((role, i) => (role.set = figures[i]));
   function readFrame(seq, t) {
     const f = sample(seq, t);
-    if (!seq.opt.original) f.actors.forEach((a, i) => (a.action = actionKey(f, i, art[i].set)));
+    if (!seq.opt.original) {
+      f.hitLead = Math.min(f.step.hit - f.step.ready, fx[f.step.shot ? 3 : 2].hit);
+      f.actors.forEach((a, i) => {
+        a.action = actionKey(f, i, art[i].set);
+        if (a.action === 5) a.gifTime = f.u + f.hitLead;
+      });
+    }
     return f;
   }
   const coin = await loadImage(assets.coin);
@@ -745,7 +751,7 @@ export async function makeStage(canvas) {
         art[i].lastAction = pose.action;
         art[i].started = t;
       }
-      pose.gifTime = t - art[i].started;
+      pose.gifTime ??= t - art[i].started;
     }
     for (const i of win === 0 ? [1, 0] : [0, 1]) actor(g, art[i], actors[i]);
     if (hud)

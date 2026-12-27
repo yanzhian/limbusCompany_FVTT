@@ -324,15 +324,70 @@ test("命中只切换攻击者，目标受伤，命中 GIF 独立播完且可以
   tick(110);
   assert.deepEqual(paths(), ["second", "hurt"]);
   TokenActions.pair(attack, 100, 1);
-  assert.deepEqual(paths(), ["second"]);
+  assert.deepEqual(paths(), ["hit"]);
   tick(100);
   assert.deepEqual(paths(), ["hit", "hurt"]);
   tick(200);
   assert.deepEqual(paths(), ["hit"]);
-  tick(400);
+  tick(300);
   assert.deepEqual(paths(), []);
   TokenActions.pair(attack, 100, 1);
   tick(100);
-  TokenActions.pair({ ...attack, attack: 0 }, 100, 1);
+  TokenActions.pair({ ...attack, attack: 0 }, 100, 1, true);
   assert.deepEqual(paths(), ["first"]);
+});
+
+test("掷骰前就镜像右侧闲置，动作结束和刷新保留朝向，换边重新计算，清场还原", async (t) => {
+  const { a, b, messages, writes, tick } = setup(t);
+  const hooks = {};
+  globalThis.Hooks = { on: (key, fn) => (hooks[key] = fn) };
+  t.after(() => delete globalThis.Hooks);
+  TokenActions.init();
+  a.mesh.scale = { x: 0.8, y: 1 };
+  b.mesh.scale = { x: 1.25, y: 1.5 };
+  await ClashVFX.broadcastFacing(a, b);
+  assert.equal(messages[0].kind, "face");
+  assert.equal(a.mesh.scale.x, 0.8);
+  assert.deepEqual(b.mesh.scale, { x: -1.25, y: 1.5 });
+  b.mesh.scale.x = 1.25;
+  hooks.refreshToken(b);
+  assert.equal(b.mesh.scale.x, -1.25);
+  TokenActions.pair({ a: a.id, b: b.id }, 120, 1, true);
+  tick(301);
+  assert.equal(b.mesh.scale.x, -1.25);
+  a.center.x = 350;
+  await ClashVFX.handleSocketMsg(messages[0]);
+  assert.equal(a.mesh.scale.x, -0.8);
+  assert.equal(b.mesh.scale.x, 1.25);
+  VfxStage.clear();
+  assert.equal(a.mesh.scale.x, 0.8);
+  assert.deepEqual(writes, []);
+});
+
+test("五骰伤害首道特效直接播放一次命中，后四道不重启，目标仍在接触帧受伤", async (t) => {
+  const { a, b, images, tick } = setup(t);
+  a.document.flags[ns].tokenActions = { hit: { src: "finish" }, attacks: [{ src: "swing" }] };
+  b.document.flags[ns].tokenActions = { hurt: { src: "hurt" } };
+  TokenActions.preparePair({ a: a.id, b: b.id });
+  await new Promise((resolve) => setImmediate(resolve));
+  const paths = () => Array.from(images, (sprite) => sprite.texture.path);
+  const before = [];
+  const after = [];
+  t.mock.method(VfxStage, "_resolve", async () => null);
+  t.mock.method(VfxStage, "_play", () => {
+    before.push(paths());
+    return { hit: 180 };
+  });
+  t.mock.method(VfxStage, "_wait", async (ms) => {
+    after.push(paths());
+    tick(ms);
+  });
+  await ClashVFX.broadcastStrike(a.actor, b.actor, { swings: 5 });
+  assert.equal(before.length, 5);
+  assert.deepEqual(after[0], ["finish"]);
+  assert.deepEqual(after[1], ["finish"]);
+  assert.deepEqual(after[2], ["finish", "hurt"]);
+  assert.deepEqual(after[3], []);
+  assert.ok(!after.flat().includes("swing"));
+  assert.deepEqual(paths(), []);
 });

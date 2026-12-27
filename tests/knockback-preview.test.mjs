@@ -190,3 +190,17 @@ test('所有场景的立绘均沿基线平移，高速击退不越过落点，�
     }
   }
 });
+
+test('命中随结算特效起手，目标接触时受伤，短 GIF 结束后不补播攻击', () => {
+  const plan = sequence(scenes.chain);
+  const final = plan.list.at(-1);
+  const set = sampleSet();
+  set[5] = { ...baseSlot(), source: 'hit.gif', image: { gif: { duration: 200 } } };
+  const at = (offset, i = final.win) =>
+    actionKey({ ...sample(plan, final.hit + offset), hitLead: 120 }, i, set);
+  assert.equal(at(-121), 0);
+  assert.equal(at(-120), 5);
+  assert.equal(at(0), 5);
+  assert.equal(at(0, final.lose), 3);
+  assert.equal(at(80), 0);
+});

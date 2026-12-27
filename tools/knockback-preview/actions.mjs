@@ -15,11 +15,15 @@ export const actionKey = (frame, i, set) => {
     if (i === 0 && s.index === 0 && t >= 120 && t < 490 && s.ready > 650) return 1;
     return 0;
   }
-  if ((s.solo || s.shot) && !s.reaction && u >= 0) {
+  if ((s.solo || s.shot) && !s.reaction) {
     const hit = set?.[5];
-    if (s.win === i && hit?.source && (hit.image?.gif ? u < hit.image.gif.duration / hit.speed : v < 202))
-      return 5;
-    if (s.lose === i && v < 0) return 3;
+    if (s.win === i && hit?.source) {
+      const elapsed = u + (frame.hitLead ?? 146);
+      if (elapsed < 0) return 0;
+      if (hit.image?.gif) return elapsed < hit.image.gif.duration / hit.speed ? 5 : 0;
+      return v < 202 ? 5 : 0;
+    }
+    if (s.lose === i && u >= 0 && v < 0) return 3;
   }
   if (s.follow && s.win === i && v >= 0) {
     if (t < s.dash) return 6 + s.swings[i];

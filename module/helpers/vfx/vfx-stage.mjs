@@ -152,6 +152,8 @@ export class VfxStage {
     const n = Math.max(1, Math.min(8, swings | 0));
     // 兼容旧版单个引用。新版每次挥击单独抽取，所有客户端按相同顺序播放。
     const refs = Array.from({ length: n }, (_, j) => Array.isArray(fx) ? fx[j] : fx);
+    // 多骰的斩击特效逐道播放，但独立命中动作属于整次伤害结算。
+    const singleHit = motion && TokenActions.hasHit(motion.a);
     const projects = await Promise.all(refs.map(ref => this._resolve(ref, category)));
     const tempo = currentTempo();
     const spacing = this.level === "lite" ? 90 : 135;
@@ -162,7 +164,9 @@ export class VfxStage {
       const k = (j - (n - 1) / 2) * 13 * this.scale;
       const {hit} = this._play(projects[j], sin, category, x + Math.sin(aim) * k,
         y - Math.cos(aim) * k, aim, tokenScale, refs[j]?.roll);
-      if (motion) TokenActions.pair({...motion, attack: motion.attack + j}, hit, tempo);
+      if (motion && (!singleHit || j === 0)) {
+        TokenActions.pair({...motion, attack: (motion.attack ?? 0) + j}, hit, tempo);
+      }
       finish = Math.max(finish, j * spacing + hit);
     }
     if (motion) {

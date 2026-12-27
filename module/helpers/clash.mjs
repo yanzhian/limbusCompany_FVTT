@@ -3838,8 +3838,7 @@ export class ClashManager {
     if (canvas?.ready) {
       const atkTok0 = ClashManager._tokenOfActor(atkActor);
       const defTok0 = ClashManager._tokenOfActor(defActor);
-      TokenActions.warm(atkTok0);
-      TokenActions.warm(defTok0);
+      ClashVFX.broadcastFacing(atkTok0, defTok0);
       if (atkTok0 && defTok0 && ClashKnockback.active && !ClashKnockback.weaponRangeOf(atkActor).ranged) {
         await ClashKnockback.approach(atkTok0, defTok0);
       }
@@ -5243,6 +5242,7 @@ export class ClashManager {
 
     const atkActor  = game.actors.get(initFlags.attackerId);
     const defActor  = selActor;
+    ClashVFX.broadcastFacing(TokenActions.tokenOf(atkActor), TokenActions.tokenOf(defActor));
     // 单方面攻击（承受）的 TOTAL 演出：只有攻击方一条黑条，无胜负判定
     if (initFlags.rollData) {
       const takeRoll  = Roll.fromJSON(JSON.stringify(initFlags.rollData));

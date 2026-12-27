@@ -286,7 +286,8 @@ export class ClashVFX {
 
   static async _play({kind, data}) {
     try {
-      if (kind === "slide") TokenActions.slide(data);
+      if (kind === "face") TokenActions.preparePair(data);
+      else if (kind === "slide") TokenActions.slide(data);
       else if (kind === "reaction" && VfxStage.enabled) {
         const tempo = currentTempo();
         TokenActions.pair(data, 145, tempo);
@@ -300,6 +301,11 @@ export class ClashVFX {
     } catch (err) {
       console.warn("Token 演出失败，继续结算", err);
     }
+  }
+
+  static broadcastFacing(first, second) {
+    if (!first || !second || !VfxStage.enabled) return;
+    return this._broadcast("face", { a: first.id, b: second.id });
   }
 
   static broadcastMove(token, to, kind, ms) {
