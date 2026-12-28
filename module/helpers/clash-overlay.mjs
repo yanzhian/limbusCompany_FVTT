@@ -6,6 +6,7 @@ import {
   slideMs,
   paintBands,
   paintBadge,
+  dicePulse,
   rollPulse,
   wingWidth,
 } from "./clash-painter.mjs";
@@ -234,7 +235,7 @@ export class ClashOverlay {
         {
           value: row.value,
           remaining: row.remaining,
-          pop: rollPulse(now - row.bumpAt, row.rollRate),
+          pop: dicePulse(now - row.bumpAt),
           flash: rollPulse(now - row.wonAt),
           wonAt: row.wonAt - this.started,
           coins,
@@ -253,7 +254,6 @@ export class ClashOverlay {
         ...frame,
         totals: this.totals,
         power: !!power,
-        rollRate: power?.rollRate,
         amount: power ? Math.trunc(power.value) : undefined,
         age: Math.max(0, now - (power ? power.bumpAt : this.hitAt)),
         opacity: frame.band === "damage" && (power || this.totals) ? frame.reveal : 0,

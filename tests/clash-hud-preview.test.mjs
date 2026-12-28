@@ -85,14 +85,15 @@ test('横向各在正上方，竖向上左下右，长名六骰和十二枚行�
   }
 });
 
-test('默认档按双方初始骰数切换 252 和 168 毫秒，首骰和判胜动画不变', () => {
+test('所有骰数在默认档均间隔 168 毫秒，首骰和判胜动画不变', () => {
   const light = defaults.map((row) => ({ ...row, rolls: [1, 2] }));
   const standard = timings(light);
   const fast = timings(defaults);
-  assert.deepEqual(standard.marks, [1000, 1252]);
+  assert.deepEqual(standard.marks, [1000, 1168]);
   assert.deepEqual(fast.marks, [1000, 1168, 1336]);
   assert.deepEqual(timings([...defaults].reverse()).marks, fast.marks);
-  assert.equal(score(light[0], 1090, standard).pop, score(defaults[0], 1060, fast).pop);
+  assert.equal(score(light[0], 1167, standard).pop, 0);
+  assert.equal(score(light[0], 1060, standard).pop, score(defaults[0], 1060, fast).pop);
   assert.equal(
     score(light[0], standard.final + 90, standard).flash,
     score(defaults[0], fast.final + 90, fast).flash,

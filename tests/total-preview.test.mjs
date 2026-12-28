@@ -99,7 +99,7 @@ test('斜条与胜方同帧揭骰，回拖还原，命中后改为实际伤害',
   assert.equal(clash.marks[0], ClashTotalFX.DICE_WAIT_MS);
   assert.equal(
     clash.marks[1] - clash.marks[0],
-    Math.round((ClashTotalFX.DIE_STEP_MS * ClashTotalFX.SPEED_BASE) / 1.5),
+    Math.round(ClashTotalFX.DIE_STEP_MS * ClashTotalFX.SPEED_BASE),
   );
   assert.equal(sample(plan.start + 999).amount, 20);
   assert.deepEqual(
@@ -109,7 +109,6 @@ test('斜条与胜方同帧揭骰，回拖还原，命中后改为实际伤害',
   for (const t of clash.marks) {
     const frame = sample(t + plan.start + 45);
     assert.equal(frame.power, true);
-    assert.equal(frame.rollRate, 1.5);
     assert.equal(frame.age, 45);
     assert.equal(frame.opacity, 1);
   }

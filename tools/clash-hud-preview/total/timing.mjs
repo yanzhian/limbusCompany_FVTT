@@ -24,7 +24,7 @@ export function rollPlan(pair, second, replay) {
 export function withPower(frame, row, since, clash) {
   if (!frame.inDamage || frame.count) return frame;
   const { value, age } = score(row, since, clash);
-  return { ...frame, power: true, rollRate: clash.rollRate, amount: value, age, opacity: frame.reveal };
+  return { ...frame, power: true, amount: value, age, opacity: frame.reveal };
 }
 
 export function totalFrame(plan, time, hits) {

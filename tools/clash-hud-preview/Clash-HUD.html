@@ -1665,12 +1665,11 @@ function currentTempo() {
   return clashTempo(globalThis.game?.settings?.get?.("limbusCompany_FVTT", "clashTotalFxSpeed"));
 }
 
-// 按本轮初始骰数统一定速。只影响逐骰显示，剩余骰数和连击次数不改变倍率。
-function dicePlaybackRate(...counts) {
-  return counts.some((count) => count >= 3) ? 1.5 : 1;
-}
+// 所有骰数共用这一倍率，仅缩短逐骰间隔和数字弹跳。
+const DICE_RATE = 1.5;
 
 // The offline and in-world overlays share the same artwork, geometry and transition clock.
+
 
 
 const tau = 2 * Math.PI;
@@ -1796,8 +1795,7 @@ function coinRow(g, row, dir, span, t, coins, coinImages) {
     g.restore();
   }
 }
-function rollPulse(age, rate = 1) {
-  age *= rate;
+function rollPulse(age) {
   return age >= 0 && age < 250 ? Math.sin((age * Math.PI) / 250) * (1 - age / 250) : 0;
 }
 
@@ -1805,6 +1803,10 @@ function dieLabel(row, remaining) {
   if (!row.faces) return '—';
   const count = remaining ?? row.count ?? 1;
   return (row.negative ? '-' : '+') + count + 'D' + row.faces;
+}
+
+function dicePulse(age) {
+  return rollPulse(age * DICE_RATE);
 }
 
 function paintBadge(
@@ -2010,8 +2012,7 @@ function paintBands(
       g.restore();
       if (frame.power) label(g, '威力', 29, 39, 17, '#ebc796', '#241310');
       g.translate(96, 32);
-      const pop =
-        1 + (frame.power ? 0.26 * rollPulse(frame.age, frame.rollRate) : 0.12 * Math.sin(flash * Math.PI));
+      const pop = 1 + (frame.power ? 0.26 * dicePulse(frame.age) : 0.12 * Math.sin(flash * Math.PI));
       g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
       digits(
         g,
@@ -2053,19 +2054,18 @@ const defaults = [
 const lead = 1000;
 function rollTiming(pair, first = lead) {
   const count = Math.max(...pair.map((p) => p.rolls.length));
-  const rollRate = dicePlaybackRate(count);
-  const interval = 252 / rollRate;
+  const interval = 252 / DICE_RATE;
   const marks = Array.from({ length: count }, (_, i) => first + i * interval);
-  return { marks, rollRate };
+  return { marks };
 }
 function timings(pair) {
-  const { marks, rollRate } = rollTiming(pair);
+  const { marks } = rollTiming(pair);
   const final = marks.at(-1) + 260;
   const hit = final + 720;
   const allowBreak = !['block', 'counter', 'dodge'].includes(pair[1].category);
   const difference = total(pair[0]) - total(pair[1]);
   const loser = allowBreak && difference !== 0 ? (difference > 0 ? 1 : 0) : -1;
-  return { marks, rollRate, final, hit, end: hit + 1630, loser };
+  return { marks, final, hit, end: hit + 1630, loser };
 }
 
 // The TOTAL judge breaks only the last coin. Sample by time so seeking is reversible.
@@ -2092,7 +2092,7 @@ function score(row, t, plan) {
     value,
     remaining: row.rolls.length - landed.length,
     age,
-    pop: rollPulse(age, plan.rollRate),
+    pop: dicePulse(age),
     flash: rollPulse(t - plan.final),
   };
 }

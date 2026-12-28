@@ -1,4 +1,5 @@
 // The offline and in-world overlays share the same artwork, geometry and transition clock.
+import { DICE_RATE } from './clash-tempo.mjs';
 import { digitPaths } from './token-ring-hud.mjs';
 import { ClashFlowEdge } from './clash-flow-edge.mjs';
 const tau = 2 * Math.PI;
@@ -124,8 +125,7 @@ function coinRow(g, row, dir, span, t, coins, coinImages) {
     g.restore();
   }
 }
-export function rollPulse(age, rate = 1) {
-  age *= rate;
+export function rollPulse(age) {
   return age >= 0 && age < 250 ? Math.sin((age * Math.PI) / 250) * (1 - age / 250) : 0;
 }
 
@@ -133,6 +133,10 @@ export function dieLabel(row, remaining) {
   if (!row.faces) return '—';
   const count = remaining ?? row.count ?? 1;
   return (row.negative ? '-' : '+') + count + 'D' + row.faces;
+}
+
+export function dicePulse(age) {
+  return rollPulse(age * DICE_RATE);
 }
 
 export function paintBadge(
@@ -338,8 +342,7 @@ export function paintBands(
       g.restore();
       if (frame.power) label(g, '威力', 29, 39, 17, '#ebc796', '#241310');
       g.translate(96, 32);
-      const pop =
-        1 + (frame.power ? 0.26 * rollPulse(frame.age, frame.rollRate) : 0.12 * Math.sin(flash * Math.PI));
+      const pop = 1 + (frame.power ? 0.26 * dicePulse(frame.age) : 0.12 * Math.sin(flash * Math.PI));
       g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
       digits(
         g,
