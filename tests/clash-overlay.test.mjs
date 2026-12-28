@@ -227,3 +227,50 @@ test("负面骰逐颗扣除，缺少骰面时直接使用总值", async (t) => {
   assert.equal(dieLabel(skillPanel(null, null, "d12")), "+1D12");
   assert.equal(dieLabel(skillPanel(null, null, "16")), "—");
 });
+
+test("任一方初始骰数达到 3 颗就整轮加速，重投重新判断，行动币与面数不参与", async (t) => {
+  setup(t);
+  const parts = (count) => [{ value: count, pips: Array(count).fill(1) }];
+  const intervals = () =>
+    FX._sleep.mock.calls.map((c) => c.arguments[0]).filter((ms) => ms === 480 || ms === 720);
+  for (const [atk, def, rate] of [
+    [2, 3, 1.5],
+    [3, 2, 1.5],
+    [5, 1, 1.5],
+    [2, 2, 1],
+    [1, 2, 1],
+  ]) {
+    FX._sleep.mock.resetCalls();
+    await FX.play({
+      panels: { atk: skillPanel(null, null, atk + "D6"), def: skillPanel(null, null, def + "D4") },
+      atkParts: parts(atk),
+      defParts: parts(def),
+      atkCoins: 6,
+      defCoins: 4,
+    });
+    assert.deepEqual(intervals(), Array(atk + def - 2).fill(FX.DIE_STEP_MS / rate));
+    assert.equal(FX._overlay.rows.atk.rollRate, rate);
+    assert.equal(FX._overlay.rows.def.rollRate, rate);
+    assert.equal(FX._overlay.rows.atk.value, atk);
+    assert.equal(FX._overlay.rows.def.value, def);
+  }
+  FX._sleep.mock.resetCalls();
+  await FX.playSequence({ parts: { atk: parts(3), def: parts(2) } });
+  assert.deepEqual(intervals(), [480, 480, 480]);
+  FX._sleep.mock.resetCalls();
+  await FX.playSolo({ parts: parts(2), reroll: true });
+  await FX.playSolo({ parts: parts(3) });
+  assert.deepEqual(intervals(), [720, 480, 480]);
+});
+
+test("两骰胜过三骰时，独立接收伤害重放的客户端也沿用 1.5 倍", async (t) => {
+  const sent = setup(t);
+  await FX.playSolo({ parts: [{ value: 12, pips: [5, 6] }], opponentDice: 3, label: FX.LABEL_DAMAGE });
+  const [start] = sent;
+  assert.equal(FX._overlay.rows.atk.rollRate, 1.5);
+  FX.clear();
+  await FX.handleSocketMsg(start);
+  await FX._queue;
+  assert.equal(FX._overlay.rows.atk.rollRate, 1.5);
+  assert.equal(FX._overlay.rows.atk.value, 12);
+});

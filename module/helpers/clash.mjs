@@ -4206,6 +4206,7 @@ export class ClashManager {
     let winSide = "";                // 决出胜负的一方
     let winRoll = null;              // 决胜那一掷（【伤害计算】沿用它，不重掷）
     let winParts = null;
+    let opponentDice = 0;            // 伤害重放沿用决胜轮双方的有效骰数
     let totalFxId;
     const panels = {
       atk: skillPanel(TokenActions.tokenOf(atkActor), atkItem, atkFormula),
@@ -4317,6 +4318,7 @@ export class ClashManager {
         winSide  = atkWon ? "atk" : "def";
         winRoll  = atkWon ? atkRollCur : defRollCur;
         winParts = atkWon ? aParts : dParts;
+        opponentDice = (atkWon ? dParts : aParts)[0]?.pips?.length ?? panels[loserSide].count;
         ClashTotalFX._log(
           `${loserActor?.name ?? "败方"} 的失败次数已用满（${apOf(loserActor)} 次），对抗结束`);
         // 对抗结束：胜方摧毁败方 1 枚币（币数 -1，一直持续到回合开始补满；
@@ -4344,6 +4346,7 @@ export class ClashManager {
       const winActor = winSide === "atk" ? atkActor : defActor;
       totalFxId = await ClashTotalFX.playSolo({
         panel: panels[winSide], side: winSide, parts: winParts, label: ClashTotalFX.LABEL_DAMAGE,
+        opponentDice,
         coins: apOf(winActor),
         diceType: (winSide === "atk" ? atkItem : defItem)?.system?.diceType ?? "default",
         startDice: () => ClashManager._showDiceEach([{ roll: winRoll, actor: winActor }]),

@@ -1,5 +1,5 @@
 export { bandGeometry } from '../../../module/helpers/clash-painter.mjs';
-import { lead, interval, score } from '../timeline.mjs';
+import { lead, rollTiming, score } from '../timeline.mjs';
 import { bandFrame, retractMs, gapMs } from '../../../module/helpers/clash-painter.mjs';
 // Use the same event discriminator as ClashTotalFX.playSolo. A solo roll
 // (including a reroll) is not sufficient to start a damage band.
@@ -15,17 +15,16 @@ export function totalPlan(mode, label, damageLabel) {
   return { start, flatOut, cutAt, clashes, hits, end, cues: [...clashes, ...hits] };
 }
 
-export function rollPlan(row, second, replay) {
+export function rollPlan(pair, second, replay) {
   const first = second && !replay ? 140 : lead;
-  const marks = row.rolls.map((_, i) => first + interval * i);
-  return { marks, final: replay ? Infinity : second ? 1180 : 2230 };
+  return { ...rollTiming(pair, first), final: replay ? Infinity : second ? 1180 : 2230 };
 }
 
 // The power preview and the winner badge sample exactly the same dice.
 export function withPower(frame, row, since, clash) {
   if (!frame.inDamage || frame.count) return frame;
   const { value, age } = score(row, since, clash);
-  return { ...frame, power: true, amount: value, age, opacity: frame.reveal };
+  return { ...frame, power: true, rollRate: clash.rollRate, amount: value, age, opacity: frame.reveal };
 }
 
 export function totalFrame(plan, time, hits) {

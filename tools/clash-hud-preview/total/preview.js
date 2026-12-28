@@ -27,7 +27,7 @@ function render() {
   }));
   const turn = second ? 1 : 0;
   const since = time - (frame.inDamage ? plan.start : second ? 3160 : 0);
-  const clash = { ...rollPlan(rounds[winner], second, frame.inDamage), loser: 1 - winner };
+  const clash = { ...rollPlan(rounds, second, frame.inDamage), loser: 1 - winner };
   const strike = frame.inDamage
     ? (plan.hits.find((at) => time < at + 610) ?? plan.hits.at(-1))
     : plan.clashes[turn];

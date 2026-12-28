@@ -1,3 +1,4 @@
+import { dicePlaybackRate } from '../../module/helpers/clash-tempo.mjs';
 import { rollPulse, wingWidth } from '../../module/helpers/clash-painter.mjs';
 export { wingWidth };
 export const defaults = [
@@ -22,17 +23,22 @@ export const defaults = [
     rolls: [3, 2, 4],
   },
 ];
-export const lead = 1000,
-  interval = 252;
-export function timings(pair) {
+export const lead = 1000;
+export function rollTiming(pair, first = lead) {
   const count = Math.max(...pair.map((p) => p.rolls.length));
-  const marks = Array.from({ length: count }, (_, i) => lead + i * interval);
+  const rollRate = dicePlaybackRate(count);
+  const interval = 252 / rollRate;
+  const marks = Array.from({ length: count }, (_, i) => first + i * interval);
+  return { marks, rollRate };
+}
+export function timings(pair) {
+  const { marks, rollRate } = rollTiming(pair);
   const final = marks.at(-1) + 260;
   const hit = final + 720;
   const allowBreak = !['block', 'counter', 'dodge'].includes(pair[1].category);
   const difference = total(pair[0]) - total(pair[1]);
   const loser = allowBreak && difference !== 0 ? (difference > 0 ? 1 : 0) : -1;
-  return { marks, final, hit, end: hit + 1630, loser };
+  return { marks, rollRate, final, hit, end: hit + 1630, loser };
 }
 
 // The TOTAL judge breaks only the last coin. Sample by time so seeking is reversible.
@@ -59,7 +65,7 @@ export function score(row, t, plan) {
     value,
     remaining: row.rolls.length - landed.length,
     age,
-    pop: rollPulse(age),
+    pop: rollPulse(age, plan.rollRate),
     flash: rollPulse(t - plan.final),
   };
 }

@@ -26,6 +26,7 @@ test("平局、续拼及决胜轮双方各抽一次，最后连挥每击重新�
   t.mock.method(ClashTotalFX, "playSolo", opt => {
     assert.equal(opt.label, ClashTotalFX.LABEL_DAMAGE);
     assert.equal(opt.side, "atk");
+    assert.equal(opt.opponentDice, 3);
     return "final-hit";
   });
   t.mock.method(ClashKnockback, "repel", noop);

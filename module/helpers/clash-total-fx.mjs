@@ -3,8 +3,10 @@
  * 决胜后收回横线，伤害结算按固定角度从对角入场。
  * 斜条先同步胜方逐骰威力，再显示真正的结算伤害。
  */
-import { currentTempo } from "./clash-tempo.mjs";
+import { currentTempo, dicePlaybackRate } from "./clash-tempo.mjs";
 import { ClashOverlay } from "./clash-overlay.mjs";
+
+const rollCount = (parts, panel) => parts?.[0]?.pips?.length ?? panel?.count ?? 0;
 
 /** 分段：{ name: 显示名, value: 数值 } */
 export class ClashTotalFX {
@@ -170,6 +172,7 @@ export class ClashTotalFX {
           await this.playSolo({
             side,
             panel: msg.panel,
+            opponentDice: msg.opponentDice,
             fxId,
             parts: msg.parts ?? [],
             reroll: !!msg.reroll,
@@ -332,10 +335,11 @@ export class ClashTotalFX {
       this._exitExchange(ms);
   }
 
-  static _prepareRoll(row, parts) {
+  static _prepareRoll(row, parts, rate) {
     const first = parts[0];
     const pips = first?.pips;
-    row.remaining = pips?.length ?? row.count;
+    row.remaining = rollCount(parts, row);
+    row.rollRate = rate ?? dicePlaybackRate(row.remaining);
     row.bumpAt = -Infinity;
     // 从已结算的骰值倒推起点，保留自定义 BUFF 对总点数的修正。行动币独立于剩余骰数。
     row.value = pips?.length
@@ -356,7 +360,7 @@ export class ClashTotalFX {
       return;
     }
     for (const [i, pip] of pips.entries()) {
-      if (i) await this._sleep(this.DIE_STEP_MS);
+      if (i) await this._sleep(this.DIE_STEP_MS / row.rollRate);
       row.remaining--;
       row.value = row.remaining ? row.value + (row.negative ? -pip : pip) : first.value;
       row.bumpAt = performance.now();
@@ -439,8 +443,9 @@ export class ClashTotalFX {
       { count: defCoins, type: defDiceType, lost: lost.def },
       rerollSides.includes("def"),
     );
-    this._prepareRoll(atk, atkParts);
-    this._prepareRoll(def, defParts);
+    const rate = dicePlaybackRate(rollCount(atkParts, atk), rollCount(defParts, def));
+    this._prepareRoll(atk, atkParts, rate);
+    this._prepareRoll(def, defParts, rate);
     if (startDice) await this._sleep(510);
     const raw = await startDice?.();
     const signals = startDice ? this._wrapSignals([raw?.[0], raw?.[1]], ["atk", "def"], broadcast, fxId) : [];
@@ -508,9 +513,10 @@ export class ClashTotalFX {
         withDice: !!startDice,
       });
     const view = this._begin(fxId, true);
+    const rate = dicePlaybackRate(...order.map((side) => rollCount(parts[side], panels[side])));
     for (const side of order) {
       const row = view.setRow(side, panels[side], { count: coins[side], type: diceType[side] });
-      this._prepareRoll(row, parts[side] ?? []);
+      this._prepareRoll(row, parts[side] ?? [], rate);
       await this._sleep(420);
       const raw = startDice?.(side);
       const [signal] = startDice
@@ -534,6 +540,7 @@ export class ClashTotalFX {
     reroll = false,
     label = "",
     panel,
+    opponentDice,
     diceType = "default",
     coins = 0,
     startDice = null,
@@ -554,6 +561,7 @@ export class ClashTotalFX {
         reroll,
         label,
         panel,
+        opponentDice,
         diceType,
         coins,
         withDice: !!startDice,
@@ -562,7 +570,10 @@ export class ClashTotalFX {
     const view = this._begin(fxId, !damage || !!this._overlay?.totals);
     if (damage) await new Promise((resolve) => setTimeout(resolve, view.damage(side)));
     const row = view.rows[side] ?? view.setRow(side, panel, { count: coins, type: diceType }, reroll);
-    this._prepareRoll(row, parts);
+    // 决胜骰沿用双方拼点时的倍率，单方面攻击与独立重投按自身骰数判断。
+    const rate =
+      damage && opponentDice == null ? row.rollRate : dicePlaybackRate(rollCount(parts, row), opponentDice);
+    this._prepareRoll(row, parts, rate);
     view.replaying = damage;
     if (!damage) await this._sleep(420);
     const raw = await startDice?.();

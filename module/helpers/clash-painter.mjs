@@ -124,7 +124,8 @@ function coinRow(g, row, dir, span, t, coins, coinImages) {
     g.restore();
   }
 }
-export function rollPulse(age) {
+export function rollPulse(age, rate = 1) {
+  age *= rate;
   return age >= 0 && age < 250 ? Math.sin((age * Math.PI) / 250) * (1 - age / 250) : 0;
 }
 
@@ -337,7 +338,8 @@ export function paintBands(
       g.restore();
       if (frame.power) label(g, '威力', 29, 39, 17, '#ebc796', '#241310');
       g.translate(96, 32);
-      const pop = 1 + (frame.power ? 0.26 * rollPulse(frame.age) : 0.12 * Math.sin(flash * Math.PI));
+      const pop =
+        1 + (frame.power ? 0.26 * rollPulse(frame.age, frame.rollRate) : 0.12 * Math.sin(flash * Math.PI));
       g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
       digits(
         g,

@@ -46,6 +46,7 @@ const code = [
   'const {ringPainter,digitPaths}=(()=>{' + ring + '\nreturn {ringPainter,digitPaths};})();',
   embedded('../knockback-preview/figures.mjs'),
   embedded('../../module/helpers/clash-flow-edge.mjs'),
+  shared('../../module/helpers/clash-tempo.mjs'),
   shared('../../module/helpers/clash-painter.mjs'),
   shared('timeline.mjs'),
   read('scene.js'),
