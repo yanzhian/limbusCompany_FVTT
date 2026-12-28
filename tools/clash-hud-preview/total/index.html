@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TOTAL · 伤害结算预览</title>
+    <style>
+      /* style */
+      nav button {
+        min-width: 100px;
+      }
+      nav svg {
+        color: #eab361;
+      }
+      fieldset {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin-bottom: 12px;
+      }
+      .slider {
+        margin: 6px 0;
+      }
+      select {
+        font-weight: 600;
+      }
+      #edit .row button {
+        flex: 1;
+      }
+      #edit .check {
+        margin: 12px 0;
+      }
+      @media (max-width: 790px) {
+        nav button {
+          min-width: 0;
+        }
+        nav svg,
+        h1 svg {
+          display: none;
+        }
+      }
+      @media (max-width: 540px) {
+        header {
+          grid-template-columns: auto 1fr auto;
+        }
+        nav {
+          gap: 3px;
+          justify-content: center;
+        }
+        h1 {
+          font: 900 14px Arial;
+          letter-spacing: 0;
+        }
+        #settings {
+          padding: 0 7px;
+        }
+        nav button {
+          font-size: 12px;
+          padding: 0 6px;
+        }
+      }
+      @media (max-width: 335px) {
+        h1 {
+          display: none;
+        }
+        header {
+          grid-template-columns: 1fr auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="pause-icon" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M5 4h5v16H5zm9 0h5v16h-5z" />
+        </symbol>
+        <symbol id="play-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3v18l15-9z" /></symbol>
+        <symbol id="line" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M1 5h22l-3 3H1zm22 14H1l3-3h19z" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <h1>
+        <svg viewBox="0 0 32 32">
+          <path fill="currentColor" d="M1 14 22 3l-6 7zm0 8L31 6l-4 6zm8 7 22-12-7 7z" /></svg
+        >TOTAL<small>离线预览</small>
+      </h1>
+      <nav aria-label="演出片段">
+        <button data-mode="all" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path d="M2 4v16l11-8zm11 0v16l10-8z" fill="currentColor" /></svg>完整演出
+        </button>
+        <button data-mode="clash" aria-pressed="false">
+          <svg><use href="#line" /></svg>普通拼点
+        </button>
+        <button data-mode="damage" aria-pressed="false">
+          <svg style="transform: rotate(25deg)"><use href="#line" /></svg>伤害结算
+        </button>
+      </nav>
+      <button id="settings" aria-expanded="false" aria-label="演出调整">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M2 6h7m4 0h9M2 12h12m4 0h4M2 18h4m4 0h12M9 3v6m9 0v6M6 15v6"
+            stroke="currentColor"
+            stroke-width="2"
+          /></svg
+        ><span>演出调整</span>
+      </button>
+    </header>
+    <main>
+      <section id="stage" aria-label="TOTAL 演出">
+        <canvas id="back"></canvas><canvas id="board" aria-label="普通拼点与斜向伤害累计"></canvas>
+      </section>
+      <aside hidden>
+        <div class="row">
+          <h2>演出调整</h2>
+          <button id="close" aria-label="关闭">×</button>
+        </div>
+        <form id="edit">
+          <fieldset>
+            <legend>流动金线</legend>
+            <label class="slider full"
+              >边线粗细<input id="weight" type="range" min="1" max="10" value="5" /><output></output
+            ></label>
+            <label class="slider full"
+              >倾斜角度<input id="angle" type="range" min="13" max="32" value="25" /><output></output
+            ></label>
+            <label class="slider full"
+              >数字大小<input id="size" type="range" min="70" max="125" value="100" /><output></output
+            ></label>
+          </fieldset>
+          <fieldset>
+            <legend>伤害结算</legend>
+            <label class="full"
+              >胜方与 TOTAL 位置<select id="winner">
+                <option value="0">进攻方 · 左下</option>
+                <option value="1">防守方 · 右上</option>
+              </select></label
+            >
+            <label>第一击<input type="number" min="0" max="99" required value="17" /></label>
+            <label>第二击<input type="number" min="0" max="99" required value="15" /></label>
+            <label>第三击<input type="number" min="0" max="99" required value="23" /></label>
+          </fieldset>
+          <label class="check"><input id="hud" type="checkbox" checked />显示角色上方的技能面板</label>
+          <div class="row">
+            <button type="reset">恢复默认</button><button class="primary" type="submit">重播结算</button>
+          </div>
+        </form>
+      </aside>
+    </main>
+    <footer>
+      <div class="buttons">
+        <button id="play" class="primary" title="空格" aria-label="播放或暂停">
+          <svg><use href="#pause-icon" /></svg><span>暂停</span>
+        </button>
+        <button id="again" title="重播 · R" aria-label="重播">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 4v7h7M3 11a9 9 0 1 1 2 8" /></svg
+          ><span>重播</span>
+        </button>
+      </div>
+      <div id="progress">
+        <div class="row"><b id="phase"></b><time></time></div>
+        <div id="rail">
+          <div id="marks"></div>
+          <input type="range" min="0" step="1" id="seek" aria-label="预览进度" />
+        </div>
+      </div>
+      <div id="speeds">
+        <button data-speed=".5">0.5×</button><button data-speed="1" aria-pressed="true">1×</button
+        ><button data-speed="1.5">1.5×</button>
+      </div>
+    </footer>
+    <script type="module">
+      /* preview */
+    </script>
+  </body>
+</html>

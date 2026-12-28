@@ -1,4 +1,4 @@
-// node tools/clash-hud-preview/build.mjs [Clash-HUD.html]
+// node tools/clash-hud-preview/build.mjs [--total] [output.html]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ClashTotalFX } from '../../module/helpers/clash-total-fx.mjs';
 import { LIMBUSCOMPANY as cfg } from '../../module/config.mjs';
@@ -32,6 +32,7 @@ const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
   /^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm,
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
 );
+const isTotal = process.argv[2] === '--total';
 const code = [
   'const coinImages=' + JSON.stringify(coinImages) + ';',
   'const breakMs=' + ClashTotalFX.BREAK_MS + ';',
@@ -42,9 +43,18 @@ const code = [
   embedded('timeline.mjs'),
   read('scene.js'),
   read('hud.js'),
-  read('preview.js'),
+  read('player.js'),
+  ...(isTotal
+    ? [
+        embedded('../../module/helpers/clash-flow-edge.mjs'),
+        'const damageLabel=' + JSON.stringify(ClashTotalFX.LABEL_DAMAGE) + ';',
+        embedded('total/timing.mjs'),
+        read('total/bands.js'),
+        read('total/preview.js'),
+      ]
+    : [read('preview.js')]),
 ].join('\n');
-const html = read('index.html')
+const html = read(isTotal ? 'total/index.html' : 'index.html')
   .replace('/* style */', () => read('style.css'))
   .replace('/* preview */', () => code.replaceAll('</script', '<\\/script'));
-writeFileSync(process.argv[2] || 'Clash-HUD.html', html);
+writeFileSync(isTotal ? process.argv[3] || 'TOTAL.html' : process.argv[2] || 'Clash-HUD.html', html);

@@ -264,7 +264,17 @@ function token(g, slot, i, u, t, wins, vertical) {
   const f = ease((u + 300) / 245) - ease((u - 80) / 425);
   const shove = wins ? 0 : (ease((u - 10) / 260) - ease((u - 700) / 390)) * 52;
   const shift = vertical ? 0 : -dir * (f * 46 - shove);
-  const pose = u > 75 && !wins && u < 570 ? 3 : u >= -70 && u < 310 ? 6 : u >= -305 && u < -70 ? 5 : 0;
+  const pose = slot.receiving
+    ? u >= 0 && u < 570
+      ? 3
+      : 0
+    : u > 75 && !wins && u < 570
+      ? 3
+      : u >= -70 && u < 310
+        ? 6
+        : u >= -305 && u < -70
+          ? 5
+          : 0;
   g.save();
   g.translate(x + shift * unit, y + (vertical ? dir * (shove * 0.45 - f * 22) * unit : 0));
   g.scale(unit, unit);
@@ -276,8 +286,8 @@ function token(g, slot, i, u, t, wins, vertical) {
   g.translate(0, -77);
   g.scale(1.85, 1.85);
   const paint = ringPainter(g, unit * 1.85);
-  const hp = i ? 180 : 134;
-  const state = { hp, max: hp, san: i ? 15 : 0 };
+  const max = i ? 180 : 134;
+  const state = { hp: Math.max(0, max - (slot.damage ?? 0)), max, san: i ? 15 : 0 };
   paint.ring(state, [{ percent: 65 }, { percent: 30 }], () => {
     const grad = ramp(g, -45, 0, 45, 0, '#aa1b0a', '#ff7a20', '#ff3a19', '#b81109', '#ff9e28');
     rect(g, -60, -25, 120, 50, grad);
