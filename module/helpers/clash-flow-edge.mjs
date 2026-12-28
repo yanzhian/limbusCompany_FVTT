@@ -5,24 +5,19 @@
  * 上下两条边各自独立起伏（撕裂感），边缘被随流体一起走的缺口啃出参差，
  * 鼓包处带高光核 —— 整体是"液态金属被推着走"而不是"渐变图案在平移"。
  *
- * 与 ClashTotalFX 的关系：本模块只负责画，出场/退场/破币的时机由
- * ClashTotalFX 在 _bandsIn / _bandsOut / _reset / _breakDie 里调进来。
- *
- * 几何要点：黑条是 260vmax 宽且 rotate 过的，两端都在屏幕外。canvas 作为
- * 黑条的子元素跟着一起转，但**只覆盖屏幕可见的那一段**（FLOW_SPAN），
- * 不然要逐帧算 260vmax 宽的路径，纯属浪费。
+ * 每条边用独立的离屏画布，避免镂空时擦掉战场。
+ * 时钟由调用方传入，实机播放和离线回拖共用同一套流动算法。
  */
-
 export class ClashFlowEdge {
   /* ─── 观感参数（原型 flow-band.html 调出来的一套） ──────────────────── */
 
   static P = {
-    thick:  21,     // 粗细
+    thick:  9,     // 粗细
     speed:  0.82,   // 常态流速
-    visc:   0.64,   // 粘稠度：厚度鼓包的深浅
-    tear:   0.78,   // 撕裂：上下沿各自独立起伏的程度
-    hole:   1.50,   // 镂空：边缘缺口的深度与数量
-    amp:    4,      // 起伏：中心线摆动幅度
+    visc:   0.96,   // 粘稠度：厚度鼓包的深浅
+    tear:   1,   // 撕裂：上下沿各自独立起伏的程度
+    hole:   1.1,   // 镂空：边缘缺口的深度与数量
+    amp:    4.6,      // 起伏：中心线摆动幅度
     dens:   2.4,    // 疏密：行波的空间频率
     glow:   0.0,    // 辉光（0 = 不加 shadowBlur，最省）
     burstX: 8.5,    // 破币提速倍率
@@ -30,112 +25,25 @@ export class ClashFlowEdge {
     burstMs: 420,   // 破币持续时长
   };
 
-  /** canvas 覆盖的宽度（vmax）。屏幕最宽 100vmax，留足旋转后的余量 */
-  static FLOW_SPAN = 120;
-  /**
-   * canvas 相对黑条**自身锚点**的偏移（vmax）。见 CSS 里的 .lcfx-flow：
-   * 攻方黑条 left:-60vmax → canvas 也用 left 锚；
-   * 守方黑条 right:-60vmax → canvas 必须用 right 锚，否则右半屏没有流体。
-   */
-  static FLOW_LEFT = 52;
+  static _states = new Map();
 
-  static _states = new Map();   // side → { canvas, ctx, w, h, dpr }
-  static _raf     = null;
-  static _phase   = 0;
-  static _last    = 0;
-  static _boost   = 1;
-  static _thinT   = 1;
-  static _thin    = 1;
-  static _until   = 0;
-  static _active  = new Set();
-
-  /* ─── 生命周期 ─────────────────────────────────────────────────────── */
-
-  /**
-   * 给某条黑条挂上 canvas（幂等，重复调用只会取到已有的那块）。
-   * @param {HTMLElement} band  .lcfx-band 元素
-   * @param {"atk"|"def"} side
-   */
-  static attach(band, side) {
-    if (!band) return null;
-    let cv = band.querySelector(".lcfx-flow");
-    if (!cv) {
-      cv = document.createElement("canvas");
-      cv.className = "lcfx-flow";
-      band.appendChild(cv);
+  static paint(side, length, time, burstAt) {
+    const width = Math.ceil(length);
+    let strip = this._states.get(side);
+    if (!strip || strip.w !== width) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = 48;
+      strip = { canvas, ctx: canvas.getContext('2d'), w: width, h: 48 };
+      this._states.set(side, strip);
     }
-    const st = this._states.get(side) ?? {};
-    st.canvas = cv;
-    st.ctx    = cv.getContext("2d");
-    this._states.set(side, st);
-    this._resize(side);
-    return cv;
-  }
-
-  /** 开始渲染某一侧（黑条切入时调） */
-  static start(side, band) {
-    this.attach(band, side);
-    this._active.add(side);
-    if (!this._raf) {
-      this._last = performance.now();
-      this._raf  = requestAnimationFrame(t => this._frame(t));
-    }
-  }
-
-  /** 停止某一侧；全部停掉时连 rAF 一起撤，不留空转 */
-  static stop(side) {
-    this._active.delete(side);
-    const st = this._states.get(side);
-    if (st?.ctx) st.ctx.clearRect(0, 0, st.w, st.h);
-    if (this._active.size === 0 && this._raf) {
-      cancelAnimationFrame(this._raf);
-      this._raf = null;
-      this._boost = 1; this._thinT = 1; this._thin = 1;
-    }
-  }
-
-  static stopAll() {
-    for (const side of [...this._active]) this.stop(side);
-  }
-
-  /** 硬币破碎：瞬间提速 + 收细，到点立刻回落 */
-  static burst() {
-    this._boost = this.P.burstX;
-    this._thinT = this.P.burstT;
-    this._until = performance.now() + this.P.burstMs;
-  }
-
-  /* ─── 画布尺寸 ─────────────────────────────────────────────────────── */
-
-  static _resize(side) {
-    const st = this._states.get(side);
-    if (!st?.canvas) return;
-    // 黑条是 rotate 过的，getBoundingClientRect 给的是外接矩形而非元素自身尺寸，
-    // 这里必须用 offsetWidth/Height（布局尺寸，不受 transform 影响）
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w   = Math.max(1, st.canvas.offsetWidth);
-    const h   = Math.max(1, st.canvas.offsetHeight);
-    if (st.w === w && st.h === h && st.dpr === dpr) return;
-    st.w = w; st.h = h; st.dpr = dpr;
-    st.canvas.width  = Math.round(w * dpr);
-    st.canvas.height = Math.round(h * dpr);
-    st.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  /* ─── 主循环 ───────────────────────────────────────────────────────── */
-
-  static _frame(now) {
-    const dt = Math.min(50, now - this._last);
-    this._last = now;
-
-    if (now > this._until) { this._boost = 1; this._thinT = 1; }
-    // 厚度做一点跟随，免得 21px → 8px 的跳变太生硬
-    this._thin += (this._thinT - this._thin) * Math.min(1, dt / 60);
-    this._phase += dt * 0.006 * this.P.speed * this._boost;
-
-    for (const side of this._active) this._draw(side);
-
-    this._raf = this._active.size ? requestAnimationFrame(t => this._frame(t)) : null;
+    const p = this.P;
+    const elapsed = Math.max(0, time - burstAt);
+    const burst = Math.min(elapsed, p.burstMs);
+    this._phase = (time + burst * (p.burstX - 1)) * 0.006 * p.speed;
+    this._thin = 1 - (1 - p.burstT) * (1 - Math.exp(-burst / 60)) * Math.exp((burst - elapsed) / 60);
+    this._draw(side);
+    return strip.canvas;
   }
 
   /**
@@ -149,7 +57,7 @@ export class ClashFlowEdge {
   static _draw(side) {
     const st = this._states.get(side);
     if (!st?.ctx) return;
-    this._resize(side);
+
     const { ctx, w: W, h: H } = st;
     ctx.clearRect(0, 0, W, H);
 
@@ -163,7 +71,7 @@ export class ClashFlowEdge {
     ctx.lineWidth = Math.max(1, this.P.thick * 0.12);
     ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
 
-    const glow = this._boost > 1 ? this.P.glow * 1.6 : this.P.glow;
+    const glow = this.P.glow;
 
     // 双股缠绕：主股 + 一股更快更细的副股
     this._strand(ctx, W, { cy, thick: th, amp: this.P.amp, ph,

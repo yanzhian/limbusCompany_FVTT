@@ -1532,6 +1532,527 @@ function figureSource(side, index) {
   );
 }
 
+/**
+ * clash-flow-edge.mjs — TOTAL 黑条的流动边框
+ *
+ * 在每条黑条**朝向屏幕中心**的那条长边上，画一条会流动的金色流体带：
+ * 上下两条边各自独立起伏（撕裂感），边缘被随流体一起走的缺口啃出参差，
+ * 鼓包处带高光核 —— 整体是"液态金属被推着走"而不是"渐变图案在平移"。
+ *
+ * 每条边用独立的离屏画布，避免镂空时擦掉战场。
+ * 时钟由调用方传入，实机播放和离线回拖共用同一套流动算法。
+ */
+class ClashFlowEdge {
+  /* ─── 观感参数（原型 flow-band.html 调出来的一套） ──────────────────── */
+
+  static P = {
+    thick:  9,     // 粗细
+    speed:  0.82,   // 常态流速
+    visc:   0.96,   // 粘稠度：厚度鼓包的深浅
+    tear:   1,   // 撕裂：上下沿各自独立起伏的程度
+    hole:   1.1,   // 镂空：边缘缺口的深度与数量
+    amp:    4.6,      // 起伏：中心线摆动幅度
+    dens:   2.4,    // 疏密：行波的空间频率
+    glow:   0.0,    // 辉光（0 = 不加 shadowBlur，最省）
+    burstX: 8.5,    // 破币提速倍率
+    burstT: 0.40,   // 破币变细系数
+    burstMs: 420,   // 破币持续时长
+  };
+
+  static _states = new Map();
+
+  static paint(side, length, time, burstAt) {
+    const width = Math.ceil(length);
+    let strip = this._states.get(side);
+    if (!strip || strip.w !== width) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = 48;
+      strip = { canvas, ctx: canvas.getContext('2d'), w: width, h: 48 };
+      this._states.set(side, strip);
+    }
+    const p = this.P;
+    const elapsed = Math.max(0, time - burstAt);
+    const burst = Math.min(elapsed, p.burstMs);
+    this._phase = (time + burst * (p.burstX - 1)) * 0.006 * p.speed;
+    this._thin = 1 - (1 - p.burstT) * (1 - Math.exp(-burst / 60)) * Math.exp((burst - elapsed) / 60);
+    this._draw(side);
+    return strip.canvas;
+  }
+
+  /**
+   * 流向：顺时针 —— 屏幕上沿向右、下沿向左。
+   * 守方黑条在上（dir=+1），攻方在下（dir=-1）。
+   */
+  static _dirOf(side) {
+    return side === "def" ? 1 : -1;
+  }
+
+  static _draw(side) {
+    const st = this._states.get(side);
+    if (!st?.ctx) return;
+
+    const { ctx, w: W, h: H } = st;
+    ctx.clearRect(0, 0, W, H);
+
+    const cy  = H / 2;
+    const dir = this._dirOf(side);
+    const ph  = this._phase * dir;
+    const th  = this.P.thick * this._thin;
+
+    // 底衬：一条极暗的常亮线，流体没经过的地方也不至于完全空掉
+    ctx.strokeStyle = "rgba(253,239,142,.09)";
+    ctx.lineWidth = Math.max(1, this.P.thick * 0.12);
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
+
+    const glow = this.P.glow;
+
+    // 双股缠绕：主股 + 一股更快更细的副股
+    this._strand(ctx, W, { cy, thick: th, amp: this.P.amp, ph,
+      kw: .62, kt: 1.0, seed: 0, alpha: .92, glow });
+    this._strand(ctx, W, { cy, thick: th * .72, amp: this.P.amp * 1.35, ph: ph + 2.6,
+      kw: .83, kt: 1.45, seed: 1.9, speedMul: 1.28, body: "#FFD86A", alpha: .72, glow });
+
+    this._erode(ctx, W, cy, th, ph, dir);
+  }
+
+  /** 一股流体：上下两条边各自独立起伏，鼓包处带高光核 */
+  static _strand(ctx, W, o) {
+    const { cy, thick, amp, ph, kw, kt, seed = 0, speedMul = 1,
+            body = "#FDEF8E", core = "#FFFFFF", alpha = 1, glow = 0 } = o;
+    const P = this.P;
+    const step = 5, pts = [];
+
+    for (let x = -step; x <= W + step; x += step) {
+      const u = x / 180 * P.dens, p = ph * speedMul;
+
+      const mid = cy
+        + amp * Math.sin(u * kw - p)
+        + amp * .45 * Math.sin(u * kw * 2.3 + p * .6 + seed);
+
+      // 厚度行波：三个频率叠加 → 一段鼓一段瘪
+      const wv = Math.sin(u * kt - p * 1.15)
+               + Math.sin(u * kt * 1.7 - p * 1.55 + 2.1 + seed) * .6
+               + Math.sin(u * kt * .43 - p * .75 + 4.2) * .8;
+      const n = (wv / 2.4 + 1) / 2;
+      const t = thick * (1 - P.visc + P.visc * (.15 + .85 * n));
+
+      // 撕裂：上下沿各叠一套独立的高频扰动
+      const tu = Math.sin(u * kt * 2.9 - p * 1.9 + seed)       * .5
+               + Math.sin(u * kt * 5.3 - p * 2.7 + seed * 2)   * .3;
+      const tb = Math.sin(u * kt * 3.3 - p * 2.1 + seed + 3.7) * .5
+               + Math.sin(u * kt * 6.1 - p * 3.1 + seed * 1.6) * .3;
+      const e = P.tear * t * .55;
+
+      pts.push({ x, top: mid - t / 2 + tu * e, bot: mid + t / 2 + tb * e, mid, t, n });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].top);
+    for (const q of pts) ctx.lineTo(q.x, q.top);
+    for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i].x, pts[i].bot);
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = body;
+    if (glow > 0) { ctx.shadowColor = body; ctx.shadowBlur = 16 * glow; }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < pts.length - 1; i++) {
+      const q = pts[i];
+      if (q.n < .5) continue;
+      ctx.beginPath(); ctx.moveTo(q.x, q.mid); ctx.lineTo(pts[i + 1].x, pts[i + 1].mid);
+      ctx.lineWidth = Math.max(.8, q.t * .26);
+      ctx.strokeStyle = core;
+      ctx.globalAlpha = alpha * (q.n - .5) / .5 * .9;
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 镂空：只从上下两条边往里啃，中间不破。
+   * 圆心压在边线略靠外的位置，所以椭圆只有内侧小半覆盖到带子上，
+   * 啃出来的是缺口而不是窟窿；每个缺口有自己的呼吸相位，时大时小。
+   */
+  static _erode(ctx, W, cy, thick, ph, dir) {
+    const P = this.P;
+    if (P.hole <= 0) return;
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "#000";
+
+    const N = Math.round(W / 90 * P.hole * 2.4);
+    const span = W + 500;
+    for (let i = 0; i < N; i++) {
+      const s  = i * 2.399963;                    // 黄金角散布，避免排成规则的一串
+      const sp = .7 + .6 * Math.abs(Math.sin(s));
+      let x = ((i / N + ph * .012 * sp) % 1) * span - 250;
+      if (x < -250) x += span;                    // ph 为负时取模会落到负区
+      if (dir < 0) x = span - 250 - x;
+
+      // 跟主流股同一条中心线，缺口才会咬在真正的边上
+      const u = x / 180 * P.dens;
+      const mid = cy + P.amp * Math.sin(u * .62 - ph)
+                     + P.amp * .45 * Math.sin(u * .62 * 2.3 + ph * .6);
+
+      const side  = (i % 2) ? 1 : -1;             // 交替咬上沿 / 下沿
+      const pulse = .35 + .65 * (.5 + .5 * Math.sin(ph * 1.6 + s * 2.7));
+      const rx = thick * (.30 + .70 * Math.abs(Math.sin(s * 3.1))) * pulse;
+      const ry = thick * (.30 + .40 * Math.abs(Math.cos(s * 2.2))) * pulse * P.hole;
+
+      ctx.beginPath();
+      ctx.ellipse(x, mid + side * (thick / 2 + ry * .55), rx, ry,
+                  Math.sin(s) * .25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+}
+
+// The offline and in-world overlays share the same artwork, geometry and transition clock.
+
+
+const tau = 2 * Math.PI;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => clamp01(x) ** 2 * (3 - 2 * clamp01(x));
+function seed(n) {
+  return () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
+}
+function rect(g, x, y, w, h, c) {
+  g.fillStyle = c;
+  g.fillRect(x, y, w, h);
+}
+function ramp(g, x, y, X, Y, ...colors) {
+  const p = g.createLinearGradient(x, y, X, Y);
+  colors.forEach((color, i) => p.addColorStop(i / (colors.length - 1), color));
+  return p;
+}
+function shape(g, points, fill, stroke, width = 1) {
+  g.beginPath();
+  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  if (fill) {
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+  }
+  if (stroke) {
+    g.strokeStyle = stroke;
+    g.lineWidth = width;
+    g.stroke();
+  }
+}
+function halo(g, x, y, w, h, c) {
+  g.save();
+  g.translate(x, y);
+  g.scale(w, h);
+  const p = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  p.addColorStop(0, c);
+  p.addColorStop(1, 'transparent');
+  rect(g, -1, -1, 2, 2, p);
+  g.restore();
+}
+function wingWidth(row) {
+  return Math.max(126, Math.min(224, 42 + row.name.length * 27), Math.min(224, row.ap * 26));
+}
+function label(g, text, x, y, size, color, stroke = '#150c0a', weight = 900) {
+  g.font = weight + ' ' + size + 'px "Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  if (stroke) {
+    g.lineWidth = 3;
+    g.strokeStyle = stroke;
+    g.strokeText(text, x, y);
+  }
+  g.fillStyle = color;
+  g.fillText(text, x, y);
+}
+function digits(g, value, size, ink, glow) {
+  const text = String(value);
+  g.save();
+  const k = size / 16;
+  g.scale(k, k);
+  g.translate(-(text.length * 8 - 1) / 2, -8);
+  g.lineJoin = 'round';
+  for (const pass of [0, 1, 2]) {
+    g.save();
+    if (!pass) {
+      g.lineWidth = 1.9;
+      g.strokeStyle = '#100a0b';
+      g.shadowColor = glow;
+      g.shadowBlur = 13;
+    }
+    if (pass === 1) {
+      g.lineWidth = 0.97;
+      g.strokeStyle = glow;
+    }
+    g.fillStyle = ink;
+    for (const c of text) {
+      const path = digitPaths()[c === '-' ? 10 : Number(c)];
+      if (pass === 2) g.fill(path, 'evenodd');
+      else g.stroke(path);
+      g.translate(8, 0);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+// Match TOTAL's mirrored rows, 300 ms entrance and 100 ms last-coin flash.
+function coinRow(g, row, dir, span, t, coins, coinImages) {
+  const { count, dim, shatter, broken = dim ? 1 : 0 } = coins;
+  if (!count) return;
+  const pitch = Math.min(34, (span - 8) / count);
+  const size = (pitch * 55) / 72;
+  const enter = clamp01(t / 300);
+  const spring = 1 + (enter - 1) ** 2 * (2.6 * (enter - 1) + 1.6);
+  const shake = [
+    [0, 0, 0],
+    [-4, 2, -8],
+    [4, -2, 8],
+    [-3, 3, -4],
+    [0, 0, 0],
+  ];
+  for (let i = 0; i < count; i++) {
+    g.save();
+    const x = -dir * (i - (count - 1) / 2) * pitch;
+    g.translate(x, -33 - (1 - spring) * 14);
+    g.globalAlpha = clamp01(spring);
+    g.shadowColor = row.diceType === 'unbreakable' ? '#ff403e' : '#ffc439';
+    g.shadowBlur = 7;
+    if (i >= count - broken) {
+      g.filter = 'brightness(.4) saturate(.5)';
+      g.shadowBlur = 0;
+    }
+    if (i === count - broken - 1 && shatter !== null) {
+      const k = Math.floor(shatter * 4);
+      const [dx, dy, angle] = shake[k].map((v, j) => v + (shake[k + 1][j] - v) * (shatter * 4 - k));
+      g.translate(dx, dy);
+      g.rotate((angle * Math.PI) / 180);
+      g.filter = 'brightness(' + (1 + 1.4 * (1 - Math.abs(2 * shatter - 1))) + ')';
+    }
+    const d = size * (0.7 + 0.3 * spring);
+    if (coinImages[row.diceType].naturalWidth) g.drawImage(coinImages[row.diceType], -d / 2, -d / 2, d, d);
+    g.restore();
+  }
+}
+function paintBadge(
+  g,
+  slot,
+  row,
+  t,
+  { value, pop, flash, coins, wonAt },
+  { sins, categories, coinImages },
+) {
+  const sin = sins[row.sin],
+    color = sin.color;
+  const hot = t >= wonAt;
+  const dir = slot.dir;
+  const lift = pop * 5 + flash * (hot ? 11 : 4);
+  g.save();
+  g.translate(slot.badgeX, slot.badgeY - lift * slot.scale);
+  g.scale(slot.scale, slot.scale);
+  const span = wingWidth(row);
+  const mid = dir * (span / 2 + 44);
+  halo(g, 0, 0, 105, 98, color + (hot ? '65' : '35'));
+  // Mirror the ribbon geometry without reversing the lettering.
+  g.save();
+  g.scale(dir, 1);
+  const edge = span + 46;
+  shape(
+    g,
+    [
+      [30, -22],
+      [edge - 26, -44],
+      [edge, -5],
+      [31, -3],
+    ],
+    color,
+  );
+  shape(
+    g,
+    [
+      [-39, -45],
+      [-31, -72],
+      [26, -87],
+      [40, -45],
+    ],
+    color,
+  );
+  g.restore();
+
+  // The top of each letter extends above the sloping ribbon.
+  g.save();
+  g.translate(mid, -30);
+  g.rotate(-dir * 0.074);
+  const nameSize = Math.min(33, (span - 28) / row.name.length);
+  g.shadowColor = '#13090c99';
+  g.shadowBlur = 3;
+  g.shadowOffsetY = 2;
+  label(g, row.name, 0, 0, nameSize, '#ffdda8', null);
+  g.shadowBlur = 0;
+  g.shadowOffsetY = 0;
+  coinRow(g, row, dir, span, t, coins, coinImages);
+  if (row.reroll) label(g, '公式重投', 0, 43, 16, '#ff9375');
+  g.restore();
+  g.beginPath();
+  for (let j = 0; j < 7; j++) {
+    const a = ((j + 0.25) * tau) / 7;
+    g.lineTo(Math.cos(a) * 53, Math.sin(a) * 53);
+  }
+  g.closePath();
+  g.fillStyle = '#130f13';
+  g.fill();
+  g.globalAlpha = 0.21;
+  if (sin.symbol?.naturalWidth) g.drawImage(sin.symbol, -38, -39, 76, 76);
+  g.globalAlpha = 1;
+  g.save();
+  g.filter = 'brightness(1.65)';
+  if (sin.frame.naturalWidth) g.drawImage(sin.frame, -76, -76, 152, 152);
+  g.restore();
+  g.save();
+  g.translate(0, -73);
+  g.rotate(-dir * 0.135);
+  g.scale(row.faces > 9 ? 0.73 : 0.85, 1.08);
+  label(g, row.faces ? (row.negative ? '-D' : '+D') + row.faces : '—', 0, 0, 27, '#ebc796', '#190f0d');
+  g.restore();
+  g.save();
+  g.translate(0, 5);
+  const n = Math.trunc(value) || 0;
+  const amount = 1 + pop * 0.26 + flash * (hot ? 0.55 : 0.23);
+  g.scale(amount * Math.min(0.91, 2.37 / String(n).length), amount);
+  const fill = ramp(g, 0, -35, 0, 35, '#ffffff', hot ? '#fffdef' : '#ffe4c3', hot ? '#ffe7ce' : '#ffd29b');
+  digits(g, n, String(n).length > 2 ? 63 : 79, fill, hot ? '#ffcf7b' : color);
+  g.restore();
+  g.save();
+  g.translate(0, 55);
+  const hex = [
+    [-18, -10],
+    [0, -16],
+    [18, -10],
+    [18, 10],
+    [0, 16],
+    [-18, 10],
+  ];
+  shape(g, hex, '#170f12', '#100b0c', 4);
+  shape(g, hex, color + '66', color, 2);
+  g.scale(0.84, 0.84);
+  shape(g, [...hex, hex[0]], null, '#ffffff66', 1);
+  g.filter = 'brightness(1.8)';
+  if (categories[row.category].icon.naturalWidth)
+    g.drawImage(categories[row.category].icon, -13, -13, 26, 26);
+  g.restore();
+  if (hot) {
+    const age = t - wonAt;
+    const r = seed(13);
+    for (let j = 0; j < 17; j++) {
+      const a = r() * tau,
+        k = (age / 800 + r()) % 1,
+        dist = 47 + 38 * k;
+      g.globalAlpha = Math.sin(k * Math.PI) * 0.9;
+      const x = Math.cos(a) * dist,
+        y = Math.sin(a) * dist;
+      halo(g, x, y, 7, 6, '#ff9c12');
+      rect(g, x, y, 2, 2, '#ffff95');
+    }
+    g.globalAlpha = 1;
+    if (flash > 0) {
+      halo(g, 0, 2, 185 * flash, 9, '#fff5ceea');
+      halo(g, 0, 0, 84 * flash, 88 * flash, '#fff9bcbd');
+    }
+  }
+  g.restore();
+}
+const retractMs = 150;
+const gapMs = 90;
+const slideMs = 320;
+
+function bandFrame(time, flatOut, cutAt, end) {
+  // Horizontal and diagonal strips never share a visible frame. Only their
+  // distance from the edge changes, including on the way back out.
+  let band = null;
+  let reveal = 0;
+  if (time < flatOut) {
+    band = 'clash';
+    reveal = ease((flatOut - time) / retractMs);
+  } else if (time > cutAt && time < end) {
+    band = 'damage';
+    reveal = ease((time - cutAt) / slideMs) * ease((end - time) / slideMs);
+  }
+  return { band, reveal };
+}
+// Anchor the lower-left / upper-right cuts to the edges of the stage.
+// A shallow angle or short viewport must still fit a three-digit score.
+function bandGeometry(width, height, { band, reveal }, angle) {
+  const scale = Math.min(width / 1168, height / 600);
+  const rad = band === 'damage' ? (angle * Math.PI) / 180 : 0;
+  const depth = Math.min(height * 0.4, Math.max(161 * scale, Math.tan(rad) * width * 0.4));
+  const target = band === 'damage' ? depth : 32 * scale;
+  const offscreen = -28 * scale;
+  return { scale, rad, inset: offscreen + (target - offscreen) * reveal, depth };
+}
+function paintBands(
+  g,
+  w,
+  h,
+  time,
+  frame,
+  winner,
+  burstAt,
+  { angle = 25, weight = 5, size = 100 } = {},
+) {
+  if (!frame.band) return;
+  const { scale, rad, inset, depth } = bandGeometry(w, h, frame, angle);
+  const len = w / Math.cos(rad) + 64 * scale;
+  // Keep drawing only the portion that can touch the viewport.
+  const width = Math.min((len / scale) * 1.4, 3200);
+  const height = (weight / 5) * 34 * scale;
+  for (const i of [0, 1]) {
+    const upper = i === 1;
+    g.save();
+    g.translate(upper ? w : 0, upper ? inset : h - inset);
+    g.rotate(rad);
+    const x = upper ? -len + 32 * scale : -32 * scale;
+    const extent = h + w;
+    rect(g, x, 0, len, upper ? -extent : extent, '#030203');
+    const strip = ClashFlowEdge.paint(upper ? 'def' : 'atk', width, time, burstAt);
+    g.shadowColor = '#ffca5080';
+    g.shadowBlur = 7 * scale;
+    g.drawImage(strip, x, -height / 2, len, height);
+    g.shadowBlur = 0;
+    const amount = frame.totals ? frame.totals[upper ? 'def' : 'atk'] : winner === i ? frame.amount : null;
+    if (Number.isFinite(amount) && frame.opacity > 0) {
+      g.globalAlpha = frame.opacity;
+      const zoom = Math.min(
+        scale * (size / 100),
+        (depth - 8 * scale) / (245 * Math.sin(rad) + 94 * Math.cos(rad)),
+      );
+      g.scale(zoom, zoom);
+      // Place text inside the black corner, with the same baseline angle as the edge.
+      g.translate(upper ? -225 : 76, upper ? -82 : 14);
+      const flash = Math.max(0, 1 - frame.age / 320);
+      g.save();
+      g.scale(0.63, 1);
+      label(g, 'TOTAL', 45, 13, 25, flash > 0.5 ? '#fff' : '#ffdfae', '#3d170d');
+      g.restore();
+      g.translate(96, 32);
+      const pop = 1 + 0.12 * Math.sin(flash * Math.PI);
+      g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
+      digits(
+        g,
+        amount,
+        59,
+        flash > 0.5 ? '#fff' : ramp(g, 0, -30, 0, 30, '#fffef3', '#ffe4ae', '#ffc686'),
+        flash > 0.5 ? '#ffc878' : '#b54d24',
+      );
+    }
+    g.restore();
+  }
+}
+
+
+
 const defaults = [
   {
     name: '贯穿',
@@ -1594,9 +2115,6 @@ function score(row, t, plan) {
     flash: pulse(t - plan.final),
   };
 }
-function wingWidth(row) {
-  return Math.max(126, Math.min(224, 42 + row.name.length * 27), Math.min(224, row.ap * 26));
-}
 function layout(w, h, vertical, zoom, offset, rows = defaults) {
   const size = Math.min(w / (vertical ? 940 : 1180), h / (vertical ? 760 : 620));
   const foot = vertical ? [h / 2 - 62 * size, h / 2 + 305 * size] : [h / 2 + 173 * size, h / 2 + 173 * size];
@@ -1617,45 +2135,6 @@ function layout(w, h, vertical, zoom, offset, rows = defaults) {
   });
 }
 
-const tau = 2 * Math.PI;
-const clamp01 = (x) => Math.max(0, Math.min(1, x));
-const ease = (x) => clamp01(x) ** 2 * (3 - 2 * clamp01(x));
-function seed(n) {
-  return () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
-}
-function rect(g, x, y, w, h, c) {
-  g.fillStyle = c;
-  g.fillRect(x, y, w, h);
-}
-function ramp(g, x, y, X, Y, ...colors) {
-  const p = g.createLinearGradient(x, y, X, Y);
-  colors.forEach((color, i) => p.addColorStop(i / (colors.length - 1), color));
-  return p;
-}
-function shape(g, points, fill, stroke, width = 1) {
-  g.beginPath();
-  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  if (fill) {
-    g.closePath();
-    g.fillStyle = fill;
-    g.fill();
-  }
-  if (stroke) {
-    g.strokeStyle = stroke;
-    g.lineWidth = width;
-    g.stroke();
-  }
-}
-function halo(g, x, y, w, h, c) {
-  g.save();
-  g.translate(x, y);
-  g.scale(w, h);
-  const p = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-  p.addColorStop(0, c);
-  p.addColorStop(1, 'transparent');
-  rect(g, -1, -1, 2, 2, p);
-  g.restore();
-}
 function skyline(g, w, h) {
   const r = seed(245),
     horizon = h * 0.51;
@@ -1916,205 +2395,12 @@ function token(g, slot, i, u, t, wins, vertical) {
   g.restore();
 }
 
-function label(g, text, x, y, size, color, stroke = '#150c0a', weight = 900) {
-  g.font = weight + ' ' + size + 'px "Microsoft YaHei","Noto Sans CJK SC",sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineJoin = 'round';
-  if (stroke) {
-    g.lineWidth = 3;
-    g.strokeStyle = stroke;
-    g.strokeText(text, x, y);
-  }
-  g.fillStyle = color;
-  g.fillText(text, x, y);
-}
-function digits(g, value, size, ink, glow) {
-  const text = String(value);
-  g.save();
-  const k = size / 16;
-  g.scale(k, k);
-  g.translate(-(text.length * 8 - 1) / 2, -8);
-  g.lineJoin = 'round';
-  for (const pass of [0, 1, 2]) {
-    g.save();
-    if (!pass) {
-      g.lineWidth = 1.9;
-      g.strokeStyle = '#100a0b';
-      g.shadowColor = glow;
-      g.shadowBlur = 13;
-    }
-    if (pass === 1) {
-      g.lineWidth = 0.97;
-      g.strokeStyle = glow;
-    }
-    g.fillStyle = ink;
-    for (const c of text) {
-      const path = digitPaths()[Number(c)];
-      if (pass === 2) g.fill(path, 'evenodd');
-      else g.stroke(path);
-      g.translate(8, 0);
-    }
-    g.restore();
-  }
-  g.restore();
-}
-// Match TOTAL's mirrored rows, 300 ms entrance and 100 ms last-coin flash.
-function coinRow(g, row, dir, span, t, plan) {
-  const { count, dim, shatter } = actionCoins(row, dir < 0 ? 0 : 1, t, plan, breakMs);
-  if (!count) return;
-  const pitch = Math.min(34, (span - 8) / count);
-  const size = (pitch * 55) / 72;
-  const enter = clamp01(t / 300);
-  const spring = 1 + (enter - 1) ** 2 * (2.6 * (enter - 1) + 1.6);
-  const shake = [
-    [0, 0, 0],
-    [-4, 2, -8],
-    [4, -2, 8],
-    [-3, 3, -4],
-    [0, 0, 0],
-  ];
-  for (let i = 0; i < count; i++) {
-    g.save();
-    const x = -dir * (i - (count - 1) / 2) * pitch;
-    g.translate(x, -33 - (1 - spring) * 14);
-    g.globalAlpha = clamp01(spring);
-    g.shadowColor = row.diceType === 'unbreakable' ? '#ff403e' : '#ffc439';
-    g.shadowBlur = 7;
-    if (i === count - 1 && dim) {
-      g.filter = 'brightness(.4) saturate(.5)';
-      g.shadowBlur = 0;
-    }
-    if (i === count - 1 && shatter !== null) {
-      const k = Math.floor(shatter * 4);
-      const [dx, dy, angle] = shake[k].map((v, j) => v + (shake[k + 1][j] - v) * (shatter * 4 - k));
-      g.translate(dx, dy);
-      g.rotate((angle * Math.PI) / 180);
-      g.filter = 'brightness(' + (1 + 1.4 * (1 - Math.abs(2 * shatter - 1))) + ')';
-    }
-    const d = size * (0.7 + 0.3 * spring);
-    g.drawImage(coinImages[row.diceType], -d / 2, -d / 2, d, d);
-    g.restore();
-  }
-}
 function badge(g, slot, row, t, plan, win) {
-  const sin = sins[row.sin],
-    color = sin.color;
-  const { value, pop, flash } = score(row, t, plan);
-  const dir = slot.dir;
-  const lift = pop * 5 + flash * (win ? 11 : 4);
-  g.save();
-  g.translate(slot.badgeX, slot.badgeY - lift * slot.scale);
-  g.scale(slot.scale, slot.scale);
-  const span = wingWidth(row);
-  const mid = dir * (span / 2 + 44);
-  const hot = win && t >= plan.final;
-  halo(g, 0, 0, 105, 98, color + (hot ? '65' : '35'));
-  // Mirror the ribbon geometry without reversing the lettering.
-  g.save();
-  g.scale(dir, 1);
-  const edge = span + 46;
-  shape(
-    g,
-    [
-      [30, -22],
-      [edge - 26, -44],
-      [edge, -5],
-      [31, -3],
-    ],
-    color,
-  );
-  shape(
-    g,
-    [
-      [-39, -45],
-      [-31, -72],
-      [26, -87],
-      [40, -45],
-    ],
-    color,
-  );
-  g.restore();
-
-  // The top of each letter extends above the sloping ribbon.
-  g.save();
-  g.translate(mid, -30);
-  g.rotate(-dir * 0.074);
-  const nameSize = Math.min(33, (span - 28) / row.name.length);
-  g.shadowColor = '#13090c99';
-  g.shadowBlur = 3;
-  g.shadowOffsetY = 2;
-  label(g, row.name, 0, 0, nameSize, '#ffdda8', null);
-  g.shadowBlur = 0;
-  g.shadowOffsetY = 0;
-  coinRow(g, row, dir, span, t, plan);
-  g.restore();
-  g.beginPath();
-  for (let j = 0; j < 7; j++) {
-    const a = ((j + 0.25) * tau) / 7;
-    g.lineTo(Math.cos(a) * 53, Math.sin(a) * 53);
-  }
-  g.closePath();
-  g.fillStyle = '#130f13';
-  g.fill();
-  g.globalAlpha = 0.21;
-  g.drawImage(sin.symbol, -38, -39, 76, 76);
-  g.globalAlpha = 1;
-  g.save();
-  g.filter = 'brightness(1.65)';
-  g.drawImage(sin.frame, -76, -76, 152, 152);
-  g.restore();
-  g.save();
-  g.translate(0, -73);
-  g.rotate(-dir * 0.135);
-  g.scale(row.faces > 9 ? 0.73 : 0.85, 1.08);
-  label(g, '+D' + row.faces, 0, 0, 27, '#ebc796', '#190f0d');
-  g.restore();
-  g.save();
-  g.translate(0, 5);
-  const n = t < lead - 90 ? Math.floor((t / 40) * 3) % 10 : value;
-  const amount = 1 + pop * 0.26 + flash * (win ? 0.55 : 0.23);
-  g.scale(amount * (n > 99 ? 0.79 : 0.91), amount);
-  const fill = ramp(g, 0, -35, 0, 35, '#ffffff', hot ? '#fffdef' : '#ffe4c3', hot ? '#ffe7ce' : '#ffd29b');
-  digits(g, n, n > 99 ? 63 : 79, fill, hot ? '#ffcf7b' : color);
-  g.restore();
-  g.save();
-  g.translate(0, 55);
-  const hex = [
-    [-18, -10],
-    [0, -16],
-    [18, -10],
-    [18, 10],
-    [0, 16],
-    [-18, 10],
-  ];
-  shape(g, hex, '#170f12', '#100b0c', 4);
-  shape(g, hex, color + '66', color, 2);
-  g.scale(0.84, 0.84);
-  shape(g, [...hex, hex[0]], null, '#ffffff66', 1);
-  g.filter = 'brightness(1.8)';
-  g.drawImage(categories[row.category].icon, -13, -13, 26, 26);
-  g.restore();
-  if (hot) {
-    const age = t - plan.final;
-    const r = seed(13);
-    for (let j = 0; j < 17; j++) {
-      const a = r() * tau,
-        k = (age / 800 + r()) % 1,
-        dist = 47 + 38 * k;
-      g.globalAlpha = Math.sin(k * Math.PI) * 0.9;
-      const x = Math.cos(a) * dist,
-        y = Math.sin(a) * dist;
-      halo(g, x, y, 7, 6, '#ff9c12');
-      rect(g, x, y, 2, 2, '#ffff95');
-    }
-    g.globalAlpha = 1;
-    if (flash > 0) {
-      halo(g, 0, 2, 185 * flash, 9, '#fff5ceea');
-      halo(g, 0, 0, 84 * flash, 88 * flash, '#fff9bcbd');
-    }
-  }
-  g.restore();
+  const state = score(row, t, plan);
+  if (t < lead - 90) state.value = Math.floor((t / 40) * 3) % 10;
+  state.coins = actionCoins(row, slot.dir < 0 ? 0 : 1, t, plan, breakMs);
+  state.wonAt = win ? plan.final : Infinity;
+  paintBadge(g, slot, row, t, state, { sins, categories, coinImages });
 }
 
 const by = (id) => document.getElementById(id);
@@ -2250,279 +2536,8 @@ function start() {
   requestAnimationFrame(tick);
 }
 
-/**
- * clash-flow-edge.mjs — TOTAL 黑条的流动边框
- *
- * 在每条黑条**朝向屏幕中心**的那条长边上，画一条会流动的金色流体带：
- * 上下两条边各自独立起伏（撕裂感），边缘被随流体一起走的缺口啃出参差，
- * 鼓包处带高光核 —— 整体是"液态金属被推着走"而不是"渐变图案在平移"。
- *
- * 与 ClashTotalFX 的关系：本模块只负责画，出场/退场/破币的时机由
- * ClashTotalFX 在 _bandsIn / _bandsOut / _reset / _breakDie 里调进来。
- *
- * 几何要点：黑条是 260vmax 宽且 rotate 过的，两端都在屏幕外。canvas 作为
- * 黑条的子元素跟着一起转，但**只覆盖屏幕可见的那一段**（FLOW_SPAN），
- * 不然要逐帧算 260vmax 宽的路径，纯属浪费。
- */
-
-class ClashFlowEdge {
-  /* ─── 观感参数（原型 flow-band.html 调出来的一套） ──────────────────── */
-
-  static P = {
-    thick:  21,     // 粗细
-    speed:  0.82,   // 常态流速
-    visc:   0.64,   // 粘稠度：厚度鼓包的深浅
-    tear:   0.78,   // 撕裂：上下沿各自独立起伏的程度
-    hole:   1.50,   // 镂空：边缘缺口的深度与数量
-    amp:    4,      // 起伏：中心线摆动幅度
-    dens:   2.4,    // 疏密：行波的空间频率
-    glow:   0.0,    // 辉光（0 = 不加 shadowBlur，最省）
-    burstX: 8.5,    // 破币提速倍率
-    burstT: 0.40,   // 破币变细系数
-    burstMs: 420,   // 破币持续时长
-  };
-
-  /** canvas 覆盖的宽度（vmax）。屏幕最宽 100vmax，留足旋转后的余量 */
-  static FLOW_SPAN = 120;
-  /**
-   * canvas 相对黑条**自身锚点**的偏移（vmax）。见 CSS 里的 .lcfx-flow：
-   * 攻方黑条 left:-60vmax → canvas 也用 left 锚；
-   * 守方黑条 right:-60vmax → canvas 必须用 right 锚，否则右半屏没有流体。
-   */
-  static FLOW_LEFT = 52;
-
-  static _states = new Map();   // side → { canvas, ctx, w, h, dpr }
-  static _raf     = null;
-  static _phase   = 0;
-  static _last    = 0;
-  static _boost   = 1;
-  static _thinT   = 1;
-  static _thin    = 1;
-  static _until   = 0;
-  static _active  = new Set();
-
-  /* ─── 生命周期 ─────────────────────────────────────────────────────── */
-
-  /**
-   * 给某条黑条挂上 canvas（幂等，重复调用只会取到已有的那块）。
-   * @param {HTMLElement} band  .lcfx-band 元素
-   * @param {"atk"|"def"} side
-   */
-  static attach(band, side) {
-    if (!band) return null;
-    let cv = band.querySelector(".lcfx-flow");
-    if (!cv) {
-      cv = document.createElement("canvas");
-      cv.className = "lcfx-flow";
-      band.appendChild(cv);
-    }
-    const st = this._states.get(side) ?? {};
-    st.canvas = cv;
-    st.ctx    = cv.getContext("2d");
-    this._states.set(side, st);
-    this._resize(side);
-    return cv;
-  }
-
-  /** 开始渲染某一侧（黑条切入时调） */
-  static start(side, band) {
-    this.attach(band, side);
-    this._active.add(side);
-    if (!this._raf) {
-      this._last = performance.now();
-      this._raf  = requestAnimationFrame(t => this._frame(t));
-    }
-  }
-
-  /** 停止某一侧；全部停掉时连 rAF 一起撤，不留空转 */
-  static stop(side) {
-    this._active.delete(side);
-    const st = this._states.get(side);
-    if (st?.ctx) st.ctx.clearRect(0, 0, st.w, st.h);
-    if (this._active.size === 0 && this._raf) {
-      cancelAnimationFrame(this._raf);
-      this._raf = null;
-      this._boost = 1; this._thinT = 1; this._thin = 1;
-    }
-  }
-
-  static stopAll() {
-    for (const side of [...this._active]) this.stop(side);
-  }
-
-  /** 硬币破碎：瞬间提速 + 收细，到点立刻回落 */
-  static burst() {
-    this._boost = this.P.burstX;
-    this._thinT = this.P.burstT;
-    this._until = performance.now() + this.P.burstMs;
-  }
-
-  /* ─── 画布尺寸 ─────────────────────────────────────────────────────── */
-
-  static _resize(side) {
-    const st = this._states.get(side);
-    if (!st?.canvas) return;
-    // 黑条是 rotate 过的，getBoundingClientRect 给的是外接矩形而非元素自身尺寸，
-    // 这里必须用 offsetWidth/Height（布局尺寸，不受 transform 影响）
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w   = Math.max(1, st.canvas.offsetWidth);
-    const h   = Math.max(1, st.canvas.offsetHeight);
-    if (st.w === w && st.h === h && st.dpr === dpr) return;
-    st.w = w; st.h = h; st.dpr = dpr;
-    st.canvas.width  = Math.round(w * dpr);
-    st.canvas.height = Math.round(h * dpr);
-    st.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  /* ─── 主循环 ───────────────────────────────────────────────────────── */
-
-  static _frame(now) {
-    const dt = Math.min(50, now - this._last);
-    this._last = now;
-
-    if (now > this._until) { this._boost = 1; this._thinT = 1; }
-    // 厚度做一点跟随，免得 21px → 8px 的跳变太生硬
-    this._thin += (this._thinT - this._thin) * Math.min(1, dt / 60);
-    this._phase += dt * 0.006 * this.P.speed * this._boost;
-
-    for (const side of this._active) this._draw(side);
-
-    this._raf = this._active.size ? requestAnimationFrame(t => this._frame(t)) : null;
-  }
-
-  /**
-   * 流向：顺时针 —— 屏幕上沿向右、下沿向左。
-   * 守方黑条在上（dir=+1），攻方在下（dir=-1）。
-   */
-  static _dirOf(side) {
-    return side === "def" ? 1 : -1;
-  }
-
-  static _draw(side) {
-    const st = this._states.get(side);
-    if (!st?.ctx) return;
-    this._resize(side);
-    const { ctx, w: W, h: H } = st;
-    ctx.clearRect(0, 0, W, H);
-
-    const cy  = H / 2;
-    const dir = this._dirOf(side);
-    const ph  = this._phase * dir;
-    const th  = this.P.thick * this._thin;
-
-    // 底衬：一条极暗的常亮线，流体没经过的地方也不至于完全空掉
-    ctx.strokeStyle = "rgba(253,239,142,.09)";
-    ctx.lineWidth = Math.max(1, this.P.thick * 0.12);
-    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
-
-    const glow = this._boost > 1 ? this.P.glow * 1.6 : this.P.glow;
-
-    // 双股缠绕：主股 + 一股更快更细的副股
-    this._strand(ctx, W, { cy, thick: th, amp: this.P.amp, ph,
-      kw: .62, kt: 1.0, seed: 0, alpha: .92, glow });
-    this._strand(ctx, W, { cy, thick: th * .72, amp: this.P.amp * 1.35, ph: ph + 2.6,
-      kw: .83, kt: 1.45, seed: 1.9, speedMul: 1.28, body: "#FFD86A", alpha: .72, glow });
-
-    this._erode(ctx, W, cy, th, ph, dir);
-  }
-
-  /** 一股流体：上下两条边各自独立起伏，鼓包处带高光核 */
-  static _strand(ctx, W, o) {
-    const { cy, thick, amp, ph, kw, kt, seed = 0, speedMul = 1,
-            body = "#FDEF8E", core = "#FFFFFF", alpha = 1, glow = 0 } = o;
-    const P = this.P;
-    const step = 5, pts = [];
-
-    for (let x = -step; x <= W + step; x += step) {
-      const u = x / 180 * P.dens, p = ph * speedMul;
-
-      const mid = cy
-        + amp * Math.sin(u * kw - p)
-        + amp * .45 * Math.sin(u * kw * 2.3 + p * .6 + seed);
-
-      // 厚度行波：三个频率叠加 → 一段鼓一段瘪
-      const wv = Math.sin(u * kt - p * 1.15)
-               + Math.sin(u * kt * 1.7 - p * 1.55 + 2.1 + seed) * .6
-               + Math.sin(u * kt * .43 - p * .75 + 4.2) * .8;
-      const n = (wv / 2.4 + 1) / 2;
-      const t = thick * (1 - P.visc + P.visc * (.15 + .85 * n));
-
-      // 撕裂：上下沿各叠一套独立的高频扰动
-      const tu = Math.sin(u * kt * 2.9 - p * 1.9 + seed)       * .5
-               + Math.sin(u * kt * 5.3 - p * 2.7 + seed * 2)   * .3;
-      const tb = Math.sin(u * kt * 3.3 - p * 2.1 + seed + 3.7) * .5
-               + Math.sin(u * kt * 6.1 - p * 3.1 + seed * 1.6) * .3;
-      const e = P.tear * t * .55;
-
-      pts.push({ x, top: mid - t / 2 + tu * e, bot: mid + t / 2 + tb * e, mid, t, n });
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].top);
-    for (const q of pts) ctx.lineTo(q.x, q.top);
-    for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i].x, pts[i].bot);
-    ctx.closePath();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = body;
-    if (glow > 0) { ctx.shadowColor = body; ctx.shadowBlur = 16 * glow; }
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    ctx.globalCompositeOperation = "lighter";
-    for (let i = 0; i < pts.length - 1; i++) {
-      const q = pts[i];
-      if (q.n < .5) continue;
-      ctx.beginPath(); ctx.moveTo(q.x, q.mid); ctx.lineTo(pts[i + 1].x, pts[i + 1].mid);
-      ctx.lineWidth = Math.max(.8, q.t * .26);
-      ctx.strokeStyle = core;
-      ctx.globalAlpha = alpha * (q.n - .5) / .5 * .9;
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
-  }
-
-  /**
-   * 镂空：只从上下两条边往里啃，中间不破。
-   * 圆心压在边线略靠外的位置，所以椭圆只有内侧小半覆盖到带子上，
-   * 啃出来的是缺口而不是窟窿；每个缺口有自己的呼吸相位，时大时小。
-   */
-  static _erode(ctx, W, cy, thick, ph, dir) {
-    const P = this.P;
-    if (P.hole <= 0) return;
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.fillStyle = "#000";
-
-    const N = Math.round(W / 90 * P.hole * 2.4);
-    const span = W + 500;
-    for (let i = 0; i < N; i++) {
-      const s  = i * 2.399963;                    // 黄金角散布，避免排成规则的一串
-      const sp = .7 + .6 * Math.abs(Math.sin(s));
-      let x = ((i / N + ph * .012 * sp) % 1) * span - 250;
-      if (x < -250) x += span;                    // ph 为负时取模会落到负区
-      if (dir < 0) x = span - 250 - x;
-
-      // 跟主流股同一条中心线，缺口才会咬在真正的边上
-      const u = x / 180 * P.dens;
-      const mid = cy + P.amp * Math.sin(u * .62 - ph)
-                     + P.amp * .45 * Math.sin(u * .62 * 2.3 + ph * .6);
-
-      const side  = (i % 2) ? 1 : -1;             // 交替咬上沿 / 下沿
-      const pulse = .35 + .65 * (.5 + .5 * Math.sin(ph * 1.6 + s * 2.7));
-      const rx = thick * (.30 + .70 * Math.abs(Math.sin(s * 3.1))) * pulse;
-      const ry = thick * (.30 + .40 * Math.abs(Math.cos(s * 2.2))) * pulse * P.hole;
-
-      ctx.beginPath();
-      ctx.ellipse(x, mid + side * (thick / 2 + ry * .55), rx, ry,
-                  Math.sin(s) * .25, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalCompositeOperation = "source-over";
-  }
-}
-
 const damageLabel="伤害计算";
-const retractMs = 150;
+
 
 // Use the same event discriminator as ClashTotalFX.playSolo. A solo roll
 // (including a reroll) is not sufficient to start a damage band.
@@ -2532,7 +2547,7 @@ function totalPlan(mode, label, damageLabel) {
   const clashes = start ? [2230, 4340] : [];
   // Keep combat timing independent of the two band animations.
   const flatOut = clashes.length ? clashes.at(-1) + retractMs : 0;
-  const cutAt = damage ? (clashes.length ? flatOut + 90 : 0) : Infinity;
+  const cutAt = damage ? (clashes.length ? flatOut + gapMs : 0) : Infinity;
   const hits = damage ? [start + 650, start + 1640, start + 2630] : [];
   const end = damage ? start + 4400 : start;
   return { start, flatOut, cutAt, clashes, hits, end, cues: [...clashes, ...hits] };
@@ -2545,17 +2560,7 @@ function totalFrame(plan, time, hits) {
   };
   const { start, end } = plan;
   const inDamage = plan.hits.length > 0 && time >= start;
-  // Horizontal and diagonal strips never share a visible frame. Only their
-  // distance from the edge changes, including on the way back out.
-  let band = null;
-  let reveal = 0;
-  if (time < plan.flatOut) {
-    band = 'clash';
-    reveal = smooth((plan.flatOut - time) / retractMs);
-  } else if (time > plan.cutAt && time < end) {
-    band = 'damage';
-    reveal = smooth((time - plan.cutAt) / 320) * smooth((end - time) / 320);
-  }
+  const { band, reveal } = bandFrame(time, plan.flatOut, plan.cutAt, end);
   const count = plan.hits.filter((at) => time >= at).length;
   const amount = hits.slice(0, count).reduce((n, v) => n + v, 0);
   const age = count ? time - plan.hits[count - 1] : Infinity;
@@ -2563,90 +2568,12 @@ function totalFrame(plan, time, hits) {
   return { inDamage, band, reveal, count, amount, age, opacity };
 }
 
-// Anchor the lower-left / upper-right cuts to the edges of the stage.
-// A shallow angle or short viewport must still fit a three-digit score.
-function bandGeometry(width, height, { band, reveal }, angle) {
-  const scale = Math.min(width / 1168, height / 600);
-  const rad = band === 'damage' ? (angle * Math.PI) / 180 : 0;
-  const depth = Math.min(height * 0.4, Math.max(161 * scale, Math.tan(rad) * width * 0.4));
-  const target = band === 'damage' ? depth : 32 * scale;
-  const offscreen = -28 * scale;
-  return { scale, rad, inset: offscreen + (target - offscreen) * reveal, depth };
-}
-
-// Draw the actual TOTAL effect into a transparent strip. Isolate its
-// destination-out erosion from the stage, and drive its clock by seek time.
-class PreviewEdge extends ClashFlowEdge {
-  static P = { ...ClashFlowEdge.P, thick: 9, amp: 4.6, visc: 0.96, tear: 1, hole: 1.1 };
-  static _states = new Map();
-  static _resize() {} // the strip is sized in design pixels in paint()
-  static paint(side, length, time, burstAt) {
-    const width = Math.ceil(length);
-    let strip = this._states.get(side);
-    if (!strip || strip.w !== width) {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = 48;
-      strip = { canvas, ctx: canvas.getContext('2d'), w: width, h: 48 };
-      this._states.set(side, strip);
-    }
-    const p = this.P;
-    const elapsed = Math.max(0, time - burstAt);
-    const burst = Math.min(elapsed, p.burstMs);
-    this._phase = (time + burst * (p.burstX - 1)) * 0.006 * p.speed;
-    this._thin = 1 - (1 - p.burstT) * (1 - Math.exp(-burst / 60)) * Math.exp((burst - elapsed) / 60);
-    this._draw(side);
-    return strip.canvas;
-  }
-}
-
 function drawBands(frame, winner) {
-  if (!frame.band) return;
-  const { scale, rad, inset, depth } = bandGeometry(w, h, frame, +by('angle').value);
-  const len = w / Math.cos(rad) + 64 * scale;
-  // Keep drawing only the portion that can touch the viewport.
-  const width = Math.min((len / scale) * 1.4, 3200);
-  const height = (+by('weight').value / 5) * 34 * scale;
-  for (const i of [0, 1]) {
-    const upper = i === 1;
-    g.save();
-    g.translate(upper ? w : 0, upper ? inset : h - inset);
-    g.rotate(rad);
-    const x = upper ? -len + 32 * scale : -32 * scale;
-    const extent = h + w;
-    rect(g, x, 0, len, upper ? -extent : extent, '#030203');
-    const strip = PreviewEdge.paint(upper ? 'def' : 'atk', width, time, plan.clashes[0] ?? Infinity);
-    g.shadowColor = '#ffca5080';
-    g.shadowBlur = 7 * scale;
-    g.drawImage(strip, x, -height / 2, len, height);
-    g.shadowBlur = 0;
-    if (winner === i && frame.opacity > 0) {
-      g.globalAlpha = frame.opacity;
-      const zoom = Math.min(
-        scale * (+by('size').value / 100),
-        (depth - 8 * scale) / (245 * Math.sin(rad) + 94 * Math.cos(rad)),
-      );
-      g.scale(zoom, zoom);
-      // Place text inside the black corner, with the same baseline angle as the edge.
-      g.translate(upper ? -225 : 76, upper ? -82 : 14);
-      const flash = Math.max(0, 1 - frame.age / 320);
-      g.save();
-      g.scale(0.63, 1);
-      label(g, 'TOTAL', 45, 13, 25, flash > 0.5 ? '#fff' : '#ffdfae', '#3d170d');
-      g.restore();
-      g.translate(96, 32);
-      const pop = 1 + 0.12 * Math.sin(flash * Math.PI);
-      g.scale((frame.amount > 99 ? 0.72 : 0.91) * pop, pop);
-      digits(
-        g,
-        frame.amount,
-        59,
-        flash > 0.5 ? '#fff' : ramp(g, 0, -30, 0, 30, '#fffef3', '#ffe4ae', '#ffc686'),
-        flash > 0.5 ? '#ffc878' : '#b54d24',
-      );
-    }
-    g.restore();
-  }
+  paintBands(g, w, h, time, frame, winner, plan.clashes[0] ?? Infinity, {
+    angle: +by('angle').value,
+    weight: +by('weight').value,
+    size: +by('size').value,
+  });
 }
 
 let mode = 'all';

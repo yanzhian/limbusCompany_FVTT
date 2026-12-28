@@ -501,7 +501,7 @@ function paintSanityPulse(g, value, unit) {
 
 // 紧排的折角数字采用矢量路径，避免系统字体不同导致数字错位。
 let glyphs;
-function digitPaths() {
+export function digitPaths() {
   return glyphs ??= [
     "M1 0H6L7 1V15L6 16H1L0 15V1ZM2.6 2.6V13.4H4.4V2.6Z",
     "M0 2L4 0H5.5V16H2.5V4H0Z",

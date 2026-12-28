@@ -32,6 +32,11 @@ const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
   /^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm,
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
 );
+// Single-file previews inline the runtime drawing modules in dependency order.
+const shared = (path) =>
+  read(path)
+    .replace(/^(?:import |export \{).*$/gm, '')
+    .replace(/^export /gm, '');
 const isTotal = process.argv[2] === '--total';
 const code = [
   'const coinImages=' + JSON.stringify(coinImages) + ';',
@@ -40,15 +45,16 @@ const code = [
   'const sins=' + JSON.stringify(sins) + ';',
   'const {ringPainter,digitPaths}=(()=>{' + ring + '\nreturn {ringPainter,digitPaths};})();',
   embedded('../knockback-preview/figures.mjs'),
-  embedded('timeline.mjs'),
+  embedded('../../module/helpers/clash-flow-edge.mjs'),
+  shared('../../module/helpers/clash-painter.mjs'),
+  shared('timeline.mjs'),
   read('scene.js'),
   read('hud.js'),
   read('player.js'),
   ...(isTotal
     ? [
-        embedded('../../module/helpers/clash-flow-edge.mjs'),
         'const damageLabel=' + JSON.stringify(ClashTotalFX.LABEL_DAMAGE) + ';',
-        embedded('total/timing.mjs'),
+        shared('total/timing.mjs'),
         read('total/bands.js'),
         read('total/preview.js'),
       ]

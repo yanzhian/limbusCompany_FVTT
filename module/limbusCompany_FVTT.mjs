@@ -116,6 +116,7 @@ Hooks.once("init", () => {
   globalThis.SinResourceHUD = SinResourceHUD;
   // 调试用：控制台里可直接 ClashTotalFX.DEBUG = true 观察 TOTAL 演出参数
   globalThis.ClashTotalFX = ClashTotalFX;
+  Hooks.on("canvasTearDown", () => ClashTotalFX.clear());
   // 击退系统：ClashKnockback.ENABLED = false 可随时整套关掉
   globalThis.ClashKnockback = ClashKnockback;
   globalThis.ClashVFX = ClashVFX;
@@ -1442,7 +1443,8 @@ function _registerSettings() {
   // 拼点 TOTAL 演出开关（每个玩家各自设置）
   game.settings.register("limbusCompany_FVTT", "clashTotalFx", {
     name:    "拼点 TOTAL 演出",
-    hint:    "双方确定技能开骰时播放全屏 TOTAL 动画；关闭后只保留骰子动画。",
+    onChange: enabled => { if (!enabled) ClashTotalFX.clear(); },
+    hint:    "拼点时显示上下金线和技能面板，伤害结算时在对角显示 TOTAL。关闭后保留掷骰和 Token 动作。",
     scope:   "client",
     config:  true,
     type:    Boolean,

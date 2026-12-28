@@ -20,7 +20,14 @@ test("平局、续拼及决胜轮双方各抽一次，最后连挥每击重新�
     t.mock.method(ClashManager, name, noop);
   }
   t.mock.method(ClashManager, "_buildTotalParts", ({rollTotal}) => [{value: rollTotal}]);
-  for (const name of ["_log", "play", "playSolo"]) t.mock.method(ClashTotalFX, name, noop);
+  t.mock.method(ClashTotalFX, "_log", noop);
+  const exchanges = [];
+  t.mock.method(ClashTotalFX, "play", opt => exchanges.push([opt.decisive, opt.lost.def]));
+  t.mock.method(ClashTotalFX, "playSolo", opt => {
+    assert.equal(opt.label, ClashTotalFX.LABEL_DAMAGE);
+    assert.equal(opt.side, "atk");
+    return "final-hit";
+  });
   t.mock.method(ClashKnockback, "repel", noop);
   for (const name of ["centerOf", "midPoint", "broadcastPan", "broadcastBurst"]) t.mock.method(ClashVFX, name, noop);
   const rounds = [];
@@ -36,6 +43,8 @@ test("平局、续拼及决胜轮双方各抽一次，最后连挥每击重新�
     atkCtx: {}, defCtx: {}, atkTotal0: 4, defTotal0: 4, atkFormula: "3D6", defFormula: "3D6",
   });
   assert.equal(result.rounds, 3);
+  assert.deepEqual(exchanges, [[false, 0], [false, 0], [true, 1]]);
+  assert.equal(result.totalFxId, "final-hit");
   assert.deepEqual(rounds, [
     ["slash-1", "strike-2", false],
     ["slash-2", "strike-1", false],

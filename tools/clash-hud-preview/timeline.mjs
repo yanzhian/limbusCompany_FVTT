@@ -1,3 +1,5 @@
+import { wingWidth } from '../../module/helpers/clash-painter.mjs';
+export { wingWidth };
 export const defaults = [
   {
     name: '贯穿',
@@ -59,9 +61,6 @@ export function score(row, t, plan) {
     pop: landed.length ? pulse(t - plan.marks[landed.length - 1]) : 0,
     flash: pulse(t - plan.final),
   };
-}
-export function wingWidth(row) {
-  return Math.max(126, Math.min(224, 42 + row.name.length * 27), Math.min(224, row.ap * 26));
 }
 export function layout(w, h, vertical, zoom, offset, rows = defaults) {
   const size = Math.min(w / (vertical ? 940 : 1180), h / (vertical ? 760 : 620));
