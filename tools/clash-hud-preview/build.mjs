@@ -14,11 +14,21 @@ const sins = cfg.SINS.map((k) => {
     symbol: image('Base_icon/' + id + '_icon'),
   };
 });
+const categories = Object.fromEntries(
+  Object.entries(cfg.CATEGORY_ICON_PATHS).map(([key, path]) => [
+    key,
+    {
+      name: cfg.CATEGORY_LABELS_ZH[key],
+      icon: image(path.split('/assets/icons/')[1].replace(/\.webp$/, '')),
+    },
+  ]),
+);
 const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
   /^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm,
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
 );
 const code = [
+  'const categories=' + JSON.stringify(categories) + ';',
   'const sins=' + JSON.stringify(sins) + ';',
   'const {ringPainter,digitPaths}=(()=>{' + ring + '\nreturn {ringPainter,digitPaths};})();',
   embedded('../knockback-preview/figures.mjs'),

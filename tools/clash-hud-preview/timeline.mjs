@@ -1,6 +1,6 @@
 export const defaults = [
-  { name: '燎原斩', sin: 0, faces: 6, base: 12, rolls: [4, 6] },
-  { name: '断潮一闪', sin: 4, faces: 4, base: 8, rolls: [3, 2, 4] },
+  { name: '燎原斩', category: 'slash', sin: 0, faces: 6, base: 12, rolls: [4, 6] },
+  { name: '断潮一闪', category: 'pierce', sin: 4, faces: 4, base: 8, rolls: [3, 2, 4] },
 ];
 export const lead = 450,
   interval = 480;

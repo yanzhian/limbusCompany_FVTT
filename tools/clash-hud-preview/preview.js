@@ -20,6 +20,9 @@ const poses = await Promise.all(
     return art;
   }),
 );
+for (const category of Object.values(categories)) {
+  category.icon = await loadImage(category.icon);
+}
 for (const sin of sins) {
   sin.frame = await loadImage(sin.frame);
   sin.symbol = await loadImage(sin.symbol);
@@ -151,7 +154,12 @@ const fields = rows.map((row, i) => {
     '<label>基础值<input type="number" min="0" max="99" required></label>' +
     '<label>骰数<input type="number" min="1" max="6" required></label>' +
     '<label>面数<input type="number" min="2" max="20" required></label>' +
-    '<label class="full">每骰结果（空格分隔）<input maxlength="24" required></label>';
+    '<label class="wide">每骰结果（空格分隔）<input maxlength="24" required></label>' +
+    '<label>技能分类<select>' +
+    Object.entries(categories)
+      .map(([key, item]) => '<option value="' + key + '">' + item.name + '</option>')
+      .join('') +
+    '</select></label>';
   by('actors').append(f);
   const [name, sin, base, count, faces, rolls] = f.elements;
   function fillResults() {
@@ -171,9 +179,10 @@ const fields = rows.map((row, i) => {
 });
 function populate() {
   rows.forEach((row, i) => {
-    const [name, sin, base, count, faces, rolls] = fields[i].elements;
+    const [name, sin, base, count, faces, rolls, category] = fields[i].elements;
     name.value = row.name;
     sin.value = row.sin;
+    category.value = row.category;
     base.value = row.base;
     count.value = row.rolls.length;
     faces.value = row.faces;
@@ -185,7 +194,7 @@ form.onsubmit = (e) => {
   e.preventDefault();
   const next = [];
   for (const f of fields) {
-    const [name, sin, base, count, faces, values] = f.elements;
+    const [name, sin, base, count, faces, values, category] = f.elements;
     const rolls = values.value
       .trim()
       .split(/[\s,，]+/)
@@ -201,6 +210,7 @@ form.onsubmit = (e) => {
     next.push({
       name: name.value.trim() || '未命名',
       sin: +sin.value,
+      category: category.value,
       base: +base.value,
       faces: +faces.value,
       rolls,

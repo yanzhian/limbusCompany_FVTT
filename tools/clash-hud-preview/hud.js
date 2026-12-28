@@ -48,22 +48,16 @@ function die(g, d, x, y, r) {
   g.translate(x, y - Math.sin(Math.PI * pop) * 6);
   g.scale(1 + pop * 0.28, 1 + pop * 0.28);
   if (pop) halo(g, 0, 0, 35, 34, '#ffdc5c');
-  const gold = ramp(g, 0, -r, 0, r, '#ffffcd', '#ffc546', '#ca7113');
-  for (const [radius, fill, stroke] of [
-    [r, active ? gold : '#1e1615', active ? '#fff2af' : '#876b4d'],
-    [r * 0.79, active ? '#fff09a4d' : '#6b533222', active ? '#976021' : '#564331'],
-  ]) {
-    shape(
-      g,
-      Array.from({ length: 8 }, (_, j) => [
-        Math.cos(((j + 0.5) * tau) / 8) * radius,
-        Math.sin(((j + 0.5) * tau) / 8) * radius,
-      ]),
-      fill,
-      stroke,
-      1.25,
-    );
-  }
+  shape(
+    g,
+    Array.from({ length: 8 }, (_, j) => [
+      Math.cos(((j + 0.5) * tau) / 8) * r,
+      Math.sin(((j + 0.5) * tau) / 8) * r,
+    ]),
+    active ? '#ffda79' : '#1e1615',
+    active ? '#fff2af' : '#876b4d',
+    1,
+  );
   if (active) {
     g.scale(d.number > 9 ? 0.8 : 1, 1);
     label(g, d.number, 0, -1, r * 1.18, '#331906', null);
@@ -98,7 +92,6 @@ function badge(g, slot, row, t, plan, win) {
   g.save();
   g.scale(dir, 1);
   const edge = span + 48;
-  const band = ramp(g, 24, 0, edge, 0, color + 'bb', color, color + 'df', color + '8f');
   shape(
     g,
     [
@@ -107,72 +100,10 @@ function badge(g, slot, row, t, plan, win) {
       [edge + 5, 17],
       [24, 17],
     ],
-    '#0d080b',
+    color,
     '#13090c',
-    4,
+    2,
   );
-  shape(
-    g,
-    [
-      [23, -19],
-      [edge - 22, -19],
-      [edge, 16],
-      [28, 16],
-    ],
-    band,
-  );
-  shape(
-    g,
-    [
-      [28, 0],
-      [edge - 11, 0],
-      [edge, 16],
-      [28, 16],
-    ],
-    '#12070736',
-  );
-  shape(
-    g,
-    [
-      [36, 15],
-      [edge + 14, 15],
-      [edge + 5, 18],
-      [33, 18],
-    ],
-    color,
-  );
-  shape(
-    g,
-    [
-      [40, -20],
-      [edge - 12, -20],
-      [edge - 2, -17],
-      [38, -17],
-    ],
-    color,
-  );
-  shape(
-    g,
-    [
-      [46, -17],
-      [edge - 50, -17],
-      [42, -15],
-    ],
-    '#fff6ca98',
-  );
-  for (let a = 0; a < 3; a++) {
-    const x = edge - 17 + a * 8;
-    shape(
-      g,
-      [
-        [x, -15],
-        [x + 4, -15],
-        [x + 20, 12],
-        [x + 15, 12],
-      ],
-      color + (a === 0 ? 'e3' : a === 1 ? '9b' : '5a'),
-    );
-  }
   g.restore();
   const nameSize = Math.min(22, (span - 20) / row.name.length);
   label(g, row.name, mid, -2, nameSize, '#ffefc8', '#210e0f99');
@@ -191,29 +122,9 @@ function badge(g, slot, row, t, plan, win) {
       [32, -78],
       [41, -45],
     ],
-    '#100a0c',
+    color,
     '#13090c',
-    3,
-  );
-  shape(
-    g,
-    [
-      [-36, -46],
-      [-30, -78],
-      [32, -78],
-      [41, -45],
-    ],
-    ramp(g, 0, -78, 0, -42, color, color + '8c'),
-  );
-  shape(
-    g,
-    [
-      [-30, -78],
-      [31, -78],
-      [32, -76],
-      [-30, -76],
-    ],
-    '#fff2cc8a',
+    2,
   );
   g.restore();
   g.beginPath();
@@ -247,7 +158,10 @@ function badge(g, slot, row, t, plan, win) {
   g.lineWidth = 2;
   g.strokeStyle = color;
   g.stroke();
-  g.drawImage(sin.symbol, -11, 41, 22, 22);
+  g.save();
+  g.filter = 'brightness(1.65)';
+  g.drawImage(categories[row.category].icon, -12, 40, 24, 24);
+  g.restore();
   if (hot) {
     const age = t - plan.final;
     const r = seed(13);
