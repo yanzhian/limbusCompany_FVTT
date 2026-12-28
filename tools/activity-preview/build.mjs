@@ -27,6 +27,7 @@ const inline = (file) =>
 const scripts = [
   read('../../module/sheets/item-buttons.mjs').split('export function decorateItemButtons')[0],
   'const DATA = ' + JSON.stringify(data) + ';',
+  inline('../helpers/activity-trigger.mjs'),
   inline('fields.mjs'),
   inline('choices.mjs'),
   inline('rules.mjs'),

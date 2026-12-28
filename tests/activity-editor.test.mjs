@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.Application = class {};
+globalThis.ActorSheet = class {};
 globalThis.Item = class {};
 globalThis.ItemSheet = class {};
 globalThis.foundry = {
@@ -455,4 +456,88 @@ test('只读物品及失去所有权的物品拒绝快捷导入', async () => {
   sheet.item.isOwner = false;
   await assert.rejects(appendActivityJSON(sheet, text), /只可查看/);
   assert.deepEqual(updates, []);
+});
+
+test('旧激活与使用时在角色卡、快捷栏和 GM 委托中各执行一次，不触发命中效果', async (t) => {
+  const { LimbusActorSheet } = await import('../module/sheets/actor-sheet.mjs');
+  const { QuickActionHUD } = await import('../module/sheets/quick-action-hud.mjs');
+  const owner = actor('使用者');
+  const effect = (buff) => ({ type: 'addBuff', target: 'self', buff, intensity: 0, stacks: 1 });
+  const legacy = { name: '[激活] 充能', trigger: '激活', effect: effect('charge') };
+  const item = skill(
+    legacy,
+    rule([], [effect('payload')], [], '使用时'),
+    rule([], [effect('burn')], [], '命中时'),
+  );
+  item.type = 'equipment';
+  owner.items = new Map([[item.id, item]]);
+  const oldGame = globalThis.game;
+  t.after(() => {
+    globalThis.game = oldGame;
+  });
+  globalThis.game = { user: { isGM: true }, actors: new Map([[owner.id, owner]]) };
+  const buffs = [];
+  t.mock.method(Clash, '_addBuff', (_, key) => buffs.push(key));
+  const cards = t.mock.method(Clash, '_sendActivateCard', () => {});
+  await LimbusActorSheet.prototype._activateItem.call({ actor: owner }, item);
+  await QuickActionHUD.prototype._activateItem.call({ _actor: owner }, item);
+  await Clash.handleSocketMsg({
+    type: 'activityActivate',
+    actorId: owner.id,
+    itemId: item.id,
+    trigger: '激活',
+  });
+  assert.deepEqual(buffs, ['charge', 'payload', 'charge', 'payload', 'charge', 'payload']);
+  assert.equal(cards.mock.callCount(), 3);
+  assert.equal(legacy.trigger, '激活');
+});
+
+test('激活和使用时共用次数检查与实际执行限制，混合时仍有可用规则就不拦截', async (t) => {
+  const owner = actor('使用者');
+  const updates = writes(t);
+  for (const [type, flag] of [
+    ['perTurn', 'turnFireCounts'],
+    ['perEncounter', 'encounterFireCounts'],
+  ]) {
+    const old = rule([], [plus], [], '激活');
+    old.limit = { type, count: 1 };
+    const item = skill(old);
+    owner.getFlag = (_, key) => (key === flag ? { 技能_规则: 1 } : {});
+    const result = Clash._checkAllActivitiesBlocked(item, '使用时', owner);
+    assert.equal(result.blocked, true);
+    assert.equal(result.reasons.length, 1);
+    await Clash._applyActivities(item, '使用时', { owner, _actMsgs: [] });
+    old.trigger = '使用时';
+    assert.equal(Clash._checkAllActivitiesBlocked(item, '激活', owner).blocked, true);
+    item.system.activities.push(rule([], [plus], [], '激活'));
+    assert.equal(Clash._checkAllActivitiesBlocked(item, '使用时', owner).blocked, false);
+  }
+  assert.deepEqual(updates, []);
+});
+
+test('旧激活规则可直接编辑和批量导入，保留原名及未编辑的存档，拒绝未知时机', async () => {
+  const original = { ...rule([], [plus], [], '激活'), name: '[激活] 载荷分发' };
+  const { sheet, updates } = importSheet([original]);
+  const store = activityStore(sheet);
+  assert.equal(store.library[0].trigger, '使用时');
+  assert.equal(updates.length, 0);
+  const { label } = createChoices({ ...activityCatalog(), skills: [] });
+  assert.equal(label('trigger', store.library[0].trigger), '激活');
+  assert.equal(toDraft({ trigger: '拼点成功' }).trigger, '拼点胜利');
+  assert.equal(
+    await appendActivityJSON(sheet, JSON.stringify([original, rule([], [plus], [], '使用时')])),
+    2,
+  );
+  assert.equal(sheet._actList[0], original);
+  assert.equal(original.trigger, '激活');
+  assert.deepEqual(
+    sheet._actList.slice(1).map((a) => a.trigger),
+    ['使用时', '使用时'],
+  );
+  assert.equal(sheet._actList[1].name, original.name);
+  await assert.rejects(
+    appendActivityJSON(sheet, JSON.stringify({ ...original, trigger: '未激活' })),
+    /未知的触发时机/,
+  );
+  assert.equal(updates.length, 1);
 });

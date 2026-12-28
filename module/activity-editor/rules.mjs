@@ -1,3 +1,4 @@
+import { normalizeActivityTrigger } from '../helpers/activity-trigger.mjs';
 import { buildFields, newRow, poolRow, rowLabels, valueAt } from './fields.mjs';
 
 // FVTT 的 ObjectField 还保存旧版行和模组附加字段。编辑时只投影可见控件，
@@ -79,7 +80,7 @@ export function toDraft(act) {
   const draft = {
     id: act.id,
     name: String(act.name ?? ''),
-    trigger: act.trigger === '拼点成功' ? '拼点胜利' : String(act.trigger ?? ''),
+    trigger: normalizeActivityTrigger(String(act.trigger ?? '')),
     limit: { type: String(act.limit?.type || 'unlimited'), count: Number(act.limit?.count) || 1 },
   };
   for (const group of Object.keys(rowLabels)) {
@@ -149,7 +150,7 @@ export function toActivity(draft, id) {
   const act = {
     id,
     name: draft.name.trim() || '新规则',
-    trigger: draft.trigger,
+    trigger: normalizeActivityTrigger(draft.trigger),
     limit: { type: draft.limit.type, count: draft.limit.type === 'unlimited' ? 0 : draft.limit.count },
   };
   for (const group of Object.keys(rowLabels)) act[group] = draft[group].map((row) => writeRow(group, row));

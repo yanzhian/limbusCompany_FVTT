@@ -3,6 +3,7 @@
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { normalizeActivityTrigger } from "./activity-trigger.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { damagePatch, isCreature } from "./npc.mjs";
 import { SANITY, clampSanity } from "./sanity.mjs";
@@ -1469,6 +1470,7 @@ export class ClashManager {
    * @param {object} [ctx._fireCounts]  每轮次数计数器（调用方传入同一对象以跨 trigger 共享）
    */
   static async _applyActivities(item, trigger, ctx = {}) {
+    trigger = normalizeActivityTrigger(trigger);
     // 反应仅结算已确认的这一条。使用真实物品，保留训练形态、消耗和临时改骰。
     const reaction = trigger === "反应" ? ctx._reaction : null;
     const acts = reaction ? [reaction.act] : item?.system?.activities;
@@ -1484,8 +1486,7 @@ export class ClashManager {
     const firedActs = [];
 
     for (const act of acts) {
-      // 兼容：旧数据里这个触发时机叫「拼点成功」，现统一为「拼点胜利」
-      const actTrigger = act?.trigger === "拼点成功" ? "拼点胜利" : act?.trigger;
+      const actTrigger = normalizeActivityTrigger(act?.trigger);
       if (!actTrigger || actTrigger !== trigger) continue;
       const _msgMark = msgs.length;
 
@@ -7726,7 +7727,8 @@ export class ClashManager {
    * blocked=true 意味着该 trigger 下所有 activity 均已达到限制，本次使用无任何效果。
    */
   static _checkAllActivitiesBlocked(item, trigger, actor) {
-    const acts = (item?.system?.activities ?? []).filter(a => a?.trigger === trigger);
+    trigger = normalizeActivityTrigger(trigger);
+    const acts = (item?.system?.activities ?? []).filter(a => normalizeActivityTrigger(a?.trigger) === trigger);
     if (acts.length === 0) return { blocked: false, reasons: [] };
 
     const reasons = [];

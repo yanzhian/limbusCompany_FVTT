@@ -30,7 +30,7 @@ export function createChoices(DATA) {
   const opts = {
     trigger: grouped({
       使用: [
-        ['使用时', '使用时', '开始使用技能或物品', 'play'],
+        ['使用时', '激活', '使用时触发技能或物品效果', 'play'],
         ['攻击前', '攻击前', '攻击结算前', 'sword'],
         ['攻击时', '攻击时', '发起攻击', 'sword'],
         ['攻击后', '攻击后', '攻击结算结束', 'sword'],

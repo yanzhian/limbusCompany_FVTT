@@ -1,3 +1,4 @@
+import { normalizeActivityTrigger } from '../helpers/activity-trigger.mjs';
 import { icon } from '../sheets/item-buttons.mjs';
 import { createChoices } from './choices.mjs';
 import {
@@ -86,13 +87,14 @@ export function mountEditor(document, DATA, bridge) {
   }
   // 标题常以 [攻击前] 开头。仅折叠与实际时机一致的前缀，保留原始名称和不同的前缀。
   function recordText(rule) {
-    const timing = rule.trigger;
+    const timing = normalizeActivityTrigger(rule.trigger);
     const raw = rule.name.trim();
     const prefix = raw.match(/^(?:\[([^\]]+)\]|【([^】]+)】|［([^］]+)］)\s*/);
-    const title = prefix && prefix.slice(1).includes(timing) ? raw.slice(prefix[0].length) : raw;
+    const sameTiming = prefix && normalizeActivityTrigger(prefix[1] || prefix[2] || prefix[3]) === timing;
+    const title = sameTiming ? raw.slice(prefix[0].length) : raw;
     return (
-      '<span class="timing">[' +
-      esc(timing || '待选时机') +
+      `<span class="timing" data-trigger="${esc(timing)}">[` +
+      esc(label('trigger', timing) || '待选时机') +
       ']</span>' +
       esc(title || (raw ? '' : '新规则')).replace(/【[^【】]{1,10}】/g, '<span class="keyword">$&</span>')
     );
@@ -103,7 +105,7 @@ export function mountEditor(document, DATA, bridge) {
     const rows = $$('.record');
     let visible = 0;
     for (const row of rows) {
-      const text = normalize(row.textContent);
+      const text = normalize(row.textContent + ' ' + row.querySelector('.timing').dataset.trigger);
       row.hidden = !terms.every((word) => text.includes(word));
       if (!row.hidden) visible++;
     }
@@ -252,7 +254,7 @@ export function mountEditor(document, DATA, bridge) {
     const limit =
       l.type === 'unlimited' ? '' : `<small>（${esc(label('limit', l.type))}限 ${esc(l.count)} 次）</small>`;
     $('#summary').innerHTML =
-      `<strong>[${esc(draft.trigger || '待选时机')}]</strong> ${condition}${cost}${effect}${cap}${limit}。`;
+      `<strong>[${esc(label('trigger', draft.trigger) || '待选时机')}]</strong> ${condition}${cost}${effect}${cap}${limit}。`;
     $('#status').innerHTML = dirty() ? '<i></i>尚未保存' : '';
     const current = $('.record[aria-pressed="true"]');
     if (current) {
