@@ -144,6 +144,7 @@ export class ClashManager {
    * @param {object} o
    * @param {Actor}  o.actor      本方角色
    * @param {Actor}  o.opponent   对方角色（算等级差）
+   * @param {Roll} [o.roll] 已掷出的实际骰面，仅用于逐骰演出
    * @param {number} o.rollTotal  掷骰总点数（含手动加值）
    * @param {number} o.bonus      手动加值
    * @param {string} o.baseFormula 骰子公式（作为骰值那条的名字，如 "3D6"）
@@ -151,11 +152,19 @@ export class ClashManager {
    * @param {boolean} o.isDefender 是否为防守方
    * @returns {{name:string, value:number}[]}
    */
-  static _buildTotalParts({ actor, opponent, rollTotal = 0, bonus = 0, baseFormula = "",
+  static _buildTotalParts({ actor, opponent, roll, rollTotal = 0, bonus = 0, baseFormula = "",
                             category = "", counterType = "", sinType = "",
                             isDefender = false, includeClashPower = true }) {
     const gs = (a, t) => ClashManager._getBuffVal(a, t).stacks;
     const parts = [{ name: baseFormula || "骰值", value: (rollTotal ?? 0) - (bonus ?? 0) }];
+    // 技能公式只有一组骰（NdF+B 或 B-NdF）。只传有效骰面，不把 Roll 文档发给其他客户端。
+    const dice = roll?.dice;
+    if (dice?.length === 1 && Array.isArray(dice[0].results)) {
+      const pips = dice[0].results
+        .filter(r => r.active !== false && !r.discarded && !r.rerolled)
+        .map(r => r.count ?? r.result);
+      if (pips.length && pips.every(Number.isFinite)) parts[0].pips = pips;
+    }
     if (bonus) parts.push({ name: "加值", value: bonus });
     if (!actor) return parts;
 
@@ -194,7 +203,7 @@ export class ClashManager {
 
   /**
    * 与 _showDice 相同，但不等待——返回每一项各自的 Promise，
-   * 供 TOTAL 演出把"数字定格"对齐到各自骰子动画结束的那一刻。
+   * 供 TOTAL 分别控制双方的揭骰时间，不中断 Dice So Nice 动画。
    */
   static _showDiceEach(entries = []) {
     if (!game.dice3d) return entries.map(() => Promise.resolve());
@@ -3810,14 +3819,14 @@ export class ClashManager {
 
     // 演出用的分段（闪避 / 格挡 / 反击共用）
     const _atkPartsFx = ClashManager._buildTotalParts({
-      actor: atkActor, opponent: defActor,
+      roll: atkRollFx, actor: atkActor, opponent: defActor,
       rollTotal: atkFinalTotal ?? 0, bonus: atkBonusVal,
       baseFormula: atkFinalBase ?? "", category: initFlags.category ?? "",
       sinType: initFlags.sinType ?? "",
       isDefender: false,
     });
     const _defPartsFx = ClashManager._buildTotalParts({
-      actor: defActor, opponent: atkActor,
+      roll: defRollFx, actor: defActor, opponent: atkActor,
       rollTotal: defFinalTotal ?? 0, bonus: defBonusVal,
       baseFormula: defFinalBase ?? "", category: defItem?.system?.category ?? "",
       counterType: defItem?.system?.counterType ?? "", sinType: defItem?.system?.sinType ?? "",
@@ -4170,14 +4179,14 @@ export class ClashManager {
             defFormula, defBonus, defTotal0, defRoll0, defCategory,
             rerollSides = [] } = ctx;
 
-    const partsOf = (side, total) => (side === "atk")
+    const partsOf = (side, total, roll) => (side === "atk")
       ? ClashManager._buildTotalParts({
-          actor: atkActor, opponent: defActor, rollTotal: total, bonus: atkBonus,
+          actor: atkActor, opponent: defActor, roll, rollTotal: total, bonus: atkBonus,
           baseFormula: atkFormula, category: atkCategory,
           sinType: atkItem?.system?.sinType ?? "",
           isDefender: false })
       : ClashManager._buildTotalParts({
-          actor: defActor, opponent: atkActor, rollTotal: total, bonus: defBonus,
+          actor: defActor, opponent: atkActor, roll, rollTotal: total, bonus: defBonus,
           baseFormula: defFormula, category: defCategory,
           counterType: defItem?.system?.counterType ?? "",
           sinType:     defItem?.system?.sinType     ?? "",
@@ -4247,8 +4256,8 @@ export class ClashManager {
         defCur = defRollCur.total ?? 0;
       }
 
-      const aParts = partsOf("atk", atkCur);
-      const dParts = partsOf("def", defCur);
+      const aParts = partsOf("atk", atkCur, atkRollCur);
+      const dParts = partsOf("def", defCur, defRollCur);
       // 重投惩罚与「0 币防守」都做成分项，玩家在结算表里看得见扣在哪儿
       if (pen.atk) aParts.push({ name: `失败×${pen.atk}`, value: -pen.atk });
       if (pen.def) dParts.push({ name: `失败×${pen.def}`, value: -pen.def });
@@ -5274,7 +5283,7 @@ export class ClashManager {
         side:  "atk",
         coins: atkActor?.system?.ap?.value ?? 0,
         parts: ClashManager._buildTotalParts({
-          actor: atkActor, opponent: selActor,
+          roll: takeRoll, actor: atkActor, opponent: selActor,
           rollTotal: initFlags.rollTotal ?? 0, bonus: takeBonus,
           baseFormula: takeBase, category: initFlags.category ?? "",
           sinType: initFlags.sinType ?? "",
@@ -5346,7 +5355,7 @@ export class ClashManager {
           reroll: true,
           coins:  atkActor?.system?.ap?.value ?? 0,
           parts:  ClashManager._buildTotalParts({
-            actor: atkActor, opponent: baseActor,
+            roll: rerollAtk, actor: atkActor, opponent: baseActor,
             rollTotal: rerollAtk.total, bonus: parseInt(bonusPart) || 0,
             baseFormula: newAtkBase, category: initFlags.category ?? "",
             sinType: initFlags.sinType ?? "",

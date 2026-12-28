@@ -21,27 +21,13 @@ function render() {
     ...row,
     ap: i === winner ? 3 : second ? 0 : 1,
     diceType: i === winner ? row.diceType : 'default',
-    base: i === winner ? 12 : 8,
-    rolls:
-      i === winner
-        ? i === 0
-          ? [4, 6]
-          : [3, 4, 3]
-        : i === 0
-          ? second
-            ? [4, 3]
-            : [4, 5]
-          : second
-            ? [1, 3, 3]
-            : [3, 2, 4],
+    faces: 4,
+    base: i === winner ? 20 : 8,
+    rolls: i === winner ? [3, 1, 4, 2, 3] : second ? [1, 3] : [3, 2],
   }));
   const turn = second ? 1 : 0;
-  const since = frame.inDamage ? 2510 + time - plan.start : time - (second ? 3160 : 0);
-  const clash = {
-    marks: second ? [540, 750, 960] : [780, 1260, 1740],
-    final: frame.inDamage ? 1180 : plan.clashes[turn] - (second ? 3160 : 0),
-    loser: 1 - winner,
-  };
+  const since = time - (frame.inDamage ? plan.start : second ? 3160 : 0);
+  const clash = { ...rollPlan(rounds[winner], second, frame.inDamage), loser: 1 - winner };
   const strike = frame.inDamage
     ? (plan.hits.find((at) => time < at + 610) ?? plan.hits.at(-1))
     : plan.clashes[turn];
@@ -72,12 +58,14 @@ function render() {
       slot.badgeY += damageReveal * 23 * unit;
       badge(g, slot, rounds[i], since, clash, i === winner);
     });
-  drawBands(frame, winner);
+  drawBands(withPower(frame, rounds[winner], since, clash), winner);
   updateProgress();
   by('phase').textContent = showDamage
     ? frame.count
       ? '伤害结算 · 第 ' + frame.count + ' 击'
-      : '伤害结算 · 切入'
+      : frame.inDamage
+        ? '伤害结算 · 逐骰威力'
+        : '伤害结算 · 切入'
     : '普通拼点 · 第 ' + (turn + 1) + ' 次交锋';
 }
 function settings() {

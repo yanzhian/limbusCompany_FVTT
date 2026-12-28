@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ClashTotalFX as FX } from "../module/helpers/clash-total-fx.mjs";
 import { badgeSlot, skillPanel } from "../module/helpers/clash-overlay.mjs";
-import { bandFrame, gapMs } from "../module/helpers/clash-painter.mjs";
+import { bandFrame, gapMs, dieLabel } from "../module/helpers/clash-painter.mjs";
 
 function setup(t) {
   const sent = [];
@@ -61,7 +61,7 @@ test("实际交锋保留滚骰修正、累计破币和固定角度的独立进�
   assert.equal(view.rows.atk.broken, 2);
   assert.equal(view.rows.atk.breakAt, Infinity);
   assert.equal(view.winner, "def");
-  assert.equal(view.cutAt - view.flatOut, gapMs);
+  assert.equal(view.cutAt, view.flatOut + gapMs);
   const sample = (time) => bandFrame(time, view.flatOut, view.cutAt, view.end);
   assert.equal(sample(view.flatOut - 50).band, "clash");
   assert.equal(sample(view.flatOut + 20).band, null);
@@ -105,7 +105,8 @@ test("远端排队消费双方落定及真实伤害，不二次广播，反击�
   assert.deepEqual(FX._overlay.totals, { atk: 7, def: 18 });
   assert.equal(sent.length, 0);
   assert.equal(FX._remoteSignals.size, 0);
-  assert.equal(FX._settledEarly.size, 0);
+  await FX.handleSocketMsg({ type: "clashFxSettle", fxId: id, side: "def" });
+  assert.equal(FX._remoteSignals.size, 0);
 });
 
 test("容量扩散有实际命中后才进伤害条，按累计值更新", async (t) => {
@@ -137,4 +138,92 @@ test("技能面板由本地 Token 坐标决定横竖站位，识别负面骰", (
   assert.ok(slot(b, a).badgeX > b.x);
   assert.equal(slot(a, { ...a, x: 300 }).dir, 1);
   assert.equal(slot(a, { ...a, x: 900 }).badgeX, a.x);
+});
+
+test("Dice So Nice 未结束也在 1 秒揭骰，迟到的完成事件不会再发信号", async (t) => {
+  const sent = setup(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slow = FX._deferred();
+  const [waiting, fast] = FX._wrapSignals([slow.promise, Promise.resolve()], ["atk", "def"], true, "dice");
+  await fast;
+  t.mock.timers.tick(999);
+  await Promise.resolve();
+  assert.deepEqual(
+    sent.map((m) => m.side),
+    ["def"],
+  );
+  t.mock.timers.tick(1);
+  await waiting;
+  slow.resolve();
+  await Promise.resolve();
+  assert.deepEqual(
+    sent.map((m) => m.side),
+    ["def", "atk"],
+  );
+  assert.ok(sent.every((m) => m.type === "clashFxSettle" && m.fxId === "dice"));
+});
+
+test("双方逐骰计数独立，胜方重放同一组骰面，实际结算伤害覆盖威力", async (t) => {
+  const sent = setup(t);
+  const stages = [];
+  t.mock.method(FX, "_sfx", (key) => {
+    if (key !== "add") return;
+    const row = FX._overlay.rows.def;
+    stages.push([dieLabel(row, row.remaining), row.value, row.ap]);
+  });
+  const panels = { atk: skillPanel(null, null, "2D4+8"), def: skillPanel(null, null, "5D4+20") };
+  const atkParts = [{ value: 12, pips: [1, 3] }];
+  const defParts = [{ value: 33, pips: [3, 1, 4, 2, 3] }, { value: 2 }];
+  const startDice = () => {
+    const row = FX._overlay.rows.def;
+    assert.equal(dieLabel(row, row.remaining), "+5D4");
+    assert.equal(row.value, 20);
+    return [Promise.resolve(), Promise.resolve()];
+  };
+  await FX.play({ panels, atkParts, defParts, defCoins: 1, decisive: true, startDice });
+  const view = FX._overlay;
+  assert.equal(view.rows.atk.remaining, 0);
+  assert.equal(view.rows.atk.value, 12);
+  assert.equal(view.totals, undefined);
+  assert.deepEqual(sent[0].defParts, defParts);
+  const expected = [
+    ["+4D4", 23, 1],
+    ["+3D4", 24, 1],
+    ["+2D4", 28, 1],
+    ["+1D4", 30, 1],
+    ["+0D4", 33, 1],
+    ["+0D4", 35, 1],
+  ];
+  assert.deepEqual(stages, expected);
+  stages.length = 0;
+  const id = await FX.playSolo({ side: "def", parts: defParts, label: FX.LABEL_DAMAGE, startDice });
+  assert.equal(view.replaying, true);
+  assert.deepEqual(stages, expected);
+  await FX.damage({ def: 68 }, id);
+  assert.deepEqual(view.totals, { def: 68 });
+  assert.equal(view.rows.def.value, 35);
+});
+
+test("负面骰逐颗扣除，缺少骰面时直接使用总值", async (t) => {
+  setup(t);
+  const row = skillPanel(null, null, "20 - 2d8");
+  const parts = [{ value: 9, pips: [6, 5] }];
+  FX._prepareRoll(row, parts);
+  assert.equal(row.value, 20);
+  const values = [];
+  t.mock.method(FX, "_sfx", () => values.push([dieLabel(row, row.remaining), row.value]));
+  await FX._roll(row, parts);
+  assert.deepEqual(values, [
+    ["-1D8", 14],
+    ["-0D8", 9],
+  ]);
+  const legacy = [{ value: 13 }];
+  FX._prepareRoll(row, legacy);
+  assert.equal(dieLabel(row, row.remaining), "-2D8");
+  await FX._roll(row, legacy);
+  assert.equal(row.value, 13);
+  assert.equal(row.remaining, 0);
+  assert.equal(values.length, 2);
+  assert.equal(dieLabel(skillPanel(null, null, "d12")), "+1D12");
+  assert.equal(dieLabel(skillPanel(null, null, "16")), "—");
 });

@@ -1,7 +1,7 @@
 /**
  * 普通交锋只画上下金线。Token 面板随骰子定格、累加修正、破币。
  * 决胜后收回横线，伤害结算按固定角度从对角入场。
- * 斜条只接收结算结果，绝不拿拼点威力或挥刀次数推算伤害。
+ * 斜条先同步胜方逐骰威力，再显示真正的结算伤害。
  */
 import { currentTempo } from "./clash-tempo.mjs";
 import { ClashOverlay } from "./clash-overlay.mjs";
@@ -10,7 +10,11 @@ import { ClashOverlay } from "./clash-overlay.mjs";
 export class ClashTotalFX {
   static _overlay = null;
 
-  /** 无骰子动画时，数字滚动的固定时长（ms，还会被 _speed() 缩放） */
+  /** 从启动 Dice So Nice 起最多等一秒，揭骰间隔单独跟随演出速度。 */
+  static DICE_WAIT_MS = 1000;
+  static DIE_STEP_MS = 720;
+
+  /** 完整骰数的最短展示时长（ms，还会被 _speed() 缩放） */
   static ROLL_MS = 400;
 
   /** 连击窗口：上一次交锋结束后多久没有新交锋，黑条才退场 */
@@ -67,15 +71,8 @@ export class ClashTotalFX {
   /** 系统 socket 频道（与 ClashManager 共用同一条） */
   static SOCKET = "system.limbusCompany_FVTT";
 
-  /**
-   * 远端播放时，各方"骰子已落定"的等待句柄，按本次演出的 id 索引。
-   * 一次连击会连着广播好几段演出，用单个槽位会被后来的覆盖，
-   * 先前那段就只能傻等 15 秒兜底——PL 那边"很久之后才响"就是这么来的。
-   */
+  /** 收到开始消息就登记，即使还在排队也能接住信号。已结束的迟到信号直接忽略。 */
   static _remoteSignals = new Map();
-
-  /** 已经收到、但那段演出还在队列里没轮到播的落定信号 */
-  static _settledEarly = new Set();
 
   /** 远端播放队列：广播来得比播得快，必须排队，否则几段演出会在同一块 DOM 上打架 */
   static _queue = Promise.resolve();
@@ -115,8 +112,8 @@ export class ClashTotalFX {
 
   /**
    * 远端消息处理（由主入口的 socket 总分发调用）。
-   * 发起演出的那台机器只负责广播"开始"与"某方骰子落定"，
-   * 其余客户端据此播放同一套演出，定格时机与本地保持一致。
+   * 发起演出的客户端广播开始和各方的揭骰信号，
+   * 其他客户端依此播放相同的骰面和加值。
    */
   static async handleSocketMsg(msg) {
     if (msg?.type === "clashFxSfx") {
@@ -125,10 +122,7 @@ export class ClashTotalFX {
     }
     if (!msg?.type?.startsWith?.("clashFx") || !this._enabled()) return;
     if (msg?.type === "clashFxSettle") {
-      const slot = this._remoteSignals.get(msg.fxId);
-      // 那段演出还排在队列里没开始播：先记下来，轮到它时立即落定
-      if (slot) slot[msg.side]?.resolve();
-      else this._settledEarly.add(`${msg.fxId}:${msg.side}`);
+      this._remoteSignals.get(msg.fxId)?.[msg.side]?.resolve();
       return;
     }
     if (msg?.type === "clashFxDamage") {
@@ -150,21 +144,10 @@ export class ClashTotalFX {
     }
     if (msg?.type !== "clashFxStart") return;
 
-    // 排队播放：一次连击会连着广播好几段，必须一段播完再播下一段
+    const fxId = msg.fxId ?? "";
+    const signals = { atk: this._deferred(), def: this._deferred() };
+    this._remoteSignals.set(fxId, signals);
     this._enqueue(async () => {
-      const fxId = msg.fxId ?? "";
-      const signals = { atk: this._deferred(), def: this._deferred() };
-      this._remoteSignals.set(fxId, signals);
-      for (const side of ["atk", "def"]) {
-        const key = `${fxId}:${side}`;
-        if (this._settledEarly.delete(key)) signals[side].resolve();
-      }
-      // 兜底：本地那段若因故没发落定信号，也不至于卡住整条队列
-      const guard = setTimeout(() => {
-        signals.atk.resolve();
-        signals.def.resolve();
-      }, 15000);
-
       const common = {
         atkParts: msg.atkParts ?? [],
         defParts: msg.defParts ?? [],
@@ -214,31 +197,32 @@ export class ClashTotalFX {
             ...common,
             rerollSides: msg.rerollSides ?? [],
             label: msg.label ?? "",
-            // 该段本地没掷骰子时，远端也按固定时长滚，不必等落定信号
+            // 该段没有 DSN 演出时，远端也按固定时长揭骰。
             startDice: msg.withDice === false ? null : () => [signals.atk.promise, signals.def.promise],
           });
         }
       } finally {
-        clearTimeout(guard);
         this._remoteSignals.delete(fxId);
-        this._settledEarly.delete(`${fxId}:atk`);
-        this._settledEarly.delete(`${fxId}:def`);
       }
     });
   }
 
-  /** 本地等待各方骰子动画，同时把"已落定"广播出去，让远端同步定格 */
+  /** 每方只发一次揭骰信号，Dice So Nice 晚到的完成回调不会重复触发。 */
   static _wrapSignals(signals, sides, broadcast, fxId = "") {
-    return signals.map((p, i) =>
-      Promise.resolve(p).then(
-        () => {
-          if (broadcast) this._emit({ type: "clashFxSettle", side: sides[i], fxId });
-        },
-        () => {
-          if (broadcast) this._emit({ type: "clashFxSettle", side: sides[i], fxId });
-        },
-      ),
-    );
+    return signals.map(async (signal, i) => {
+      let timer;
+      try {
+        await Promise.race([
+          Promise.resolve(signal).catch(() => {}),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, this.DICE_WAIT_MS);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (broadcast) this._emit({ type: "clashFxSettle", side: sides[i], fxId });
+    });
   }
 
   /** 播放一次音效（音频未就绪或被浏览器拦截时静默失败） */
@@ -308,7 +292,7 @@ export class ClashTotalFX {
       signals.atk.resolve();
       signals.def.resolve();
     }
-    this._settledEarly.clear();
+    this._remoteSignals.clear();
   }
 
   static _begin(fxId, fresh = false) {
@@ -348,32 +332,44 @@ export class ClashTotalFX {
       this._exitExchange(ms);
   }
 
-  static async _roll(row, parts, signal) {
-    row.rolling = true;
-    if (signal) {
-      let guard;
-      try {
-        await Promise.race([
-          signal,
-          new Promise((resolve) => {
-            guard = setTimeout(resolve, 15000);
-          }),
-        ]);
-      } finally {
-        clearTimeout(guard);
-      }
-    } else await this._sleep(this.ROLL_MS);
-    row.rolling = false;
-    row.value = parts[0]?.value ?? 0;
-    row.bumpAt = performance.now();
+  static _prepareRoll(row, parts) {
+    const first = parts[0];
+    const pips = first?.pips;
+    row.remaining = pips?.length ?? row.count;
+    row.bumpAt = -Infinity;
+    // 从已结算的骰值倒推起点，保留自定义 BUFF 对总点数的修正。行动币独立于剩余骰数。
+    row.value = pips?.length
+      ? first.value - (row.negative ? -1 : 1) * pips.reduce((sum, v) => sum + v, 0)
+      : 0;
+  }
+
+  static async _roll(row, parts, signal, withSfx = true) {
+    // 已经排到的远端信号或未启用 DSN 时，也先留一拍展示完整的 +xDy。
+    await Promise.all([signal, this._sleep(this.ROLL_MS)]);
+    const first = parts[0];
+    const pips = first?.pips;
+    // 旧消息可能只有总值，直接揭示总值，不补掷或虚构骰面。
+    if (!pips?.length) {
+      row.remaining = 0;
+      row.value = first?.value ?? 0;
+      row.bumpAt = performance.now();
+      return;
+    }
+    for (const [i, pip] of pips.entries()) {
+      if (i) await this._sleep(this.DIE_STEP_MS);
+      row.remaining--;
+      row.value = row.remaining ? row.value + (row.negative ? -pip : pip) : first.value;
+      row.bumpAt = performance.now();
+      if (withSfx) this._sfx("add");
+    }
   }
 
   static async _revealParts(row, parts, withSfx = true) {
     for (const part of parts.slice(1)) {
       await this._sleep(500);
-      if (withSfx) this._sfx("add");
       row.value += part.value;
       row.bumpAt = performance.now();
+      if (withSfx) this._sfx("add");
     }
     return row.value;
   }
@@ -443,10 +439,16 @@ export class ClashTotalFX {
       { count: defCoins, type: defDiceType, lost: lost.def },
       rerollSides.includes("def"),
     );
+    this._prepareRoll(atk, atkParts);
+    this._prepareRoll(def, defParts);
     if (startDice) await this._sleep(510);
     const raw = await startDice?.();
     const signals = startDice ? this._wrapSignals([raw?.[0], raw?.[1]], ["atk", "def"], broadcast, fxId) : [];
-    await Promise.all([this._roll(atk, atkParts, signals[0]), this._roll(def, defParts, signals[1])]);
+    const tickAtk = atk.remaining >= def.remaining;
+    await Promise.all([
+      this._roll(atk, atkParts, signals[0], tickAtk),
+      this._roll(def, defParts, signals[1], !tickAtk),
+    ]);
     await this._sleep(260);
     await Promise.all([
       this._revealParts(atk, atkParts, atkParts.length >= defParts.length),
@@ -508,6 +510,7 @@ export class ClashTotalFX {
     const view = this._begin(fxId, true);
     for (const side of order) {
       const row = view.setRow(side, panels[side], { count: coins[side], type: diceType[side] });
+      this._prepareRoll(row, parts[side] ?? []);
       await this._sleep(420);
       const raw = startDice?.(side);
       const [signal] = startDice
@@ -559,6 +562,8 @@ export class ClashTotalFX {
     const view = this._begin(fxId, !damage || !!this._overlay?.totals);
     if (damage) await new Promise((resolve) => setTimeout(resolve, view.damage(side)));
     const row = view.rows[side] ?? view.setRow(side, panel, { count: coins, type: diceType }, reroll);
+    this._prepareRoll(row, parts);
+    view.replaying = damage;
     if (!damage) await this._sleep(420);
     const raw = await startDice?.();
     const [signal] = startDice ? this._wrapSignals([raw?.[0]], [side], broadcast, fxId) : [];

@@ -53,3 +53,15 @@ test("平局、续拼及决胜轮双方各抽一次，最后连挥每击重新�
   assert.deepEqual(swings, ["slash-2", "slash-2", "slash-1"]);
   assert.equal(draws.length, 0);
 });
+
+test("拼点分段只带有效骰面，手动加值、改写的总值与旧消息保持原有口径", () => {
+  const roll = {dice: [{results: [
+    {result: 2, active: false}, {result: 4, discarded: true}, {result: 3, rerolled: true},
+    {result: 1}, {result: 3, active: true}, {result: 2},
+  ]}]};
+  const data = {rollTotal: 24, baseFormula: "3D4+12", bonus: 3};
+  const parts = ClashManager._buildTotalParts({...data, roll});
+  assert.deepEqual(parts, [{name: "3D4+12", value: 21, pips: [1,3,2]}, {name: "加值", value: 3}]);
+  assert.deepEqual(ClashManager._buildTotalParts({...data, roll: {total: 24}})[0],
+    {name: "3D4+12", value: 21});
+});

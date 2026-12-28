@@ -124,12 +124,22 @@ function coinRow(g, row, dir, span, t, coins, coinImages) {
     g.restore();
   }
 }
+export function rollPulse(age) {
+  return age >= 0 && age < 250 ? Math.sin((age * Math.PI) / 250) * (1 - age / 250) : 0;
+}
+
+export function dieLabel(row, remaining) {
+  if (!row.faces) return '—';
+  const count = remaining ?? row.count ?? 1;
+  return (row.negative ? '-' : '+') + count + 'D' + row.faces;
+}
+
 export function paintBadge(
   g,
   slot,
   row,
   t,
-  { value, pop, flash, coins, wonAt },
+  { value, remaining, pop, flash, coins, wonAt },
   { sins, categories, coinImages },
 ) {
   const sin = sins[row.sin],
@@ -201,8 +211,10 @@ export function paintBadge(
   g.save();
   g.translate(0, -73);
   g.rotate(-dir * 0.135);
-  g.scale(row.faces > 9 ? 0.73 : 0.85, 1.08);
-  label(g, row.faces ? (row.negative ? '-D' : '+D') + row.faces : '—', 0, 0, 27, '#ebc796', '#190f0d');
+  const formula = dieLabel(row, remaining);
+  const kick = 1 + pop * 0.14;
+  g.scale(Math.min(0.86, 3.5 / formula.length) * kick, 1.08 * kick);
+  label(g, formula, 0, 0, 27, pop > 0.35 ? '#fff7db' : '#ebc796', '#190f0d');
   g.restore();
   g.save();
   g.translate(0, 5);
@@ -323,8 +335,9 @@ export function paintBands(
       g.scale(0.63, 1);
       label(g, 'TOTAL', 45, 13, 25, flash > 0.5 ? '#fff' : '#ffdfae', '#3d170d');
       g.restore();
+      if (frame.power) label(g, '威力', 29, 39, 17, '#ebc796', '#241310');
       g.translate(96, 32);
-      const pop = 1 + 0.12 * Math.sin(flash * Math.PI);
+      const pop = 1 + (frame.power ? 0.26 * rollPulse(frame.age) : 0.12 * Math.sin(flash * Math.PI));
       g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
       digits(
         g,

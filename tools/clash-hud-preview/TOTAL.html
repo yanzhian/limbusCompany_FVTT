@@ -1837,12 +1837,22 @@ function coinRow(g, row, dir, span, t, coins, coinImages) {
     g.restore();
   }
 }
+function rollPulse(age) {
+  return age >= 0 && age < 250 ? Math.sin((age * Math.PI) / 250) * (1 - age / 250) : 0;
+}
+
+function dieLabel(row, remaining) {
+  if (!row.faces) return '—';
+  const count = remaining ?? row.count ?? 1;
+  return (row.negative ? '-' : '+') + count + 'D' + row.faces;
+}
+
 function paintBadge(
   g,
   slot,
   row,
   t,
-  { value, pop, flash, coins, wonAt },
+  { value, remaining, pop, flash, coins, wonAt },
   { sins, categories, coinImages },
 ) {
   const sin = sins[row.sin],
@@ -1914,8 +1924,10 @@ function paintBadge(
   g.save();
   g.translate(0, -73);
   g.rotate(-dir * 0.135);
-  g.scale(row.faces > 9 ? 0.73 : 0.85, 1.08);
-  label(g, row.faces ? (row.negative ? '-D' : '+D') + row.faces : '—', 0, 0, 27, '#ebc796', '#190f0d');
+  const formula = dieLabel(row, remaining);
+  const kick = 1 + pop * 0.14;
+  g.scale(Math.min(0.86, 3.5 / formula.length) * kick, 1.08 * kick);
+  label(g, formula, 0, 0, 27, pop > 0.35 ? '#fff7db' : '#ebc796', '#190f0d');
   g.restore();
   g.save();
   g.translate(0, 5);
@@ -2036,8 +2048,9 @@ function paintBands(
       g.scale(0.63, 1);
       label(g, 'TOTAL', 45, 13, 25, flash > 0.5 ? '#fff' : '#ffdfae', '#3d170d');
       g.restore();
+      if (frame.power) label(g, '威力', 29, 39, 17, '#ebc796', '#241310');
       g.translate(96, 32);
-      const pop = 1 + 0.12 * Math.sin(flash * Math.PI);
+      const pop = 1 + (frame.power ? 0.26 * rollPulse(frame.age) : 0.12 * Math.sin(flash * Math.PI));
       g.scale(Math.min(0.91, 2.16 / String(amount).length) * pop, pop);
       digits(
         g,
@@ -2075,11 +2088,11 @@ const defaults = [
     rolls: [3, 2, 4],
   },
 ];
-const lead = 450,
-  interval = 480;
+const lead = 1000,
+  interval = 252;
 function timings(pair) {
   const count = Math.max(...pair.map((p) => p.rolls.length));
-  const marks = Array.from({ length: count }, (_, i) => lead + (i + 1) * interval);
+  const marks = Array.from({ length: count }, (_, i) => lead + i * interval);
   const final = marks.at(-1) + 260;
   const hit = final + 720;
   const allowBreak = !['block', 'counter', 'dodge'].includes(pair[1].category);
@@ -2107,12 +2120,13 @@ function total(row) {
 function score(row, t, plan) {
   const landed = row.rolls.filter((_, i) => t >= plan.marks[i]);
   const value = landed.reduce((sum, roll) => sum + roll, row.base);
-  const pulse = (age) =>
-    age >= 0 && age < 270 ? Math.sin(Math.PI * Math.pow(age / 270, 0.62)) * (1 - age / 270) : 0;
+  const age = landed.length ? t - plan.marks[landed.length - 1] : Infinity;
   return {
     value,
-    pop: landed.length ? pulse(t - plan.marks[landed.length - 1]) : 0,
-    flash: pulse(t - plan.final),
+    remaining: row.rolls.length - landed.length,
+    age,
+    pop: rollPulse(age),
+    flash: rollPulse(t - plan.final),
   };
 }
 function layout(w, h, vertical, zoom, offset, rows = defaults) {
@@ -2397,7 +2411,6 @@ function token(g, slot, i, u, t, wins, vertical) {
 
 function badge(g, slot, row, t, plan, win) {
   const state = score(row, t, plan);
-  if (t < lead - 90) state.value = Math.floor((t / 40) * 3) % 10;
   state.coins = actionCoins(row, slot.dir < 0 ? 0 : 1, t, plan, breakMs);
   state.wonAt = win ? plan.final : Infinity;
   paintBadge(g, slot, row, t, state, { sins, categories, coinImages });
@@ -2539,6 +2552,7 @@ function start() {
 const damageLabel="伤害计算";
 
 
+
 // Use the same event discriminator as ClashTotalFX.playSolo. A solo roll
 // (including a reroll) is not sufficient to start a damage band.
 function totalPlan(mode, label, damageLabel) {
@@ -2548,9 +2562,22 @@ function totalPlan(mode, label, damageLabel) {
   // Keep combat timing independent of the two band animations.
   const flatOut = clashes.length ? clashes.at(-1) + retractMs : 0;
   const cutAt = damage ? (clashes.length ? flatOut + gapMs : 0) : Infinity;
-  const hits = damage ? [start + 650, start + 1640, start + 2630] : [];
-  const end = damage ? start + 4400 : start;
+  const hits = damage ? [start + 2470, start + 3190, start + 3910] : [];
+  const end = damage ? start + 5200 : start;
   return { start, flatOut, cutAt, clashes, hits, end, cues: [...clashes, ...hits] };
+}
+
+function rollPlan(row, second, replay) {
+  const first = second && !replay ? 140 : lead;
+  const marks = row.rolls.map((_, i) => first + interval * i);
+  return { marks, final: replay ? Infinity : second ? 1180 : 2230 };
+}
+
+// The power preview and the winner badge sample exactly the same dice.
+function withPower(frame, row, since, clash) {
+  if (!frame.inDamage || frame.count) return frame;
+  const { value, age } = score(row, since, clash);
+  return { ...frame, power: true, amount: value, age, opacity: frame.reveal };
 }
 
 function totalFrame(plan, time, hits) {
@@ -2599,27 +2626,13 @@ function render() {
     ...row,
     ap: i === winner ? 3 : second ? 0 : 1,
     diceType: i === winner ? row.diceType : 'default',
-    base: i === winner ? 12 : 8,
-    rolls:
-      i === winner
-        ? i === 0
-          ? [4, 6]
-          : [3, 4, 3]
-        : i === 0
-          ? second
-            ? [4, 3]
-            : [4, 5]
-          : second
-            ? [1, 3, 3]
-            : [3, 2, 4],
+    faces: 4,
+    base: i === winner ? 20 : 8,
+    rolls: i === winner ? [3, 1, 4, 2, 3] : second ? [1, 3] : [3, 2],
   }));
   const turn = second ? 1 : 0;
-  const since = frame.inDamage ? 2510 + time - plan.start : time - (second ? 3160 : 0);
-  const clash = {
-    marks: second ? [540, 750, 960] : [780, 1260, 1740],
-    final: frame.inDamage ? 1180 : plan.clashes[turn] - (second ? 3160 : 0),
-    loser: 1 - winner,
-  };
+  const since = time - (frame.inDamage ? plan.start : second ? 3160 : 0);
+  const clash = { ...rollPlan(rounds[winner], second, frame.inDamage), loser: 1 - winner };
   const strike = frame.inDamage
     ? (plan.hits.find((at) => time < at + 610) ?? plan.hits.at(-1))
     : plan.clashes[turn];
@@ -2650,12 +2663,14 @@ function render() {
       slot.badgeY += damageReveal * 23 * unit;
       badge(g, slot, rounds[i], since, clash, i === winner);
     });
-  drawBands(frame, winner);
+  drawBands(withPower(frame, rounds[winner], since, clash), winner);
   updateProgress();
   by('phase').textContent = showDamage
     ? frame.count
       ? '伤害结算 · 第 ' + frame.count + ' 击'
-      : '伤害结算 · 切入'
+      : frame.inDamage
+        ? '伤害结算 · 逐骰威力'
+        : '伤害结算 · 切入'
     : '普通拼点 · 第 ' + (turn + 1) + ' 次交锋';
 }
 function settings() {

@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ClashTotalFX } from '../module/helpers/clash-total-fx.mjs';
-import { totalPlan, totalFrame, bandGeometry } from '../tools/clash-hud-preview/total/timing.mjs';
+import {
+  totalPlan,
+  totalFrame,
+  bandGeometry,
+  rollPlan,
+  withPower,
+} from '../tools/clash-hud-preview/total/timing.mjs';
 const label = ClashTotalFX.LABEL_DAMAGE;
 const hits = [17, 15, 23];
 test('普通拼点、单条重投与容量扩散保持水平，不显示 TOTAL 数字', () => {
@@ -83,4 +89,30 @@ test('最后一次交锋立刻收回横线，留出空帧后斜线以固定角�
   assert.equal(sample(plan.end - 160).reveal, 0.5);
   assert.equal(sample(plan.cutAt + 320).reveal, 1);
   assert.equal(sample(final + 75).band, 'clash');
+});
+
+test('斜条与胜方同帧揭骰，回拖还原，命中后改为实际伤害', () => {
+  const row = { base: 20, rolls: [3, 1, 4, 2, 3] };
+  const plan = totalPlan('all', label, label);
+  const clash = rollPlan(row, true, true);
+  const sample = (t) => withPower(totalFrame(plan, t, hits), row, t - plan.start, clash);
+  assert.equal(clash.marks[0], ClashTotalFX.DICE_WAIT_MS);
+  assert.equal(
+    clash.marks[1] - clash.marks[0],
+    Math.round(ClashTotalFX.DIE_STEP_MS * ClashTotalFX.SPEED_BASE),
+  );
+  assert.equal(sample(plan.start + 999).amount, 20);
+  assert.deepEqual(
+    clash.marks.map((t) => sample(t + plan.start).amount),
+    [23, 24, 28, 30, 33],
+  );
+  for (const t of clash.marks) {
+    const frame = sample(t + plan.start + 45);
+    assert.equal(frame.power, true);
+    assert.equal(frame.age, 45);
+    assert.equal(frame.opacity, 1);
+  }
+  assert.equal(sample(plan.hits[0]).amount, 17);
+  assert.equal(sample(plan.hits[0]).power, undefined);
+  assert.equal(sample(plan.start + clash.marks[2]).amount, 28);
 });

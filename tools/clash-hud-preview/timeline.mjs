@@ -1,4 +1,4 @@
-import { wingWidth } from '../../module/helpers/clash-painter.mjs';
+import { rollPulse, wingWidth } from '../../module/helpers/clash-painter.mjs';
 export { wingWidth };
 export const defaults = [
   {
@@ -22,11 +22,11 @@ export const defaults = [
     rolls: [3, 2, 4],
   },
 ];
-export const lead = 450,
-  interval = 480;
+export const lead = 1000,
+  interval = 252;
 export function timings(pair) {
   const count = Math.max(...pair.map((p) => p.rolls.length));
-  const marks = Array.from({ length: count }, (_, i) => lead + (i + 1) * interval);
+  const marks = Array.from({ length: count }, (_, i) => lead + i * interval);
   const final = marks.at(-1) + 260;
   const hit = final + 720;
   const allowBreak = !['block', 'counter', 'dodge'].includes(pair[1].category);
@@ -54,12 +54,13 @@ export function total(row) {
 export function score(row, t, plan) {
   const landed = row.rolls.filter((_, i) => t >= plan.marks[i]);
   const value = landed.reduce((sum, roll) => sum + roll, row.base);
-  const pulse = (age) =>
-    age >= 0 && age < 270 ? Math.sin(Math.PI * Math.pow(age / 270, 0.62)) * (1 - age / 270) : 0;
+  const age = landed.length ? t - plan.marks[landed.length - 1] : Infinity;
   return {
     value,
-    pop: landed.length ? pulse(t - plan.marks[landed.length - 1]) : 0,
-    flash: pulse(t - plan.final),
+    remaining: row.rolls.length - landed.length,
+    age,
+    pop: rollPulse(age),
+    flash: rollPulse(t - plan.final),
   };
 }
 export function layout(w, h, vertical, zoom, offset, rows = defaults) {

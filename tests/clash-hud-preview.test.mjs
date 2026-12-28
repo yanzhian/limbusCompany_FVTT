@@ -19,6 +19,10 @@ test('拼点面板按每骰落定时间加值，回拖不改变骰子结果', ()
   assert.deepEqual(read(plan.marks[0]), [16, 11]);
   assert.deepEqual(read(plan.marks[1]), [22, 13]);
   assert.deepEqual(read(plan.marks[2]), defaults.map(total));
+  const remaining = (t) => defaults.map((row) => score(row, t, plan).remaining);
+  assert.deepEqual(remaining(plan.marks[0] - 1), [2, 3]);
+  assert.deepEqual(remaining(plan.marks[1]), [0, 1]);
+  assert.deepEqual(remaining(plan.marks[2]), [0, 0]);
 });
 
 test('行动值独立于骰数，败方普通币按 TOTAL 时长闪动并消失，回拖时还原', () => {

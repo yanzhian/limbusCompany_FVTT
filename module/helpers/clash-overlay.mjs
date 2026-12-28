@@ -1,5 +1,14 @@
 import { LIMBUSCOMPANY as cfg } from "../config.mjs";
-import { bandFrame, gapMs, retractMs, slideMs, paintBands, paintBadge, wingWidth } from "./clash-painter.mjs";
+import {
+  bandFrame,
+  gapMs,
+  retractMs,
+  slideMs,
+  paintBands,
+  paintBadge,
+  rollPulse,
+  wingWidth,
+} from "./clash-painter.mjs";
 
 const sides = ["atk", "def"];
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -34,12 +43,13 @@ function images(coins) {
 // camera pans, zoom and knockback move the skill badge with its owner.
 export function skillPanel(token, item, formula, fallback = {}) {
   const sys = item?.system ?? {};
-  const die = String(formula || sys.diceFormula || "").match(/(-?)\s*\d*\s*d\s*(\d+)/i);
+  const die = String(formula || sys.diceFormula || "").match(/(-?)\s*(\d*)\s*d\s*(\d+)/i);
   return {
     scene: token?.document?.parent?.id,
     token: token?.id,
     name: item?.name || fallback.itemName || "技能",
-    faces: Number(die?.[2]) || 0,
+    count: die ? Number(die[2] || 1) : 0,
+    faces: Number(die?.[3]) || 0,
     negative: die?.[1] === "-",
     sin: sys.sinType || fallback.sinType || "neutral",
     category: sys.category || fallback.category || "slash",
@@ -111,6 +121,7 @@ export class ClashOverlay {
       name: String(data.name || (side === "atk" ? "进攻" : "防守")).slice(0, 20),
       sin: Object.hasOwn(this.art.sins, data.sin) ? data.sin : "neutral",
       category: Object.hasOwn(this.art.categories, data.category) ? data.category : "slash",
+      count: data.count ?? (data.faces ? 1 : 0),
       faces: Number(data.faces) || 0,
       negative: !!data.negative,
       diceType: unbreakable ? "unbreakable" : "default",
@@ -215,22 +226,24 @@ export class ClashOverlay {
         broken: row.broken + Number(broken && red),
         shatter: age >= 0 && !broken ? age / this.breakMs : null,
       };
-      const pulse = (dt) => (dt >= 0 && dt < 250 ? Math.sin((dt * Math.PI) / 250) * (1 - dt / 250) : 0);
       paintBadge(
         g,
         slot,
         row,
         now - this.started,
         {
-          value: row.rolling ? Math.floor((now / 38) * 7) % 30 : row.value,
-          pop: pulse(now - row.bumpAt),
-          flash: pulse(now - row.wonAt),
+          value: row.value,
+          remaining: row.remaining,
+          pop: rollPulse(now - row.bumpAt),
+          flash: rollPulse(now - row.wonAt),
           wonAt: row.wonAt - this.started,
           coins,
         },
         this.art,
       );
     }
+    // 伤害重放逐骰阶段直接读取胜方的值和跳动时刻。实际伤害到达后始终优先显示结算值。
+    const power = !this.totals && this.replaying ? rows[this.winner] : null;
     paintBands(
       g,
       w,
@@ -239,8 +252,10 @@ export class ClashOverlay {
       {
         ...frame,
         totals: this.totals,
-        age: Math.max(0, now - this.hitAt),
-        opacity: frame.band === "damage" && this.totals ? frame.reveal : 0,
+        power: !!power,
+        amount: power ? Math.trunc(power.value) : undefined,
+        age: Math.max(0, now - (power ? power.bumpAt : this.hitAt)),
+        opacity: frame.band === "damage" && (power || this.totals) ? frame.reveal : 0,
       },
       sides.indexOf(this.winner),
       this.burstAt - this.started,
