@@ -14,6 +14,8 @@ function render() {
   const winner = +by('winner').value;
   const amounts = hits.map((field) => Math.max(0, Math.min(99, Math.floor(+field.value))));
   const frame = totalFrame(plan, time, amounts);
+  const showDamage = frame.inDamage || frame.band === 'damage';
+  const damageReveal = showDamage ? frame.reveal : 0;
   const second = time >= 3160 || frame.inDamage;
   const rounds = defaults.map((row, i) => ({
     ...row,
@@ -48,7 +50,7 @@ function render() {
   const unit = slots[0].unit;
   g.clearRect(0, 0, w, h);
   embers(g, w, h, time);
-  rect(g, 0, 0, w, h, 'rgba(5,2,5,' + 0.24 * frame.tilt + ')');
+  rect(g, 0, 0, w, h, 'rgba(5,2,5,' + 0.24 * damageReveal + ')');
   slots.forEach((slot, i) => {
     const wins = i === winner;
     // Bring the attacker's blade up to the target without moving the camera.
@@ -65,14 +67,14 @@ function render() {
   g.restore();
   if (by('hud').checked)
     slots.forEach((slot, i) => {
-      if (frame.inDamage && i !== winner) return;
-      slot.badgeX -= slot.dir * frame.tilt * 88 * unit;
-      slot.badgeY += frame.tilt * 23 * unit;
+      if (showDamage && i !== winner) return;
+      slot.badgeX -= slot.dir * damageReveal * 88 * unit;
+      slot.badgeY += damageReveal * 23 * unit;
       badge(g, slot, rounds[i], since, clash, i === winner);
     });
   drawBands(frame, winner);
   updateProgress();
-  by('phase').textContent = frame.inDamage
+  by('phase').textContent = showDamage
     ? frame.count
       ? '伤害结算 · 第 ' + frame.count + ' 击'
       : '伤害结算 · 切入'

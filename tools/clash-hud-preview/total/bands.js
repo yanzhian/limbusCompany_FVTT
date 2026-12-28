@@ -25,7 +25,8 @@ class PreviewEdge extends ClashFlowEdge {
 }
 
 function drawBands(frame, winner) {
-  const { scale, rad, inset, depth } = bandGeometry(w, h, frame.tilt, +by('angle').value);
+  if (!frame.band) return;
+  const { scale, rad, inset, depth } = bandGeometry(w, h, frame, +by('angle').value);
   const len = w / Math.cos(rad) + 64 * scale;
   // Keep drawing only the portion that can touch the viewport.
   const width = Math.min((len / scale) * 1.4, 3200);

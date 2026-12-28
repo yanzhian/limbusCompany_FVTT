@@ -2522,15 +2522,20 @@ class ClashFlowEdge {
 }
 
 const damageLabel="伤害计算";
+const retractMs = 150;
+
 // Use the same event discriminator as ClashTotalFX.playSolo. A solo roll
 // (including a reroll) is not sufficient to start a damage band.
 function totalPlan(mode, label, damageLabel) {
   const damage = mode !== 'clash' && label === damageLabel;
   const start = mode === 'damage' && damage ? 0 : 5200;
   const clashes = start ? [2230, 4340] : [];
+  // Keep combat timing independent of the two band animations.
+  const flatOut = clashes.length ? clashes.at(-1) + retractMs : 0;
+  const cutAt = damage ? (clashes.length ? flatOut + 90 : 0) : Infinity;
   const hits = damage ? [start + 650, start + 1640, start + 2630] : [];
   const end = damage ? start + 4400 : start;
-  return { start, clashes, hits, end, cues: [...clashes, ...hits] };
+  return { start, flatOut, cutAt, clashes, hits, end, cues: [...clashes, ...hits] };
 }
 
 function totalFrame(plan, time, hits) {
@@ -2540,22 +2545,33 @@ function totalFrame(plan, time, hits) {
   };
   const { start, end } = plan;
   const inDamage = plan.hits.length > 0 && time >= start;
-  const tilt = inDamage ? smooth((time - start) / 400) * smooth((end - time) / 430) : 0;
+  // Horizontal and diagonal strips never share a visible frame. Only their
+  // distance from the edge changes, including on the way back out.
+  let band = null;
+  let reveal = 0;
+  if (time < plan.flatOut) {
+    band = 'clash';
+    reveal = smooth((plan.flatOut - time) / retractMs);
+  } else if (time > plan.cutAt && time < end) {
+    band = 'damage';
+    reveal = smooth((time - plan.cutAt) / 320) * smooth((end - time) / 320);
+  }
   const count = plan.hits.filter((at) => time >= at).length;
   const amount = hits.slice(0, count).reduce((n, v) => n + v, 0);
   const age = count ? time - plan.hits[count - 1] : Infinity;
   const opacity = count ? smooth((end - time - 425) / 210) : 0;
-  return { inDamage, tilt, count, amount, age, opacity };
+  return { inDamage, band, reveal, count, amount, age, opacity };
 }
 
 // Anchor the lower-left / upper-right cuts to the edges of the stage.
 // A shallow angle or short viewport must still fit a three-digit score.
-function bandGeometry(width, height, tilt, angle) {
+function bandGeometry(width, height, { band, reveal }, angle) {
   const scale = Math.min(width / 1168, height / 600);
-  const rad = (angle * Math.PI) / 180;
+  const rad = band === 'damage' ? (angle * Math.PI) / 180 : 0;
   const depth = Math.min(height * 0.4, Math.max(161 * scale, Math.tan(rad) * width * 0.4));
-  const pad = 32 * scale;
-  return { scale, rad: rad * tilt, inset: pad + (depth - pad) * tilt, depth };
+  const target = band === 'damage' ? depth : 32 * scale;
+  const offscreen = -28 * scale;
+  return { scale, rad, inset: offscreen + (target - offscreen) * reveal, depth };
 }
 
 // Draw the actual TOTAL effect into a transparent strip. Isolate its
@@ -2585,7 +2601,8 @@ class PreviewEdge extends ClashFlowEdge {
 }
 
 function drawBands(frame, winner) {
-  const { scale, rad, inset, depth } = bandGeometry(w, h, frame.tilt, +by('angle').value);
+  if (!frame.band) return;
+  const { scale, rad, inset, depth } = bandGeometry(w, h, frame, +by('angle').value);
   const len = w / Math.cos(rad) + 64 * scale;
   // Keep drawing only the portion that can touch the viewport.
   const width = Math.min((len / scale) * 1.4, 3200);
@@ -2648,6 +2665,8 @@ function render() {
   const winner = +by('winner').value;
   const amounts = hits.map((field) => Math.max(0, Math.min(99, Math.floor(+field.value))));
   const frame = totalFrame(plan, time, amounts);
+  const showDamage = frame.inDamage || frame.band === 'damage';
+  const damageReveal = showDamage ? frame.reveal : 0;
   const second = time >= 3160 || frame.inDamage;
   const rounds = defaults.map((row, i) => ({
     ...row,
@@ -2682,7 +2701,7 @@ function render() {
   const unit = slots[0].unit;
   g.clearRect(0, 0, w, h);
   embers(g, w, h, time);
-  rect(g, 0, 0, w, h, 'rgba(5,2,5,' + 0.24 * frame.tilt + ')');
+  rect(g, 0, 0, w, h, 'rgba(5,2,5,' + 0.24 * damageReveal + ')');
   slots.forEach((slot, i) => {
     const wins = i === winner;
     // Bring the attacker's blade up to the target without moving the camera.
@@ -2699,14 +2718,14 @@ function render() {
   g.restore();
   if (by('hud').checked)
     slots.forEach((slot, i) => {
-      if (frame.inDamage && i !== winner) return;
-      slot.badgeX -= slot.dir * frame.tilt * 88 * unit;
-      slot.badgeY += frame.tilt * 23 * unit;
+      if (showDamage && i !== winner) return;
+      slot.badgeX -= slot.dir * damageReveal * 88 * unit;
+      slot.badgeY += damageReveal * 23 * unit;
       badge(g, slot, rounds[i], since, clash, i === winner);
     });
   drawBands(frame, winner);
   updateProgress();
-  by('phase').textContent = frame.inDamage
+  by('phase').textContent = showDamage
     ? frame.count
       ? '伤害结算 · 第 ' + frame.count + ' 击'
       : '伤害结算 · 切入'
