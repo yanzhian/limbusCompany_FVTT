@@ -1,6 +1,24 @@
 export const defaults = [
-  { name: '燎原斩', category: 'slash', sin: 0, faces: 6, base: 12, rolls: [4, 6] },
-  { name: '断潮一闪', category: 'pierce', sin: 4, faces: 4, base: 8, rolls: [3, 2, 4] },
+  {
+    name: '贯穿',
+    category: 'pierce',
+    sin: 5,
+    ap: 1,
+    diceType: 'unbreakable',
+    faces: 6,
+    base: 12,
+    rolls: [4, 6],
+  },
+  {
+    name: '燎原斩',
+    category: 'slash',
+    sin: 0,
+    ap: 3,
+    diceType: 'default',
+    faces: 4,
+    base: 8,
+    rolls: [3, 2, 4],
+  },
 ];
 export const lead = 450,
   interval = 480;
@@ -9,28 +27,41 @@ export function timings(pair) {
   const marks = Array.from({ length: count }, (_, i) => lead + (i + 1) * interval);
   const final = marks.at(-1) + 260;
   const hit = final + 720;
-  return { marks, final, hit, end: hit + 1630 };
+  const allowBreak = !['block', 'counter', 'dodge'].includes(pair[1].category);
+  const difference = total(pair[0]) - total(pair[1]);
+  const loser = allowBreak && difference !== 0 ? (difference > 0 ? 1 : 0) : -1;
+  return { marks, final, hit, end: hit + 1630, loser };
+}
+
+// The TOTAL judge breaks only the last coin. Sample by time so seeking is reversible.
+export function actionCoins(row, side, t, plan, breakMs) {
+  const count = Math.max(0, Math.min(12, row.ap));
+  const age = t - plan.final;
+  const loses = count > 0 && side === plan.loser && age >= 0;
+  const broken = loses && age >= breakMs;
+  return {
+    count: count - Number(broken && row.diceType !== 'unbreakable'),
+    dim: broken && row.diceType === 'unbreakable',
+    shatter: loses && !broken ? age / breakMs : null,
+  };
 }
 export function total(row) {
   return row.rolls.reduce((a, b) => a + b, row.base);
 }
 // All values are sampled from the same clock. Scrubbing never rolls new dice.
 export function score(row, t, plan) {
-  let value = row.base;
-  const dice = row.rolls.map((roll, i) => {
-    const age = t - plan.marks[i];
-    if (age >= 0) value += roll;
-    const rolling = age >= -interval && age < 0;
-    const flicker = 1 + ((Math.floor((age + interval) / 52) * (row.faces - 1) + i * 3 + roll) % row.faces);
-    return { age, rolling, number: age >= 0 ? roll : rolling ? flicker : null };
-  });
-  const latest = dice.filter((d) => d.age >= 0).at(-1);
+  const landed = row.rolls.filter((_, i) => t >= plan.marks[i]);
+  const value = landed.reduce((sum, roll) => sum + roll, row.base);
   const pulse = (age) =>
     age >= 0 && age < 270 ? Math.sin(Math.PI * Math.pow(age / 270, 0.62)) * (1 - age / 270) : 0;
-  return { value, dice, pop: pulse(latest?.age), flash: pulse(t - plan.final) };
+  return {
+    value,
+    pop: landed.length ? pulse(t - plan.marks[landed.length - 1]) : 0,
+    flash: pulse(t - plan.final),
+  };
 }
 export function wingWidth(row) {
-  return Math.max(162, Math.min(224, 35 + row.name.length * 24), row.rolls.length * 32);
+  return Math.max(126, Math.min(224, 42 + row.name.length * 27), Math.min(224, row.ap * 26));
 }
 export function layout(w, h, vertical, zoom, offset, rows = defaults) {
   const size = Math.min(w / (vertical ? 940 : 1180), h / (vertical ? 760 : 620));
@@ -47,7 +78,7 @@ export function layout(w, h, vertical, zoom, offset, rows = defaults) {
       scale: hud,
       dir,
       badgeX: vertical ? x + dir * gap : x,
-      badgeY: Math.max(96 * hud, foot[i] - (vertical ? 114 : 324 + offset) * size),
+      badgeY: Math.max(106 * hud, foot[i] - (vertical ? 114 : 324 + offset) * size),
     };
   });
 }

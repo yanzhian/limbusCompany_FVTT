@@ -20,6 +20,7 @@ const poses = await Promise.all(
     return art;
   }),
 );
+for (const type of Object.keys(coinImages)) coinImages[type] = await loadImage(coinImages[type]);
 for (const category of Object.values(categories)) {
   category.icon = await loadImage(category.icon);
 }
@@ -159,7 +160,9 @@ const fields = rows.map((row, i) => {
     Object.entries(categories)
       .map(([key, item]) => '<option value="' + key + '">' + item.name + '</option>')
       .join('') +
-    '</select></label>';
+    '</select></label>' +
+    '<label>行动值<input type="number" min="0" max="12" required></label>' +
+    '<label class="wide">行动币类型<select><option value="default">普通</option><option value="unbreakable">不可摧毁</option></select></label>';
   by('actors').append(f);
   const [name, sin, base, count, faces, rolls] = f.elements;
   function fillResults() {
@@ -179,10 +182,12 @@ const fields = rows.map((row, i) => {
 });
 function populate() {
   rows.forEach((row, i) => {
-    const [name, sin, base, count, faces, rolls, category] = fields[i].elements;
+    const [name, sin, base, count, faces, rolls, category, ap, diceType] = fields[i].elements;
     name.value = row.name;
     sin.value = row.sin;
     category.value = row.category;
+    ap.value = row.ap;
+    diceType.value = row.diceType;
     base.value = row.base;
     count.value = row.rolls.length;
     faces.value = row.faces;
@@ -194,7 +199,7 @@ form.onsubmit = (e) => {
   e.preventDefault();
   const next = [];
   for (const f of fields) {
-    const [name, sin, base, count, faces, values, category] = f.elements;
+    const [name, sin, base, count, faces, values, category, ap, diceType] = f.elements;
     const rolls = values.value
       .trim()
       .split(/[\s,，]+/)
@@ -211,6 +216,8 @@ form.onsubmit = (e) => {
       name: name.value.trim() || '未命名',
       sin: +sin.value,
       category: category.value,
+      ap: +ap.value,
+      diceType: diceType.value,
       base: +base.value,
       faces: +faces.value,
       rolls,

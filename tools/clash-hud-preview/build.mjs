@@ -1,5 +1,6 @@
 // node tools/clash-hud-preview/build.mjs [Clash-HUD.html]
 import { readFileSync, writeFileSync } from 'node:fs';
+import { ClashTotalFX } from '../../module/helpers/clash-total-fx.mjs';
 import { LIMBUSCOMPANY as cfg } from '../../module/config.mjs';
 const file = (p) => readFileSync(new URL(p, import.meta.url));
 const read = (p) => file(p).toString();
@@ -14,12 +15,16 @@ const sins = cfg.SINS.map((k) => {
     symbol: image('Base_icon/' + id + '_icon'),
   };
 });
+const systemIcon = (path) => image(path.split('/assets/icons/')[1].replace(/\.webp$/, ''));
+const coinImages = Object.fromEntries(
+  Object.entries(ClashTotalFX.DICE_ICON).map(([key, path]) => [key, systemIcon(path)]),
+);
 const categories = Object.fromEntries(
   Object.entries(cfg.CATEGORY_ICON_PATHS).map(([key, path]) => [
     key,
     {
       name: cfg.CATEGORY_LABELS_ZH[key],
-      icon: image(path.split('/assets/icons/')[1].replace(/\.webp$/, '')),
+      icon: systemIcon(path),
     },
   ]),
 );
@@ -28,6 +33,8 @@ const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
 );
 const code = [
+  'const coinImages=' + JSON.stringify(coinImages) + ';',
+  'const breakMs=' + ClashTotalFX.BREAK_MS + ';',
   'const categories=' + JSON.stringify(categories) + ';',
   'const sins=' + JSON.stringify(sins) + ';',
   'const {ringPainter,digitPaths}=(()=>{' + ring + '\nreturn {ringPainter,digitPaths};})();',
