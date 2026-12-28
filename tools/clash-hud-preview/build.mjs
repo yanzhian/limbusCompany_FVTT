@@ -1,0 +1,33 @@
+// node tools/clash-hud-preview/build.mjs [Clash-HUD.html]
+import { readFileSync, writeFileSync } from 'node:fs';
+import { LIMBUSCOMPANY as cfg } from '../../module/config.mjs';
+const file = (p) => readFileSync(new URL(p, import.meta.url));
+const read = (p) => file(p).toString();
+const embedded = (p) => read(p).replace(/^export /gm, '');
+const image = (p) => 'data:image/webp;base64,' + file('../../assets/icons/' + p + '.webp').toString('base64');
+const sins = cfg.SINS.map((k) => {
+  const id = k[0].toUpperCase() + k.slice(1);
+  return {
+    name: cfg.SIN_LABELS_ZH[k],
+    color: cfg.SIN_COLORS[k],
+    frame: image('Skill/' + id + '_lv2'),
+    symbol: image('Base_icon/' + id + '_icon'),
+  };
+});
+const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
+  /^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm,
+  (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
+);
+const code = [
+  'const sins=' + JSON.stringify(sins) + ';',
+  'const {ringPainter,digitPaths}=(()=>{' + ring + '\nreturn {ringPainter,digitPaths};})();',
+  embedded('../knockback-preview/figures.mjs'),
+  embedded('timeline.mjs'),
+  read('scene.js'),
+  read('hud.js'),
+  read('preview.js'),
+].join('\n');
+const html = read('index.html')
+  .replace('/* style */', () => read('style.css'))
+  .replace('/* preview */', () => code.replaceAll('</script', '<\\/script'));
+writeFileSync(process.argv[2] || 'Clash-HUD.html', html);
