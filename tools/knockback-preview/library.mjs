@@ -1,3 +1,4 @@
+import { isWebm, openWebmVideo, unloadVideo } from '../../module/helpers/buff-media.mjs';
 import { isActionGif, loadActionGif } from '../../module/helpers/action-gif.mjs';
 import { selectSlot, sampleSet, readSet } from './actions.mjs';
 import { figureSource } from './figures.mjs';
@@ -32,6 +33,11 @@ function measureSprite(img) {
 }
 export async function makeSprite(source, side, token = false) {
   if (!source) return null;
+  if (isWebm(source)) {
+    const video = await openWebmVideo(source);
+    const w = 200 * video.videoWidth / video.videoHeight;
+    return { sprite: video, video, ox: w / 2, oy: 200, w, h: 200 };
+  }
   const builtIn = source.startsWith('sample:');
   const src = builtIn
     ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(figureSource(side, Number(source.slice(7))))
@@ -58,6 +64,12 @@ export function paintFigure(g, set, key, face = 1, elapsed = 0, unit = 1, exact 
   if (!entry?.image) return;
   const { sprite, ox, oy, w, h } = entry.image;
   entry.image.gif?.seek(elapsed, entry.speed);
+  // 离线试播的时间轴可以暂停、倒拖；面板内由选中的播放器独立预览。
+  const video = entry.image.video;
+  if (video && !exact && video.paused && !video.seeking) {
+    const time = Math.min(video.duration - 0.001, Math.max(0, elapsed * entry.speed / 1000));
+    if (Math.abs(video.currentTime - time) > 0.015) video.currentTime = time;
+  }
   g.save();
   g.scale(face, 1);
   g.translate(entry.x * unit, entry.y * unit);
@@ -71,8 +83,13 @@ export function paintFigure(g, set, key, face = 1, elapsed = 0, unit = 1, exact 
 export const serializeSet = (set) => ({ version: 2, actions: set.map(({ image, ...slot }) => slot) });
 export async function decodeSet(set, side, token = false) {
   const rows = [];
-  for (const slot of set) rows.push({ ...slot, image: await makeSprite(slot.source, side, token) });
-  return rows;
+  try {
+    for (const slot of set) rows.push({ ...slot, image: await makeSprite(slot.source, side, token) });
+    return rows;
+  } catch (error) {
+    for (const row of rows) unloadVideo(row.image?.video);
+    throw error;
+  }
 }
 const storeName = 'limbus-clash-motion-poses';
 let database;

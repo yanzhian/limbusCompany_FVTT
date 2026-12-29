@@ -45,7 +45,7 @@ async function openActions(doc, actor) {
       try {
         slot.image = await makeSprite(source, 0, true);
       } catch {
-        ui.notifications.warn("无法预览动作图片 " + source);
+        ui.notifications.warn("无法预览动作素材 " + source);
       }
       return slot;
     }),
@@ -100,9 +100,9 @@ async function openActions(doc, actor) {
       buffEffects,
       stacks: (key) => currentBuffStacks(actor.system?.buffs, key),
       close: () => mount.remove(),
-      pick(current, callback, effect) {
+      pick(current, callback, allowVideo) {
         new Picker({
-          type: effect ? "imagevideo" : "image",
+          type: allowVideo ? "imagevideo" : "image",
           current: current && !current.startsWith("data:") ? current : idle,
           callback,
         }).render(true);

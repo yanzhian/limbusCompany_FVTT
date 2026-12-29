@@ -1,7 +1,7 @@
 import { figureSource } from "../../tools/knockback-preview/figures.mjs";
-import { unloadVideo } from "../helpers/buff-media.mjs";
+import { openWebmVideo, unloadVideo } from "../helpers/buff-media.mjs";
 import { webmFrameTimes } from "../helpers/webm-frames.mjs";
-import { checkVideoPath, drawSkillVideo, openSkillVideo, TARGET_SIZE } from "../helpers/vfx/skill-video.mjs";
+import { checkVideoPath, drawSkillVideo, TARGET_SIZE } from "../helpers/vfx/skill-video.mjs";
 
 const layout = `
   <div class="lc-item-ui">
@@ -71,7 +71,7 @@ export async function editSkillVideo(source, row, save) {
   dialog.className = "lc-skill-video";
   dialog.setAttribute("aria-label", "调整技能特效");
   try {
-    video = await openSkillVideo(url);
+    video = await openWebmVideo(url);
     dialog.innerHTML = layout;
     dialog.querySelector(".sv-name").textContent = row.name;
     if (typeof source !== "string") dialog.querySelector(".sv-save").textContent = "上传并保存";

@@ -1,13 +1,16 @@
 import { setupBuffLoop } from './buff-loop.mjs';
-import { isBuffSource, loadBuffMedia, releaseBuffMedia, readBuffEffects } from '../../module/helpers/buff-media.mjs';
+import { isWebm, unloadVideo, isBuffSource, loadBuffMedia, releaseBuffMedia, readBuffEffects } from '../../module/helpers/buff-media.mjs';
 import { baseSlot, actionName, sampleSet, readSet } from './actions.mjs';
-import { paintFigure, makeSprite, serializeSet, storedSets, decodeSet } from './library.mjs';
+import { paintFigure, serializeSet, storedSets, decodeSet } from './library.mjs';
 
-function imageData(file, effect = false) {
+function imageData(file, effect = false, allowVideo = false) {
   if (effect) {
     const type = /\.webm$/i.test(file.name) ? 'video/webm' : /\.gif$/i.test(file.name) ? 'image/gif' : '';
     if (!type) throw Error('请选择 WebM 或 GIF 特效');
     if (file.type !== type) file = file.slice(0, file.size, type);
+  } else if (/\.webm$/i.test(file.name)) {
+    if (!allowVideo) throw Error('WebM 动作请放入「命中」或「攻击」槽位');
+    if (file.type !== 'video/webm') file = file.slice(0, file.size, 'video/webm');
   } else if (!['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(file.type))
     throw Error('请选择 GIF、PNG、WebP 或 JPEG 立绘');
   return new Promise((resolve, reject) => {
@@ -46,7 +49,24 @@ export function setupEditor(stage, player, host) {
     by('pose-status').classList.toggle('alert', bad);
   };
   const snapValue = (n, lo = -300, hi = 300) => Math.max(lo, Math.min(hi, Math.round(n)));
-  let started, raf;
+  let started, raf, playingVideo;
+  // 撤销仍需原始素材，替换或关闭后释放无引用的视频。
+  const videos = new Set();
+  function releaseUnused(closing = false) {
+    const keep = new Set();
+    if (!closing) for (const rows of sets) {
+      for (const row of rows) if (row.image?.video) keep.add(row.image.video);
+    }
+    if (!host || !closing) for (const role of stage.art) {
+      for (const row of role.set) if (row.image?.video) keep.add(row.image.video);
+    }
+    for (const video of keep) videos.add(video);
+    for (const video of videos) {
+      if (keep.has(video)) continue;
+      unloadVideo(video);
+      videos.delete(video);
+    }
+  }
   function animateGif() {
     if (!box.open || !active()?.image || loop?.inspecting) return;
     const { video, gif } = active().image;
@@ -187,6 +207,11 @@ export function setupEditor(stage, player, host) {
   }
   function stopPreview() {
     cancelAnimationFrame(raf);
+    if (playingVideo) {
+      playingVideo.pause();
+      playingVideo.loop = false;
+      playingVideo = null;
+    }
     preview?.abort();
     preview = loop = null;
     by('loop-tools').hidden = by('loop-note').hidden = true;
@@ -254,16 +279,27 @@ export function setupEditor(stage, player, host) {
     selected = index;
     started = performance.now();
     speedLabel();
-    if (active().image?.gif) raf = requestAnimationFrame(animateGif);
+    if (!isEffect() && active().image?.video) {
+      const video = playingVideo = active().image.video;
+      video.loop = true;
+      video.currentTime = 0;
+      video.play().catch(error => {
+        if (video === playingVideo && error.name !== 'AbortError') indicate(error.message, true);
+      });
+    }
+    if (active().image?.gif || playingVideo) raf = requestAnimationFrame(animateGif);
     if (host) by('local-image').disabled = by('replace-image').disabled = !index;
     Array.from(list.children).forEach((btn, i) => btn.setAttribute('aria-pressed', i === index));
     list.children[selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const effect = isEffect();
     const attack = !effect && index >= 6;
     by('buff-tools').hidden = by('buff-state').hidden = !effect;
-    by('replace-image').textContent = effect ? '选择特效' : '选择图片';
-    by('image-one').accept = effect ? 'video/webm,image/gif' : 'image/png,image/webp,image/jpeg,image/gif';
-    by('empty-pose').textContent = effect ? '拖入 WebM 或 GIF 特效' : '拖入立绘，或点击选择图片';
+    const videoSlot = attack || index === 5;
+    by('replace-image').textContent = effect ? '选择特效' : videoSlot ? '选择素材' : '选择图片';
+    by('image-one').accept = effect ? '.webm,video/webm,image/gif' :
+      'image/png,image/webp,image/jpeg,image/gif' + (videoSlot ? ',.webm,video/webm' : '');
+    by('empty-pose').textContent = effect ? '拖入 WebM 或 GIF 特效' :
+      videoSlot ? '拖入 WebM、GIF 或静态立绘' : '拖入立绘，或点击选择图片';
     by('attack-tools').hidden = !attack;
     by('earlier').disabled = index <= 6;
     by('later').disabled = index === sets[side].length - 1;
@@ -274,9 +310,9 @@ export function setupEditor(stage, player, host) {
     by('current-pose').textContent = actionName(index);
     indicate(
       index === 5
-        ? '实际命中时由攻击者播放，目标播放受伤。留空继续当前攻击。'
+        ? '支持 WebM、GIF 和图片。结算时攻击者播放一次命中，目标播放受伤。留空沿用攻击。'
         : attack
-          ? '攻击按列表顺序循环，跳过空位。拖入多张图片可继续追加。'
+          ? '支持 WebM、GIF 和图片。攻击按顺序轮换，跳过空位。可拖入多份素材追加。'
           : host
             ? '闲置沿用 Token 图像。批量导入顺序为移动、闪避、受伤、防御、命中、攻击…'
             : '批量导入顺序为闲置、移动、闪避、受伤、防御、命中、攻击 1、攻击 2……',
@@ -307,7 +343,7 @@ export function setupEditor(stage, player, host) {
         (source
           ? source.startsWith('sample:')
             ? '示例'
-            : '已设置'
+            : isWebm(source) ? 'WebM' : '已设置'
           : i === 5
             ? '沿用攻击'
             : i >= 6
@@ -332,6 +368,7 @@ export function setupEditor(stage, player, host) {
       list.append(btn);
     });
     pick(index, loaded);
+    releaseUnused();
   }
   if (host?.buffs) {
     by('add-buff').hidden = false;
@@ -388,12 +425,16 @@ export function setupEditor(stage, player, host) {
         rebuildList(index, media);
         return;
       }
-      indicate('正在读取立绘…');
-      const rows = [];
+      indicate('正在读取动作素材…');
+      const pending = [];
       for (const file of files) {
-        const source = typeof file === 'string' ? file : await imageData(file);
-        rows.push({ ...baseSlot(), source, image: await makeSprite(source, side, !!host) });
+        const target = bulk ? pending.length + (host ? 1 : 0) : pending.length ? 6 : index;
+        const source = typeof file === 'string' ? file : await imageData(file, false, target >= 5);
+        if (isWebm(source) && (target < 5 || !isBuffSource(source)))
+          throw Error('WebM 动作请放入「命中」或「攻击」槽位');
+        pending.push({ ...baseSlot(), source });
       }
+      const rows = await decodeSet(pending, side, !!host);
       if (bulk) {
         if (host) rows.unshift(sets[side][0]);
         while (rows.length < 6) rows.push(baseSlot());
@@ -409,10 +450,10 @@ export function setupEditor(stage, player, host) {
       rebuildList(index);
       indicate(
         bulk
-          ? '已按文件顺序载入 ' + files.length + ' 张立绘。请核对动作列表，再保存。'
+          ? '已按文件顺序载入 ' + files.length + ' 份素材。请核对动作列表，再保存。'
           : index === 0
             ? '已替换闲置立绘，未配置的动作将沿用此图。'
-            : '已载入 ' + files.length + ' 张立绘。',
+            : '已载入 ' + files.length + ' 份动作素材。',
       );
     });
   }
@@ -443,7 +484,7 @@ export function setupEditor(stage, player, host) {
   if (host)
     by('replace-image').onclick = () => {
       const index = selected;
-      host.pick(active().source, (path) => put([path], index), isEffect());
+      host.pick(active().source, (path) => put([path], index), isEffect() || index >= 5);
     };
   fileButton('bulk', 'image-many', (files) => put(files, 0, true));
   fileButton('load-set', 'set-json', (files) =>
@@ -579,6 +620,7 @@ export function setupEditor(stage, player, host) {
   };
   box.onclose = () => {
     stopPreview();
+    releaseUnused(true);
     if (host) {
       observer.disconnect();
       host.close();

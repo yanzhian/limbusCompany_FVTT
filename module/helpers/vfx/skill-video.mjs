@@ -9,15 +9,6 @@ export function checkVideoPath(src) {
   }
 }
 
-export async function openSkillVideo(url, signal) {
-  const video = await openWebmVideo(url, signal);
-  if (!video.videoWidth || !Number.isFinite(video.duration) || video.duration <= 0) {
-    unloadVideo(video);
-    throw Error("无法读取 WebM 画面或时长");
-  }
-  return video;
-}
-
 export function drawSkillVideo(ctx, video, { x, y, scale }) {
   if (video.readyState < 2 || !video.videoHeight) return;
   const unit = TARGET_SIZE / 100;
@@ -29,7 +20,7 @@ export function drawSkillVideo(ctx, video, { x, y, scale }) {
 export async function loadVideoEffect(settings) {
   const { src, hitMs, speed } = settings;
   checkVideoPath(src);
-  const video = await openSkillVideo(src, AbortSignal.timeout(5000));
+  const video = await openWebmVideo(src, AbortSignal.timeout(5000));
   const duration = video.duration * 1000 / speed;
   const hit = Math.min(duration, hitMs / speed);
   return {

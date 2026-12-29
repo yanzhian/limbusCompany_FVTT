@@ -1,3 +1,5 @@
+import { isBuffSource, isWebm } from '../../module/helpers/buff-media.mjs';
+
 // 六项固定动作之后是有序攻击列表。出手序号只取决于剧本，与刷新率、拖动进度无关。
 export const fixedActions = ['闲置', '移动', '闪避', '受伤', '防御', '命中'];
 export const actionName = (i) => fixedActions[i] ?? '攻击 ' + (i - fixedActions.length + 1);
@@ -20,7 +22,8 @@ export const actionKey = (frame, i, set) => {
     if (s.win === i && hit?.source) {
       const elapsed = u + (frame.hitLead ?? 146);
       if (elapsed < 0) return 0;
-      if (hit.image?.gif) return elapsed < hit.image.gif.duration / hit.speed ? 5 : 0;
+      const duration = hit.image?.gif?.duration ?? hit.image?.video?.duration * 1000;
+      if (duration) return elapsed < duration / hit.speed ? 5 : 0;
       return v < 202 ? 5 : 0;
     }
     if (s.lose === i && u >= 0 && v < 0) return 3;
@@ -62,7 +65,8 @@ export function readSet(payload, allowPath = false) {
       !(
         (source === null && i > 0) ||
         (typeof source === 'string' &&
-          ((allowPath &&
+          ((i >= 5 && (allowPath || source.startsWith('data:')) && isWebm(source) && isBuffSource(source)) ||
+            (allowPath &&
             /^(?:https?:\/\/|[^:/]+)[^:]*\.(?:gif|webp|png|jpe?g|svg|avif)(?:[?#].*)?$/i.test(source)) ||
             /^sample:[0-6]$/.test(source) ||
             /^data:image\/(png|webp|jpeg|gif);base64,[a-zA-Z0-9+/]+=*$/.test(source)))

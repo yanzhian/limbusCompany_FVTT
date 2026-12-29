@@ -1,7 +1,9 @@
 import { webmFrameTimes } from "./webm-frames.mjs";
 import { isActionGif, loadActionGif } from "./action-gif.mjs";
 
-export const isBuffVideo = (src) => /^data:video\/webm;|\.webm(?:[?#]|$)/i.test(src);
+export const isWebm = (src) => /^data:video\/webm;|\.webm(?:[?#]|$)/i.test(src);
+
+export const isBuffVideo = isWebm;
 
 export function isBuffSource(source) {
   if (typeof source !== "string") return false;
@@ -96,7 +98,7 @@ export async function loadBuffMedia(src, signal, indexFrames = false) {
     const gif = (await loadActionGif(src, signal)).create();
     return { sprite: gif.canvas, gif, times: gif.times, w: 200 * gif.canvas.width / gif.canvas.height, h: 200 };
   }
-  if (!isBuffVideo(src)) throw Error("请选择 WebM 或 GIF 特效");
+  if (!isWebm(src)) throw Error("请选择 WebM 或 GIF 特效");
   // 仅在编辑或自定义循环时索引 WebM，播放器复用同一次下载的内容。
   let times, url = src;
   if (indexFrames) {
@@ -147,5 +149,9 @@ export async function openWebmVideo(url, signal, loop = false) {
     video.onerror = () => finish(Error("无法读取 WebM，请检查路径和视频编码"));
     video.src = url;
   });
+  if (!loop && (!video.videoWidth || !video.videoHeight || !Number.isFinite(video.duration) || video.duration <= 0)) {
+    unloadVideo(video);
+    throw Error("无法读取 WebM 画面或时长");
+  }
   return video;
 }

@@ -582,3 +582,68 @@ test("BUFF 达标时循环跟随击退，加层不中断，层数下降、隐藏
   assert.ok(videos.every(v => !v.playing && !v.path));
   assert.deepEqual(writes, []);
 });
+
+test("Token WebM 按攻击槽位选取、同源独立播放，命中单次播完并可打断", async t => {
+  const { a, b, images, tick, writes } = setup(t);
+  const hooks = actionHooks(t);
+  const videos = [];
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "video");
+      const video = {
+        duration: 1.2, videoWidth: 180, videoHeight: 100, currentTime: 0, paused: true, starts: 0,
+        set src(path) {
+          this.path = path;
+          queueMicrotask(() => this.onloadeddata?.());
+        },
+        async play() { this.starts++; this.paused = false; },
+        pause() { this.paused = true; },
+        removeAttribute() { this.path = ""; },
+        load() {},
+      };
+      videos.push(video);
+      return video;
+    },
+  };
+  t.after(() => delete globalThis.document);
+  PIXI.Texture = { from: video => ({ video, height: video.videoHeight, destroy() { this.destroyed = true; } }) };
+  const src = "worlds/团/出刀.WebM?v=1";
+  a.document.flags[ns].tokenActions = {
+    hit: { src, speed: 0.8 },
+    attacks: [{ src: "static" }, {}, { src, speed: 1.6, x: 10, scale: 130, flip: true }],
+  };
+  b.document.flags[ns].tokenActions = { attacks: [{ src, speed: 2 }], hurt: { src: "hurt" } };
+  const pair = { a: "a", b: "b", attack: 1 };
+  TokenActions.preparePair(pair);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(videos.length, 2);
+  TokenActions.pair(pair, 100, 1, true);
+  const [left, right] = videos;
+  assert.ok(left.muted && !left.loop && !left.paused);
+  assert.equal(left.playbackRate, 1.6);
+  assert.equal(right.playbackRate, 2);
+  assert.equal([...images][0].scale.x, -1.3);
+  assert.equal([...images][0].position.x, 160);
+  left.currentTime = 0.2;
+  tick(280);
+  assert.ok(left.paused && right.paused);
+  assert.equal(left.currentTime, 0);
+  TokenActions.pair({ ...pair, loser: "b" }, 100, 1);
+  assert.equal(left.playbackRate, 0.8);
+  tick(105);
+  assert.equal([...images][1].texture.path, "hurt");
+  tick(1300);
+  assert.equal(left.starts, 2);
+  assert.ok(!left.paused && !a.mesh.renderable);
+  tick(100);
+  assert.ok(left.paused && a.mesh.renderable);
+  TokenActions.pair({ ...pair, loser: "b" }, 100, 1);
+  TokenActions.pair({ ...pair, attack: 2 }, 100, 1, true);
+  assert.ok(left.paused && !right.paused);
+  assert.equal([...images][0].texture.path, "static");
+  hooks.destroyToken(a);
+  assert.ok(!left.path && right.path);
+  TokenActions.clear();
+  assert.ok(right.paused && !right.path && !images.size);
+  assert.deepEqual(writes, []);
+});

@@ -1,4 +1,5 @@
 import { clearAllBuffEffects, clearBuffEffects, placeBuffEffects, syncBuffEffects } from "./token-buff-effects.mjs";
+import { isWebm, openWebmVideo, unloadVideo } from "./buff-media.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { gifSpeed, isActionGif, loadActionGif } from "./action-gif.mjs";
 import { ClashTotalFX } from "./clash-total-fx.mjs";
@@ -63,8 +64,49 @@ export function actionSlot(set, kind, index = 0) {
   return set[kind]?.src ? set[kind] : null;
 }
 
+// 每个 Token 独立预载，复用自己的解码器。同源的两个 Token 不会互相倒带。
+const clips = new Map();
+function clipFor(token, src) {
+  let cache = clips.get(token);
+  if (!cache) clips.set(token, (cache = new Map()));
+  if (!cache.has(src)) {
+    const entry = { controller: new AbortController() };
+    cache.set(src, entry);
+    const { signal } = entry.controller;
+    openWebmVideo(src, signal).then(video => {
+      if (signal.aborted) return unloadVideo(video);
+      entry.video = video;
+      entry.duration = video.duration * 1000;
+    }).catch(error => {
+      if (!signal.aborted) console.warn("Token WebM 加载失败，沿用闲置", error);
+    });
+  }
+  const entry = cache.get(src);
+  return entry.video ? entry : null;
+}
+
+function rewind(state) {
+  const video = state.video;
+  if (!video) return;
+  state.video = null;
+  video.pause();
+  video.currentTime = 0;
+}
+
+function clearClips(token) {
+  const entries = clips.get(token);
+  if (!entries) return;
+  clips.delete(token);
+  for (const entry of entries.values()) {
+    entry.controller.abort();
+    entry.texture?.destroy(true);
+    unloadVideo(entry.video);
+  }
+}
+
 function textureFor(token, slot) {
   if (!slot?.src) return null;
+  if (isWebm(slot.src)) return clipFor(token, slot.src);
   let cache = loaded.get(token);
   if (!cache) loaded.set(token, (cache = new Map()));
   if (!cache.has(slot.src)) {
@@ -111,6 +153,7 @@ function stop(token) {
     sprite.parent?.removeChild(sprite);
     sprite.destroy({ texture: false, baseTexture: false });
   }
+  rewind(state);
   state.gifTexture?.destroy(true);
   if (!mesh.destroyed) {
     if (state.hidden) mesh.renderable = rendered;
@@ -155,28 +198,44 @@ function animate(token, duration, sample) {
       const { x, y, kind, attack = 0, face = 1 } = sample(Math.min(duration, elapsed));
       if (elapsed >= duration) {
         const atRest = Math.hypot(token.center.x - x, token.center.y - y) < 1;
-        if (state.gifEnd ? !atRest || elapsed >= state.gifEnd : atRest) return stop(token);
+        if (state.hitEnd ? !atRest || elapsed >= state.hitEnd : atRest) return stop(token);
       }
       const slot = actionSlot(set, kind, attack);
       let texture = textureFor(token, slot);
       if (state.slot !== slot) {
+        rewind(state);
         state.slot = slot;
         state.since = elapsed;
       }
-      if (texture && isActionGif(slot.src)) {
-        // Allow a hit GIF to finish after the lunge without delaying the combat clock.
-        // A new animation calls stop() and immediately takes priority.
-        if (kind === "hit" && !state.gifEnd) {
+      if (texture && (texture.video || isActionGif(slot.src))) {
+        // 命中只播一轮，可在前探结束后继续播放，不阻塞结算。新动作优先。
+        if (kind === "hit" && !state.hitEnd) {
           state.since = elapsed;
-          state.gifEnd = elapsed + texture.duration / gifSpeed(slot.speed);
+          state.hitEnd = elapsed + texture.duration / gifSpeed(slot.speed);
           clearTimeout(state.timeout);
           state.timeout = setTimeout(
             () => {
               if (running.get(token) === state) stop(token);
             },
-            Math.max(duration, state.gifEnd) - elapsed + 450,
+            Math.max(duration, state.hitEnd) - elapsed + 450,
           );
         }
+      }
+      if (texture?.video) {
+        const clip = texture;
+        if (state.video !== clip.video) {
+          state.video = clip.video;
+          clip.video.playbackRate = gifSpeed(slot.speed);
+          clip.texture ??= PIXI.Texture.from(clip.video);
+          clip.video.play().catch(error => {
+            if (state.video === clip.video && running.get(token) === state && error.name !== "AbortError") {
+              console.warn("Token WebM 播放失败，沿用闲置", error);
+              stop(token);
+            }
+          });
+        }
+        texture = clip.texture;
+      } else if (texture && isActionGif(slot.src)) {
         if (state.gif !== texture) {
           state.gifTexture?.destroy(true);
           state.gif = texture;
@@ -185,7 +244,7 @@ function animate(token, duration, sample) {
         }
         texture = state.gifTexture;
         if (
-          state.player.seek(Math.min(elapsed, (state.gifEnd ?? Infinity) - 0.01) - state.since, slot.speed)
+          state.player.seek(Math.min(elapsed, (state.hitEnd ?? Infinity) - 0.01) - state.since, slot.speed)
         ) {
           (texture.source ?? texture.baseTexture).update();
         }
@@ -266,6 +325,7 @@ export class TokenActions {
       lastX.delete(t);
       stop(t);
       resetFacing(t);
+      clearClips(t);
       loaded.delete(t);
     });
     // 文档落点可能先于下一帧到达；在原生刷新中立即重新对齐，避免闪到终点。
@@ -282,7 +342,14 @@ export class TokenActions {
     Hooks.on("updateToken", (doc, changes) => {
       if (changes.texture && doc.object) resetFacing(doc.object);
       if (changes.x !== undefined && doc.object) trackMovement(doc.object);
-      if (changes.flags && doc.object) loaded.delete(doc.object);
+      if (changes.flags && doc.object) {
+        loaded.delete(doc.object);
+        const flags = changes.flags[NS];
+        if (flags && ("tokenActions" in flags || "-=tokenActions" in flags)) {
+          stop(doc.object);
+          clearClips(doc.object);
+        }
+      }
       if (doc.object) refreshEffects(doc.object);
     });
   }
@@ -295,6 +362,7 @@ export class TokenActions {
 
   static clear() {
     for (const token of running.keys()) stop(token);
+    for (const token of clips.keys()) clearClips(token);
     for (const token of facings.keys()) resetFacing(token);
   }
 

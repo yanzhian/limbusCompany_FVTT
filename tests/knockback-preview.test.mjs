@@ -204,3 +204,25 @@ test('命中随结算特效起手，目标接触时受伤，短 GIF 结束后不
   assert.equal(at(0, final.lose), 3);
   assert.equal(at(80), 0);
 });
+
+test('WebM 配置仅接受命中和攻击，支持内嵌素材、服务器路径及旧版攻击索引', () => {
+  const set = sampleSet();
+  const video = { ...baseSlot(), source: 'data:video/webm;base64,QUJD', speed: 1.5 };
+  set[5] = video;
+  set[6] = video;
+  const payload = serializeSet(set);
+  assert.deepEqual(readSet(payload), set);
+  const legacy = { version: 1, actions: [...payload.actions] };
+  legacy.actions.splice(5, 1);
+  assert.deepEqual(readSet(legacy)[6], video);
+  set[5] = { ...video, source: 'worlds/test/命中.webm?t=4' };
+  assert.throws(() => readSet(serializeSet(set)));
+  assert.deepEqual(readSet(serializeSet(set), true)[5], set[5]);
+  for (const i of [0, 1, 2, 3, 4]) {
+    const invalid = set.slice();
+    invalid[i] = video;
+    assert.throws(() => readSet(serializeSet(invalid), true));
+  }
+  set[6] = { ...video, source: 'javascript:alert(0).webm' };
+  assert.throws(() => readSet(serializeSet(set), true));
+});

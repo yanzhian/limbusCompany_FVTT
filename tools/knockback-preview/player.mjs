@@ -109,6 +109,11 @@ function paint() {
   for (const [i, side] of sides.entries()) {
     const label = side.querySelector('.running');
     const key = f.actors[i].action;
+    const video = stage.art[i].set[selectSlot(stage.art[i].set, key)]?.image?.video;
+    if (video?.seeking && !playing) video.onseeked = () => {
+      video.onseeked = null;
+      if (!playing && !el('wardrobe').open) paint();
+    };
     const value = key == null ? '' : actionName(key < 6 ? key : selectSlot(stage.art[i].set, key));
     if (label.textContent !== value) label.textContent = value;
   }
