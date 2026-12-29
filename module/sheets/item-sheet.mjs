@@ -1,3 +1,5 @@
+import { ItemSheet } from "../helpers/sheet-bases.mjs";
+import { previewItem } from "../helpers/foundry-compat.mjs";
 import { ensureItemStyles } from "./fullscreen-styles.mjs";
 import { decorateItemButtons } from "./item-buttons.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
@@ -1541,10 +1543,7 @@ export class LimbusItemSheet extends ItemSheet {
           const itm = await fromUuid(entry.uuid).catch(() => null);
           itm?.sheet?.render(true);
         } else if (entry.itemData) {
-          const tempData = foundry.utils.deepClone(entry.itemData);
-          delete tempData._id;
-          const tempItem = await Item.create(tempData, { temporary: true });
-          tempItem?.sheet?.render(true);
+          previewItem(entry.itemData);
         }
       } else if (action === "remove") {
         skills.splice(idx, 1);
@@ -1809,10 +1808,7 @@ export class LimbusItemSheet extends ItemSheet {
 
     const entry = this.item.system?.contents?.[idx] ?? {};
     if (!entry.itemData) return;
-    const tempData = foundry.utils.deepClone(entry.itemData);
-    delete tempData._id;
-    const tempItem = await Item.create(tempData, { temporary: true });
-    tempItem?.sheet?.render(true);
+    previewItem(entry.itemData);
   }
 
   /* ─── 物品格：右键菜单 ──────────────────────────────────────────────────── */
@@ -1867,12 +1863,9 @@ export class LimbusItemSheet extends ItemSheet {
 
       } else if (action === "edit") {
         if (isVaultItem) {
-          // 临时创建世界物品以供查看（只读），查看后自动清理
+          // 只读预览内嵌物品，不写入世界目录
           ui.notifications.info(`${iname}（查看模式）`);
-          const tempData = foundry.utils.deepClone(entry.itemData);
-          delete tempData._id;
-          const tempItem = await Item.create(tempData, { temporary: true });
-          tempItem?.sheet?.render(true);
+          previewItem(entry.itemData);
         } else {
           const itm = await fromUuid(uuid).catch(() => null);
           itm?.sheet?.render(true);

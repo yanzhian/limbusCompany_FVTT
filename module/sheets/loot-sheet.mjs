@@ -1,3 +1,4 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { isLoot, isRemains } from "../helpers/npc.mjs";
 import { campGrid } from "../helpers/camp-inventory.mjs";
 import { takeLoot } from "../helpers/loot-inventory.mjs";

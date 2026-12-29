@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * level-up-dialog.mjs — 角色升级对话框
  *

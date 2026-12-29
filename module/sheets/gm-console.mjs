@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * gm-console.mjs — GM 控制台
  *

@@ -1,3 +1,4 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { isRemains, isLoot } from "../helpers/npc.mjs";
 import { LimbusLootSheet } from "./loot-sheet.mjs";
 import { withPlayerPanel } from "./player-panel.mjs";

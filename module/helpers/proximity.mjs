@@ -1,3 +1,4 @@
+import { sameLevel } from "./scene-level.mjs";
 /**
  * proximity.mjs — 「站得够近才能开」的距离判定
  *
@@ -30,6 +31,7 @@ function _tokenRect(token) {
 export function tokenGridGap(a, b) {
   const ra = _tokenRect(a), rb = _tokenRect(b);
   if (!ra || !rb) return null;
+  if (!sameLevel(a, b)) return Infinity;
   // 两个矩形在各轴上的间隔（重叠时为 0）
   const dRow = Math.max(0, ra.i - (rb.i + rb.h - 1), rb.i - (ra.i + ra.h - 1));
   const dCol = Math.max(0, ra.j - (rb.j + rb.w - 1), rb.j - (ra.j + ra.w - 1));
@@ -137,7 +139,7 @@ export function isWithinInteractRange(actor, { token = null } = {}) {
 export function guardInteractRange(actor, label = "面板", opts = {}) {
   const { ok, gap, range } = isWithinInteractRange(actor, opts);
   if (ok) return true;
-  ui.notifications?.warn(
+  ui.notifications?.warn(gap === Infinity ? `请先前往与${label}相同的楼层。` :
     `离${label}太远了（${gap} 格），需要走到 ${range} 格以内。`);
   return false;
 }

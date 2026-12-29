@@ -1,3 +1,4 @@
+import { sameLevel } from "./scene-level.mjs";
 /**
  * clash.mjs — 对抗流程管理器
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
@@ -5962,6 +5963,7 @@ export class ClashManager {
 
   /** 切比雪夫格距（1 格 = 5ft；半径 N → N×5+2.5 ft） */
   static _cellDist(a, b) {
+    if (!sameLevel(a, b)) return Infinity;
     const gs = canvas?.grid?.size ?? 100;
     return Math.max(
       Math.round(Math.abs(a.center.x - b.center.x) / gs),

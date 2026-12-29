@@ -1,3 +1,4 @@
+import { dragEventData } from "../helpers/foundry-compat.mjs";
 import { bindInventoryBox } from "./inventory-ui.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
 import { LimbusActorSheet } from "./actor-sheet.mjs";
@@ -639,7 +640,7 @@ export class LimbusFullscreenSheet extends LimbusActorSheet {
       event.stopPropagation();
       clearDrag();
       if (event.target.closest(".panic-slot")) return;
-      const data = TextEditor.getDragEventData(event);
+      const data = dragEventData(event);
       if (data.type !== "Item") return;
       // 货架购买和战利品领取由来源窗口处理，不能把它们当作普通目录物品导入。
       if (data.fromShelf || data.fromLootGrid) return;

@@ -1,3 +1,4 @@
+import { viewedLevelId } from "./scene-level.mjs";
 /**
  * clash-vfx.mjs — 拼点小特效（破币 / 瞬移）
  *
@@ -23,6 +24,8 @@ export class ClashVFX {
   static ENABLED = true;
 
   static _emit(payload) {
+    const levelId = viewedLevelId();
+    if (levelId) payload = { ...payload, sceneId: canvas.scene?.id, levelId };
     try { game.socket?.emit?.(this.SOCKET, payload); } catch (err) { /* 单机或断线时忽略 */ }
   }
 
@@ -379,6 +382,7 @@ export class ClashVFX {
 
   static handleSocketMsg(msg) {
     if (msg?.type !== "clashVfx" || (msg.sceneId && msg.sceneId !== globalThis.canvas?.scene?.id)) return;
+    if (msg.levelId && msg.levelId !== viewedLevelId()) return;
     if (msg.kind === "burst") this.burst(msg.point);
     else if (msg.kind === "dash") this.dash(msg.from, msg.to);
     else if (msg.kind === "pan") this.panTo(msg.point);

@@ -1,3 +1,4 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * camp-sheet.mjs — 营地角色卡 Sheet

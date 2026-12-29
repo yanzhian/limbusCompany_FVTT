@@ -1,3 +1,4 @@
+import { sameLevel } from "./scene-level.mjs";
 /**
  * knockback.mjs — 拼点斥力（击退 / 追击 / 撞墙引爆）
  *
@@ -91,7 +92,7 @@ export class ClashKnockback {
       || toCenter.x > d.sceneX + d.sceneWidth || toCenter.y > d.sceneY + d.sceneHeight) return true;
 
     const gs = canvas.grid.size;
-    return canvas.tokens.placeables.some(t => t.id !== token.id
+    return canvas.tokens.placeables.some(t => t.id !== token.id && sameLevel(token, t)
       && Math.hypot(t.center.x - toCenter.x, t.center.y - toCenter.y) < gs * 0.5);
   }
 
@@ -179,6 +180,7 @@ export class ClashKnockback {
    * @returns {boolean} 是否成功贴上
    */
   static async approach(token, target, { behind = false } = {}) {
+    if (!sameLevel(token, target)) return false;
     const gs = canvas.grid.size;
     const dir = this._dirTo(token.center, target.center);
     // 默认：首选正对着来的那一格；behind=true：绕到目标背后（自己这一侧的反面），
@@ -235,7 +237,7 @@ export class ClashKnockback {
 
     const winTok  = this._tokenOf(winner);
     const loseTok = this._tokenOf(loser);
-    if (!winTok || !loseTok) return;
+    if (!winTok || !loseTok || !sameLevel(winTok, loseTok)) return;
 
     const winRanged  = this.weaponRangeOf(winner).ranged;
     const loseRanged = this.weaponRangeOf(loser).ranged;

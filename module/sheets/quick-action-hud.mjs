@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * quick-action-hud.mjs — 快捷操作 HUD
  *

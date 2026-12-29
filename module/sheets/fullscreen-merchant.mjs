@@ -1,3 +1,4 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { inventoryMenu, bindInventoryBox } from "./inventory-ui.mjs";
 import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
 import { editPortrait, portraitTokenizer } from "./fullscreen-portrait.mjs";

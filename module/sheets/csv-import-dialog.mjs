@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * csv-import-dialog.mjs — 物品批量导入对话框（CSV / TSV / Excel 复制粘贴）
  *

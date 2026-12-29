@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * background-wizard.mjs — 角色创建向导（背景 / 属性分配 / 恐慌卡 / 初始物品）
  *

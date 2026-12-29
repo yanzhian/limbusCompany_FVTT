@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * squad-hud.mjs — 小队状态 HUD
  *

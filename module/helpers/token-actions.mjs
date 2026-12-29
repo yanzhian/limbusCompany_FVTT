@@ -1,3 +1,4 @@
+import { onViewedLevel } from "./scene-level.mjs";
 import { clearAllBuffEffects, clearBuffEffects, placeBuffEffects, syncBuffEffects } from "./token-buff-effects.mjs";
 import { isWebm, openWebmVideo, unloadVideo } from "./buff-media.mjs";
 import { isUnit } from "./actor-types.mjs";
@@ -130,9 +131,9 @@ function textureFor(token, slot) {
 }
 
 function tokenById(id) {
-  return (
-    globalThis.canvas?.tokens?.get?.(id) ?? globalThis.canvas?.tokens?.placeables?.find((t) => t.id === id)
-  );
+  const tokens = globalThis.canvas?.tokens;
+  const token = tokens?.get?.(id) ?? tokens?.placeables?.find(t => t.id === id);
+  return token && onViewedLevel(token) ? token : null;
 }
 
 function refreshEffects(token) {
@@ -307,7 +308,8 @@ export class TokenActions {
   static tokenOf(actor) {
     if (!actor || !globalThis.canvas?.ready) return null;
     // 同一 NPC 拖出多个未链接副本时，优先使用合成 Actor 对应的那一个。
-    const tokens = canvas.tokens?.placeables?.filter((t) => t.actor?.id === actor.id) ?? [];
+    if (actor.token && !onViewedLevel(actor.token)) return null;
+    const tokens = canvas.tokens?.placeables?.filter((t) => t.actor?.id === actor.id && onViewedLevel(t)) ?? [];
     return (
       tokens.find((t) => t.document === actor.token) ?? tokens.find((t) => t.controlled) ?? tokens[0] ?? null
     );

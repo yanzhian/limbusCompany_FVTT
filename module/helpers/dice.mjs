@@ -141,10 +141,8 @@ export class AttributeCheckDialog {
       ...(observation && success ? { flags: { limbusCompany_FVTT: {
         npcCheck: { actorId: observation.actorId, target: observation.target, heads: headCount, difficulty },
       } } } : {}),
-      // 兼容 v13 (CHAT_MESSAGE_STYLES) 和旧版 (CHAT_MESSAGE_TYPES)
-      type: CONST.CHAT_MESSAGE_STYLES?.OTHER
-         ?? CONST.CHAT_MESSAGE_TYPES?.OTHER
-         ?? 0,
+      // type 是文档子类型。V14 不再迁移旧版的数字消息类型。
+      style: CONST.CHAT_MESSAGE_STYLES?.OTHER ?? 0,
     });
   }
 }

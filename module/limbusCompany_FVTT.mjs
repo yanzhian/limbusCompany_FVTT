@@ -8,6 +8,7 @@
  *   Hooks.once("ready")    → 系统就绪通知
  */
 
+import { chatClicks, toggleChatSection } from "./helpers/foundry-compat.mjs";
 import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
@@ -107,7 +108,7 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
   });
 }());
 
-Hooks.once("init", () => {
+Hooks.once("init", async () => {
   console.log("limbusCompany_FVTT | 初始化系统…");
 
   // 将常量挂载到全局 CONFIG
@@ -169,6 +170,8 @@ Hooks.once("init", () => {
   };
 
   // ── 注册 Actor Sheet ───────────────────────────────────────────────────
+  const Actors = foundry.documents?.collections?.Actors ?? globalThis.Actors;
+  const Items = foundry.documents?.collections?.Items ?? globalThis.Items;
   Actors.registerSheet("limbusCompany_FVTT", LimbusActorSheet, {
     types:       ["character"],
     makeDefault: true,
@@ -285,7 +288,7 @@ Hooks.once("init", () => {
   registerTokenActions();
 
   // ── 预加载 HBS 模板 ───────────────────────────────────────────────────
-  _preloadTemplates();
+  await _preloadTemplates();
 
   console.log("limbusCompany_FVTT | 系统初始化完成。");
 });
@@ -549,23 +552,21 @@ Hooks.on("createChatMessage", async (message) => {
 
 /* ─── 对抗聊天框按钮交互 ─────────────────────────────────────────────────── */
 
-Hooks.on("renderChatMessage", (_message, html, _data) => {
+// V13 和 V14 都提供原生 HTML 钩子，只注册一次，避免同一点击重复结算。
+Hooks.on("renderChatMessageHTML", (_message, html) => {
+  const onClick = chatClicks(html);
+  if (!onClick) return;
   // 「▼ 详细信息」等折叠：拼点对抗 / 单方面攻击 / 容量扩散 / 先攻骰掷都有。
   // 必须绑在 flags 守卫**之前**——先攻骰掷那张卡是纯 content、没有 flags，
   // 挡在守卫后面的话它的折叠永远点不开。
-  html.find(".limbus-detail-toggle-row").on("click", function () {
-    const $sec = $(this).next(".limbus-detail-section");
-    const open = $sec.toggle().is(":visible");
-    const $cap = $(this).find(".limbus-detail-toggle");
-    $cap.text((open ? "▲" : "▼") + $cap.text().slice(1));
-  });
+  onClick(".limbus-detail-toggle-row", event => toggleChatSection(event.currentTarget, "detail"));
 
   const flags = _message.flags?.limbusCompany_FVTT;
   if (!flags?.type) return;
 
   // ── 发起对抗聊天框：对抗 / 承受 ──
   if (flags.type === "clash-initiate") {
-    html.find(".clash-btn-clash").on("click", () => {
+    onClick(".clash-btn-clash", () => {
       // 【无法拼点】：兜底拦截（按钮本身已不渲染，旧卡或手动调用仍可能走到这里）
       if (flags.noClash) {
         ui.notifications?.warn("这张技能【无法拼点】，只能承受。");
@@ -573,14 +574,14 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       }
       ClashManager.showRespondDialog(_message.id, flags);
     });
-    html.find(".clash-btn-take").on("click", () => {
+    onClick(".clash-btn-take", () => {
       ClashManager.handleDirectTake(flags);
     });
   }
 
   // ── 容量扩散承受聊天框 ──
   if (flags.type === "clash-weight-spread") {
-    html.find(".clash-btn-weight-take").on("click", () => {
+    onClick(".clash-btn-weight-take", () => {
       ClashManager.handleWeightTake(_message.id, flags);
     });
   }
@@ -588,7 +589,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
   // ── 拼点结算聊天框：结算结果（自动扣血）/ 重新骰掷（仅 GM）──
   if (flags.type === "clash-resolve") {
     // 整局重掷：仅 GM，按钮本身也只渲染给 GM
-    html.find(".clash-btn-redo").on("click", async () => {
+    onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
       const ok = await Dialog.confirm({
         title:   "重新骰掷",
@@ -601,7 +602,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       if (flags.directRedo) await ClashManager.redoDirectTake(flags.directRedo);
       else                  await ClashManager.redoClash(flags.redoData);
     });
-    html.find(".clash-btn-settle").on("click", async (e) => {
+    onClick(".clash-btn-settle", async (e) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       // 本场对抗的全部承受合并成一张卡：【流血】要排在拼点伤害之前记账，
@@ -640,18 +641,14 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       }
     });
     // 理智变化折叠行
-    html.find(".limbus-sanity-toggle-row").on("click", function () {
-      const $sec = $(this).next(".limbus-sanity-section");
-      const open = $sec.toggle().is(":visible");
-      $(this).find(".limbus-sanity-toggle").text(open ? "▲ 理智" : "▼ 理智");
-    });
+    onClick(".limbus-sanity-toggle-row", event => toggleChatSection(event.currentTarget, "sanity"));
   }
 
   // ── 反击聊天框：双方承受按钮 ──
   if (flags.type === "clash-counter") {
     // 反击是一次交锋两边同时挨打，结算就该是一下——和拼点对抗一样，
     // 一个【结算结果】把双方的伤害一起落地，不再拆成两个按钮各点各的
-    html.find(".clash-btn-settle").on("click", async () => {
+    onClick(".clash-btn-settle", async () => {
       ClashManager._beginTakeAgg();
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
@@ -666,7 +663,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
     });
-    html.find(".clash-btn-redo").on("click", async () => {
+    onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
       const ok = await Dialog.confirm({
         title:   "重新骰掷",
@@ -680,7 +677,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
 
   // ── 格挡聊天框：承受按钮 ──
   if (flags.type === "clash-block") {
-    html.find(".clash-btn-apply-damage").on("click", async (e) => {
+    onClick(".clash-btn-apply-damage", async (e) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       ClashManager._beginTakeAgg();
@@ -1599,6 +1596,9 @@ async function _preloadTemplates() {
     "systems/limbusCompany_FVTT/templates/apps/level-up-dialog.hbs",
     "systems/limbusCompany_FVTT/templates/apps/learn-points-dialog.hbs",
     "systems/limbusCompany_FVTT/templates/apps/csv-import.hbs",
+    // 全屏角色卡独立窗口
+    "systems/limbusCompany_FVTT/templates/apps/fullscreen-background.hbs",
+    "systems/limbusCompany_FVTT/templates/apps/fullscreen-learning.hbs",
     // Partials
     "systems/limbusCompany_FVTT/templates/partials/title-card.hbs",
     "systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs",
@@ -1613,7 +1613,8 @@ async function _preloadTemplates() {
     "systems/limbusCompany_FVTT/templates/actor/fullscreen-loot.hbs",
     "systems/limbusCompany_FVTT/templates/actor/loot-sheet.hbs",
   ];
-  return loadTemplates(templatePaths);
+  const load = foundry.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates;
+  return load(templatePaths);
 }
 
 /**

@@ -1,3 +1,5 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
+import { dragEventData } from "../helpers/foundry-compat.mjs";
 import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
 import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-ui.mjs";
 /**
@@ -973,7 +975,7 @@ export class LimbusActorSheet extends ActorSheet {
 
   async _onDrop(event) {
     event.preventDefault();
-    const data = TextEditor.getDragEventData(event);
+    const data = dragEventData(event);
 
     if (data.type === "Item") return this._onDropItem(event, data);
     return super._onDrop(event, data);

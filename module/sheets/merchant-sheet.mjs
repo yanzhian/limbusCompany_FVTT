@@ -1,3 +1,4 @@
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { hideMissingBuffIcons } from "../helpers/buff-display.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**

@@ -1,3 +1,4 @@
+import { Application } from "./sheet-bases.mjs";
 /**
  * sin-resource-hud.mjs — 全局罪孽资源浮动面板（同时承载「场地资源」条）
  *
