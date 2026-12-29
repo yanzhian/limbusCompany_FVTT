@@ -78,6 +78,7 @@ export function createChoices(DATA) {
         ['diceFacesAdj', '面数调整'],
         ['extraDamage', '追加伤害', '可选择物理和罪孽类型'],
         ['diceTypeChg', '骰子类型'],
+        ['noDamage', '本骰不造成伤害', '攻击前判定，保留拼点，跳过命中'],
         ['noClashChg', '无法拼点', '开启或解除'],
         ['rangeChg', '范围修改', '更改已装备武器的攻击方式'],
       ],
@@ -298,6 +299,7 @@ export function createChoices(DATA) {
       switch (t) {
         case 'hasBuff':
         case 'noBuff':
+          if (t === 'noBuff' && r.stacks === 1 && !r.intensity) return who + '未拥有' + buffs;
           return who + (t === 'noBuff' ? '未拥有' : '拥有') + (count ? '至少 ' + count : '') + buffs;
         case 'perN':
           return who + '每有 ' + r.stacks + (r.perNDim === 'stacks' ? ' 层 ' : ' 级 ') + buffs + times;
@@ -431,6 +433,8 @@ export function createChoices(DATA) {
         );
       case 'diceTypeChg':
         return '本技能变为' + safeLabel('dice', r.diceTypeVal);
+      case 'noDamage':
+        return '本骰不造成伤害';
       case 'noClashChg':
         return safeLabel('clash', r.noClashVal) + (r.permanent ? '（永久）' : '（本次攻击）');
       case 'rangeChg':

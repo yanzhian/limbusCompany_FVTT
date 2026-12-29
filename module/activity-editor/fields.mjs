@@ -223,7 +223,7 @@ export function buildFields(group, r) {
       if (each) per();
     }
   } else {
-    if (!includes('useSkill diceTypeChg relatedSkillConvert fieldResource rangeChg noClashChg', t)) target();
+    if (!includes('useSkill diceTypeChg relatedSkillConvert fieldResource rangeChg noClashChg noDamage', t)) target();
     switch (t) {
       case 'discard':
         discard();
@@ -256,6 +256,8 @@ export function buildFields(group, r) {
         break;
       case 'diceTypeChg':
         select('diceTypeVal', '变更为', 'dice');
+        break;
+      case 'noDamage':
         break;
       case 'noClashChg':
         select('noClashVal', '设置', 'clash');

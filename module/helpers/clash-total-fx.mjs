@@ -161,6 +161,7 @@ export class ClashTotalFX {
         panels: msg.panels,
         fxId,
         decisive: !!msg.decisive,
+        noDamage: !!msg.noDamage,
         lost: msg.lost,
       };
 
@@ -398,6 +399,7 @@ export class ClashTotalFX {
     noBreak = false,
     hitSfx = false,
     decisive = false,
+    noDamage = false,
     startDice = null,
     broadcast = true,
     fxId = this._nextFxId(),
@@ -424,6 +426,7 @@ export class ClashTotalFX {
         noBreak,
         hitSfx,
         decisive,
+        noDamage,
         withDice: !!startDice,
       });
     const view = this._begin(fxId, !!startDice || Number.isFinite(this._overlay?.flatOut));
@@ -456,18 +459,19 @@ export class ClashTotalFX {
     ]);
     await this._sleep(240);
     this._judge(view, atk, def, noBreak);
+    const showDamage = decisive && !noDamage && (!noBreak || hitSfx);
     if (decisive) {
       view.retract();
-      // 闪避成功时没有伤害阶段。其余决胜交锋收线后直接开始切入，
+      // 闪避成功或本骰不造成伤害时没有伤害阶段。其余决胜交锋收线后直接开始切入，
       // 与后续击退及 Dice So Nice 的异步等待互不阻塞。
-      if (!noBreak || hitSfx) view.damage(atk.value > def.value ? "atk" : "def");
+      if (showDamage) view.damage(atk.value > def.value ? "atk" : "def");
     }
-    if (hitSfx && atk.value !== def.value) this._sfx(this._tremorPending ? "tremor" : "hit", 0.8);
+    if (!noDamage && hitSfx && atk.value !== def.value) this._sfx(this._tremorPending ? "tremor" : "hit", 0.8);
     await this._sleep(500);
     if (this._overlay === view && this._chain.fxId === fxId)
       this._exitExchange(
         0,
-        decisive && (!noBreak || hitSfx) ? 5000 : Math.max(750, this.CHAIN_GRACE * this._speed()),
+        showDamage ? 5000 : Math.max(750, this.CHAIN_GRACE * this._speed()),
       );
     return fxId;
   }

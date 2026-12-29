@@ -12,6 +12,7 @@ const asset = (path) => {
 };
 const data = {
   ...activityCatalog(asset),
+  bulletRules: JSON.parse(read('bullet.json')),
   skills: ['次元斩', '连续次元斩', '次元撕裂', '护卫', '血炎乱舞', '利爪撕裂', '斩击', '斩割'].map(
     (label) => ({ label, key: label, icon: asset('assets/skill/' + label + '.webp') }),
   ),

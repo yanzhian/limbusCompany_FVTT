@@ -178,6 +178,8 @@ export function mountEditor(document, DATA, bridge) {
         body += control(base, f);
         if (f.control === 'poolDelete') body += '</div>';
       }
+      if (group === 'effects' && r.type === 'noDamage')
+        body += '<div class="format-hint">仅限「攻击前」。仍可拼点，跳过本骰伤害、命中和暴击命中。</div>';
       if (group === 'effects' && r.type === 'discard')
         body += '<div class="format-hint discard-hint">没有可丢弃的技能时，仍继续结算其他效果。</div>';
       if (

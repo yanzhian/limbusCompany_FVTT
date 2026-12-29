@@ -43,7 +43,7 @@ function samples() {
     { ...newRow('costs', 'forced'), buff: '血斗本能', consumeAll: true },
   ];
   heal.effects = [{ ...newRow('effects', 'hpAdj'), value: '+1D10', target: 'self' }];
-  return [speed, action, hit, charge, power, burn, total, heal];
+  return [...DATA.bulletRules.map(toDraft), speed, action, hit, charge, power, burn, total, heal];
 }
 function restore() {
   try {

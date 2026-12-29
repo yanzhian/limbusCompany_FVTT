@@ -273,3 +273,19 @@ test("两骰伤害重放在本地与远端均以 1.5 倍跳动", async (t) => {
   assert.ok(FX._sleep.mock.calls.some(c => c.arguments[0] === 480));
   assert.equal(FX._overlay.rows.atk.value, 12);
 });
+
+test("本骰不造成伤害时本地与远端都正常破币收线，跳过斜向伤害条", async (t) => {
+  const sent = setup(t);
+  await FX.play({ ...play, decisive: true, noDamage: true, startDice: null });
+  const check = () => {
+    const view = FX._overlay;
+    assert.ok(Number.isFinite(view.rows.atk.breakAt));
+    assert.ok(Number.isFinite(view.flatOut));
+    assert.equal(view.cutAt, Infinity);
+  };
+  check();
+  FX.clear();
+  for (const msg of sent.splice(0)) await FX.handleSocketMsg(msg);
+  await FX._queue;
+  check();
+});

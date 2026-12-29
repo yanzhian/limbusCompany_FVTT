@@ -497,7 +497,7 @@ LIMBUSCOMPANY.ACTIVITY_EFFECTS = [
   "hpAdj", "sanityAdj",
   "atkAdj", "defAdj", "speedAdj",
   "diceAdj", "seismicBlast",
-  "relatedSkillConvert", "extraDamage",
+  "relatedSkillConvert", "extraDamage", "noDamage",
   "fieldResource",
 ];
 

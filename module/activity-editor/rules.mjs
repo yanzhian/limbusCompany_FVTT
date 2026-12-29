@@ -165,6 +165,8 @@ export function validateDraft(draft) {
   for (const group of Object.keys(rowLabels)) {
     for (const [i, row] of draft[group].entries()) {
       const prefix = group + '.' + i + '.';
+      if (group === 'effects' && row.type === 'noDamage' && draft.trigger !== '攻击前')
+        return ['trigger', '「本骰不造成伤害」需要在「攻击前」判定'];
       if (
         row.type === 'discard' &&
         row.discardMode === 'level' &&

@@ -2051,7 +2051,9 @@ export class ClashManager {
               await ClashManager._addBuff(effTgt, buffType, intensity, stacks, round);
             }
             const roundLabel = round === "本回合" ? "" : `（${round}）`;
-            descStr = `为【${effTgt.name}】添加 ${stacks} 层 ${buffType}（强度 ${intensity}）${roundLabel}`;
+            descStr = stacks === 0 && intensity > 0
+              ? `为【${effTgt.name}】添加 ${intensity} 级【${ClashManager._buffLabel(buffType)}】${roundLabel}`
+              : `为【${effTgt.name}】添加 ${stacks} 层 ${buffType}（强度 ${intensity}）${roundLabel}`;
 
             // 【振幅转换】【振幅纠缠】可在编辑器里附带一个【特殊震颤】，
             // 一并施加（顺序：先振幅后震颤，这样转换/并列规则立刻生效）
@@ -2346,6 +2348,14 @@ export class ClashManager {
             descStr = ok
               ? `【${effTgt.name}】的「${pcLabel}」更换为【${src.name}】`
               : `替换恐慌卡：无法写入【${effTgt.name}】`;
+            break;
+          }
+          case "noDamage": {
+            // 仅写入本方这一次出骰的上下文。拼点重投沿用，下一次出手重新判断。
+            if (trigger === "攻击前") {
+              ctx.noDamage = true;
+              descStr = "本骰不造成伤害，跳过命中";
+            }
             break;
           }
           case "noClashChg": {
@@ -2766,6 +2776,8 @@ export class ClashManager {
     const tgt = eff.target === "self" ? "自己" : "目标";
     const buffName = eff.buff === "custom" ? (eff.buffCustom || "自定义") : ClashManager._buffLabel(eff.buff ?? "");
     if (t === "discard") return `令${tgt}丢弃${ClashManager._discardLabel(eff)}技能`;
+    if (t === "addBuff" && eff.stacks === 0 && eff.intensity > 0)
+      return `为${tgt}添加 ${eff.intensity} 级【${buffName}】`;
     if (t === "addBuff")    return `为${tgt}添加 ${eff.stacks ?? 1} 层 ${buffName}`;
     if (t === "removeBuff") return `移除${tgt}的${buffName}`;
     if (t === "hpAdj")    { const v = eff.value ?? eff.intensity ?? 0; return `${tgt}生命值 ${v >= 0 ? "+" : ""}${v}`; }
@@ -2796,6 +2808,11 @@ export class ClashManager {
       const pool  = (eff.buffPool ?? []).map(e => ClashManager._buffLabel(e.buff ?? "")).join("、");
       const count = eff.count ?? 1;
       return `为${tgt}随机抽取 ${count} 个BUFF（${pool || "未配置"}）`;
+    }
+    if (t === "noDamage") {
+      const pres = act.preconditions ?? (act.precondition ? [act.precondition] : []);
+      const condition = pres.map(p => ClashManager._preStr(p)).filter(Boolean).join("且");
+      return condition ? `若${condition}，本骰不造成伤害` : "本骰不造成伤害";
     }
     if (t === "noClashChg") {
       const on = eff.noClashVal !== false;
@@ -3867,6 +3884,9 @@ export class ClashManager {
       return ClashManager._strikeVfx(attacker, target, skill, {defense});
     };
 
+    // 两侧独立，禁止本骰命中不影响对方正常反击。
+    const noDamageBySide = { atk: !!atkCtx.noDamage, def: !!defCtx.noDamage };
+
     // 反击 / 格挡不是交锋，而是一前一后各骰一次：
     // 【格挡】防守方先出（先挡），【反击】进攻方先出（后反击）；命中的一方带命中声
     if (defCategory === "counter" || defCategory === "block") {
@@ -3878,12 +3898,13 @@ export class ClashManager {
         diceType: _diceTypeFx,
         coins:    _coinsFx,
         // 格挡：只有进攻方结算伤害；反击：双方都结算伤害
-        hitOn:    defCategory === "block" ? ["atk"] : ["atk", "def"],
+        hitOn:    (defCategory === "block" ? ["atk"] : ["atk", "def"]).filter(side => !noDamageBySide[side]),
         startDice: (side) => ClashManager._showDiceEach([
           { roll: _rollsFx[side], actor: side === "atk" ? atkActor : defActor },
         ]),
         // 各方"当当当"结算完，紧接着就打出自己的击退
         onSideDone: async (side) => {
+          if (noDamageBySide[side]) return;
           if (side === "atk") {
             // 反击：进攻方照常把守方打退；格挡：挡住了就不推，没挡住才推
             if (defCategory === "block" && _atkEffFx <= _defEffFx) {
@@ -3936,14 +3957,14 @@ export class ClashManager {
       await ClashManager._applyActivitiesAndEquip(defItem,  "拼点胜利", defCtx);
       await ClashManager._applyActivitiesAndEquip(atkItem,  "拼点失败", atkCtx);
       // 双方互相命中（攻方命中守方 + 守方反击命中攻方）
-      await ClashManager._applyActivitiesAndEquip(atkItem,  "命中时", atkCtx);
-      await ClashManager._applyActivitiesAndEquip(defItem,  "命中时", defCtx);
+      if (!noDamageBySide.atk) await ClashManager._applyActivitiesAndEquip(atkItem, "命中时", atkCtx);
+      if (!noDamageBySide.def) await ClashManager._applyActivitiesAndEquip(defItem, "命中时", defCtx);
       await ClashManager._applyActivitiesAndEquip(atkItem,  "攻击后", atkCtx);
       await ClashManager._applyActivitiesAndEquip(defItem,  "攻击后", defCtx);
       await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
-      await ClashManager._resolveDirectCounter(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId);
+      await ClashManager._resolveDirectCounter(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide);
       // 结算过程中的零散承受（追击、追加伤害、引爆…）排在结算卡**之后**发，
       // 否则聊天里会先冒出两张【承受结算】、再出【反击】，读起来是倒的
       await ClashManager._flushExtraDmg();
@@ -3955,13 +3976,13 @@ export class ClashManager {
     }
     if (defCategory === "block") {
       // 格挡：攻方命中守方（守方未命中攻方）
-      await ClashManager._applyActivitiesAndEquip(atkItem,  "命中时", atkCtx);
+      if (!noDamageBySide.atk) await ClashManager._applyActivitiesAndEquip(atkItem, "命中时", atkCtx);
       await ClashManager._applyActivitiesAndEquip(atkItem,  "攻击后", atkCtx);
       await ClashManager._applyActivitiesAndEquip(defItem,  "攻击后", defCtx);
       await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
-      await ClashManager._resolveDirectBlock(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId);
+      await ClashManager._resolveDirectBlock(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide.atk);
       await ClashManager._flushExtraDmg();
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -3981,20 +4002,20 @@ export class ClashManager {
         atkDiceType: _diceTypeFx.atk, defDiceType: _diceTypeFx.def,
         noBreak: true,
         // 闪避失败（攻击方胜）才有命中声
-        hitSfx: atkEffFx > defEffFx,
+        hitSfx: atkEffFx > defEffFx && !atkCtx.noDamage,
         startDice: () => ClashManager._showDiceEach([
           { roll: atkRollFx, actor: atkActor },
           { roll: defRollFx, actor: defActor },
         ]),
       });
       // 闪避成功不击退；没闪过才被推开一次，且攻方不追击
-      if (atkEffFx > defEffFx) {
+      if (atkEffFx > defEffFx && !atkCtx.noDamage) {
         await _hit(atkActor, defActor, atkItem, "dodge");
         await ClashKnockback.repel({
           winner: atkActor, loser: defActor, winScore: atkEffFx, chase: false,
           onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: atkCtx._actMsgs }),
         });
-      } else {
+      } else if (atkEffFx <= defEffFx) {
         await ClashVFX.broadcastReaction(atkActor, defActor, "dodge", ClashKnockback.weaponRangeOf(atkActor).ranged);
       }
     }
@@ -4021,7 +4042,7 @@ export class ClashManager {
     const finalInitFlags = { ...effectiveInitFlags, rollTotal: atkFinalTotal };
 
     const resolution = ClashManager._computeResolution({
-      comboBonus: _comboBonus, forcedAtkWins: _forcedAtkWins,
+      comboBonus: _comboBonus, forcedAtkWins: _forcedAtkWins, noDamageBySide,
       atkActor,    atkTotal:    atkFinalTotal,   atkFormula:  atkFinalFormula,
       atkItemName: initFlags.itemName, atkItemImg: initFlags.itemImg,
       atkCategory: initFlags.category ?? "",           atkSinType:  initFlags.sinType ?? "",
@@ -4032,7 +4053,8 @@ export class ClashManager {
     });
 
     // 与结算卡共用同一个结果，不能再调用一次 _computeResolution（会重新判定暴击）。
-    if (!resolution.dodgeWin) {
+    const hit = !resolution.dodgeWin && !resolution.noDamage;
+    if (hit) {
       await ClashTotalFX.damage({ [resolution.atkWins ? "atk" : "def"]: resolution.finalDamage }, totalFxId);
     }
     // 呼吸暴击触发：层数-1
@@ -4054,7 +4076,7 @@ export class ClashManager {
           _unbreakableCounterArgs = [defItem, defActor, atkActor, defCtx];
         }
         // 命中（攻击方对防守方造成伤害）
-        if (!dodgeWin) {
+        if (hit) {
           await ClashManager._applyActivitiesAndEquip(atkItem, "命中时", atkCtx);
           if (breatheCrit) {
             await ClashManager._applyActivitiesAndEquip(atkItem, "暴击命中时", atkCtx);
@@ -4071,7 +4093,7 @@ export class ClashManager {
           _unbreakableCounterArgs = [atkItem, atkActor, defActor, atkCtx];
         }
         // 防守方命中攻击方（闪避胜利不造成伤害，其余胜利均命中）
-        if (!dodgeWin) {
+        if (hit) {
           await ClashManager._applyActivitiesAndEquip(defItem, "命中时", defCtx);
           // 攻击方受到伤害（技能 + 装备格物品）
           await ClashManager._dispatchTakeDamage(atkItem, atkActor, defActor, atkCtx, _takeEffectRows);
@@ -4272,8 +4294,9 @@ export class ClashManager {
         `${defBroke ? "，无币 -3" : ""}）`);
 
       const decisive = aEff !== dEff && (aEff > dEff ? fails.def >= apOf(defActor) : fails.atk >= apOf(atkActor));
+      const noDamage = !!(aEff > dEff ? atkCtx.noDamage : defCtx.noDamage);
       await ClashTotalFX.play({
-        panels, lost: { ...fails }, decisive,
+        panels, lost: { ...fails }, decisive, noDamage,
         atkParts: aParts, defParts: dParts,
         rerollSides: exchanges === 1 ? rerollSides : [],
         // 硬币 = 行动币：还能重投几次
@@ -4308,7 +4331,8 @@ export class ClashManager {
         loser:  atkWon ? defActor : atkActor,
         winScore: Math.max(aEff, dEff),
         chase: true,
-        onWallHit: (actor) => ClashManager._wallSeismicBlast(actor,
+        // 保留交锋击退，空弹不能借撞墙引爆目标的震颤。
+        onWallHit: noDamage ? null : (actor) => ClashManager._wallSeismicBlast(actor,
           { attacker: atkWon ? atkActor : defActor, bucket: atkCtx._actMsgs }),
       });
 
@@ -4341,7 +4365,8 @@ export class ClashManager {
 
     // 胜负已定 → 单独为胜方演一次【伤害计算】：点数与决胜那次一致，不重掷，
     // 但这一掷会真的把骰子摆出来（DiceSoNice）
-    if (winSide) {
+    const winCtx = winSide === "atk" ? atkCtx : defCtx;
+    if (winSide && !winCtx.noDamage) {
       const winActor = winSide === "atk" ? atkActor : defActor;
       totalFxId = await ClashTotalFX.playSolo({
         panel: panels[winSide], side: winSide, parts: winParts, label: ClashTotalFX.LABEL_DAMAGE,
@@ -4373,7 +4398,7 @@ export class ClashManager {
   static _computeResolution({ atkActor, atkTotal, atkFormula, atkItemName, atkItemImg, atkCategory, atkSinType,
                                defActor, defTotal, defFormula, defItemName, defItemImg, defCategory, defSinType,
                                atkCounterType = "", defCounterType = "",
-                               comboBonus = 0, forcedAtkWins = null }) {
+                               comboBonus = 0, forcedAtkWins = null, noDamageBySide = {} }) {
 
     // ── 技能分类分组 ──────────────────────────────────────────────────────
     // 守备技能（全部）→ 使用忍耐/破绽调整骰数
@@ -4431,6 +4456,7 @@ export class ClashManager {
         : atkEffective >= defEffective;
     const winner   = atkWins ? atkActor : defActor;
     const loser    = atkWins ? defActor : atkActor;
+    const noDamage = !!noDamageBySide[atkWins ? "atk" : "def"];
     // 连击奖励：本次对抗内每拼点 3 次 +1 最终威力，对抗结束时一次性加给胜方
     const winScore = (atkWins ? atkEffective : defEffective) + (comboBonus || 0);
     const winCat   = atkWins ? atkCategory  : defCategory;
@@ -4439,7 +4465,7 @@ export class ClashManager {
     // ── 呼吸（breathing）：命中方判定暴击（在抗性计算之前） ──────────────
     // 暴击判定先于抗性，critMult 作为额外倍率参与 winScore 计算，
     // 触发时层数-1 由调用方执行
-    const breatheBuff = ClashManager._getBuff(winner, "breathing");
+    const breatheBuff = noDamage ? null : ClashManager._getBuff(winner, "breathing");
     let   breatheCrit = false;
     let   critMult    = 1.0;
     if (breatheBuff && breatheBuff.stacks > 0) {
@@ -4473,7 +4499,7 @@ export class ClashManager {
     const dodgeWin  = defCategory === "dodge" && !atkWins;
 
     let finalDamage;
-    if (dodgeWin) {
+    if (dodgeWin || noDamage) {
       finalDamage = 0;
     } else if (defCategory === "clashBlock") {
       if (!atkWins) {
@@ -4510,7 +4536,9 @@ export class ClashManager {
 
 
 
-    if (dodgeWin && atkEffective === defEffective) {
+    if (noDamage) {
+      notes.push(`${winner?.name ?? "?"} 获胜，本骰不造成伤害，跳过命中`);
+    } else if (dodgeWin && atkEffective === defEffective) {
       notes.push(`平局 → ${defActor?.name ?? "?"} 闪避成功（无伤害）`);
     } else {
       notes.push(`${winner?.name ?? "?"} 获胜，${loserName} 败北`);
@@ -4559,7 +4587,7 @@ export class ClashManager {
       atkTotal: atkEffective, defTotal: defEffective, winScore,
       atkItemName, atkItemImg, atkFormula, atkActor,
       defItemName, defItemImg, defFormula, defActor,
-      finalDamage, notes, breatheCrit, dodgeWin, defCategory,
+      finalDamage, notes, breatheCrit, dodgeWin, defCategory, noDamage,
     };
   }
 
@@ -4626,7 +4654,7 @@ export class ClashManager {
     // 【结算结果】把它们落地
     const ubDmg             = ubCounter?.finalDmg ?? 0;
     const _extraDmg         = ClashManager._takeExtraDmg();
-    const noTake            = (isDodgeWin || isClashBlockWin) && ubDmg <= 0 && !_extraDmg;
+    const noTake            = (res.noDamage || isDodgeWin || isClashBlockWin) && ubDmg <= 0 && !_extraDmg;
 
     const atkTotalStyle = atkWins
       ? "font-size:2rem;font-weight:bold;color:#E8C9A2;"
@@ -4647,7 +4675,7 @@ export class ClashManager {
     // 容量扩散信息：谁打出伤害就带谁的攻击容量。
     // 攻击方获胜 → 用攻击技能；反击/可拼点反击获胜 → 用守备技能（守备技能同样有攻击容量）。
     const isCounterWin = !atkWins && (defCat === "counter" || defCat === "clashCounter");
-    const weightSpread = atkWins ? {
+    const weightSpread = res.noDamage ? null : atkWins ? {
       attackerId: atkActor?.id      ?? "",
       rollTotal:  initFlags.rollTotal ?? 0,
       category:   initFlags.category  ?? "",
@@ -4675,7 +4703,7 @@ export class ClashManager {
     const isGM = game.user?.isGM ?? false;
     const takeSection = noTake
         ? `<div style="padding:4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-             <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">✓ 防守成功，无伤害</span>
+             <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">${res.noDamage ? "本骰不造成伤害" : "✓ 防守成功，无伤害"}</span>
              ${isGM ? `<button class="clash-btn-redo lc-btn dim"
                        style="margin-left:auto;height:30px;padding:0 14px;background:#241B12;color:#9A8462;
                               border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
@@ -5372,13 +5400,13 @@ export class ClashManager {
       }
     }
 
-    // [命中时]：承受始终命中
-    await ClashManager._applyActivitiesAndEquip(atkItem2, "命中时", atkCtx2);
+    const noDamage = !!atkCtx2.noDamage;
+    if (!noDamage) await ClashManager._applyActivitiesAndEquip(atkItem2, "命中时", atkCtx2);
 
     // 【呼吸法】暴击：本体就是 [命中时] 的判定，[暴击命中时] 是它的衍生。
     // 判定必须在伤害计算之前——暴击倍率要和拼点路径一样参与最终伤害。
     let critMult2 = 1.0;
-    const breatheBuff2 = atkActor ? ClashManager._getBuff(atkActor, "breathing") : null;
+    const breatheBuff2 = !noDamage && atkActor ? ClashManager._getBuff(atkActor, "breathing") : null;
     if (breatheBuff2 && (breatheBuff2.stacks ?? 0) > 0
         && Math.random() < (breatheBuff2.intensity ?? 1) * 0.05) {
       critMult2 = 1.5;
@@ -5422,7 +5450,7 @@ export class ClashManager {
     const sinMult  = ClashManager._parseResistance(sinResStr);
 
     // ── 最终伤害 ──────────────────────────────────────────────────────────
-    const finalDamage = Math.max(0, Math.round(adjustedAtk * physMult * sinMult));
+    const finalDamage = noDamage ? 0 : Math.max(0, Math.round(adjustedAtk * physMult * sinMult));
 
     // ── 逐步结算说明 ──────────────────────────────────────────────────────
     const calcNotes = [];
@@ -5451,32 +5479,36 @@ export class ClashManager {
       calcNotes.push(`【呼吸法】暴击 ×1.5：${prev} → ${step}`);
     }
 
-    if (fragile > 0 || guard > 0) {
-      const prev = step;
-      step = adjustedAtk;
-      const parts = [];
-      if (fragile > 0) parts.push(`易损+${fragile}`);
-      if (guard   > 0) parts.push(`守护-${guard}`);
-      calcNotes.push(`${parts.join("，")}：${prev} → ${step}`);
+    if (noDamage) {
+      calcNotes.push("本骰不造成伤害，跳过命中");
+    } else {
+      if (fragile > 0 || guard > 0) {
+        const prev = step;
+        step = adjustedAtk;
+        const parts = [];
+        if (fragile > 0) parts.push(`易损+${fragile}`);
+        if (guard   > 0) parts.push(`守护-${guard}`);
+        calcNotes.push(`${parts.join("，")}：${prev} → ${step}`);
+      }
+
+      if (physMult !== 1.0 || sinMult !== 1.0) {
+        const resParts = [];
+        if (physMult !== 1.0) resParts.push(`${PHYS_LABELS[category] ?? category}抗性${physResStr}`);
+        if (sinMult  !== 1.0) resParts.push(`${SIN_LABELS[sinType]  ?? sinType}罪孽抗性${sinResStr}`);
+        calcNotes.push(`${resParts.join(" × ")}：${step} → ${finalDamage}`);
+      }
+
+      // [受到伤害时]：承受方受伤（技能 + 装备格物品 + BUFF 的 onTakeDamage）
+      await ClashManager._dispatchTakeDamage(atkItem2, baseActor, atkActor, defCtx2, _takeEffectRows2);
+
+      // 单方面攻击（承受）：不拼点，只把对方打退一次，攻击方不追击
+      await ClashTotalFX.damage({ atk: finalDamage }, totalFxId);
+      await ClashManager._strikeVfx(atkActor, baseActor, atkItem2);
+      await ClashKnockback.repel({
+        winner: atkActor, loser: baseActor, winScore: step, chase: false,
+        onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: _actMsgs2 }),
+      });
     }
-
-    if (physMult !== 1.0 || sinMult !== 1.0) {
-      const resParts = [];
-      if (physMult !== 1.0) resParts.push(`${PHYS_LABELS[category] ?? category}抗性${physResStr}`);
-      if (sinMult  !== 1.0) resParts.push(`${SIN_LABELS[sinType]  ?? sinType}罪孽抗性${sinResStr}`);
-      calcNotes.push(`${resParts.join(" × ")}：${step} → ${finalDamage}`);
-    }
-
-    // [受到伤害时]：承受方受伤（技能 + 装备格物品 + BUFF 的 onTakeDamage）
-    await ClashManager._dispatchTakeDamage(atkItem2, baseActor, atkActor, defCtx2, _takeEffectRows2);
-
-    // 单方面攻击（承受）：不拼点，只把对方打退一次，攻击方不追击
-    await ClashTotalFX.damage({ atk: finalDamage }, totalFxId);
-    await ClashManager._strikeVfx(atkActor, baseActor, atkItem2);
-    await ClashKnockback.repel({
-      winner: atkActor, loser: baseActor, winScore: step, chase: false,
-      onWallHit: (a) => ClashManager._wallSeismicBlast(a, { attacker: atkActor, bucket: _actMsgs2 }),
-    });
 
     // 攻击容量得在还原临时改动**之前**取——[攻击前] 的 weightAdj 写在 item 上，
     // _restoreAllItemMods 一跑就被还原了，再读就永远是宣言时的旧值，
@@ -5495,9 +5527,9 @@ export class ClashManager {
       actMsgs: _actMsgs2, takeEffects: _takeEffectRows2,
       scoreRows: { atkLv, defLv, roll: finalRollTotal, lvBonus, mod: atkDiceMod },
       atkActor, defActor: baseActor, item: atkItem2,
-      finalDamage, calcNotes,
+      finalDamage, calcNotes, noDamage,
       initFlags: { ...initFlags, weight: atkWeightCur2 },
-      weightSpread: atkWeightCur2 >= 2 ? {
+      weightSpread: !noDamage && atkWeightCur2 >= 2 ? {
         attackerId: atkActor?.id     ?? "",
         rollTotal:  initFlags.rollTotal ?? 0,
         category:   initFlags.category  ?? "",
@@ -5547,15 +5579,34 @@ export class ClashManager {
       </div>`;
   }
 
+  // 单方面攻击、反击共用。没有主伤害时，独立的追加伤害仍需结算。
+  // 没有按钮时当场结算流血，其他队列由调用方在发卡后照常清空。
+  static async _directSettlement(noDamage) {
+    const extraDmg = ClashManager._takeExtraDmg();
+    const noTake = noDamage && !extraDmg;
+    const bleed = ClashManager._takeBleedBuf();
+    if (noTake) await ClashManager.settleBleedNow(bleed);
+    return {
+      noTake,
+      flags: {
+        extraDmg,
+        bleedMsgs: noTake ? [] : bleed,
+        reactionCheck: noTake ? null : ClashManager._takeReactionCheck(),
+        skillLaunches: noTake ? null : ClashManager._takeSkillLaunches(),
+      },
+    };
+  }
+
   /**
    * 单方面攻击卡：在【发起对抗】阶段直接点【承受】走的就是这条路。
    * 结构与拼点对抗卡一致，只是没有对手那一侧，也没有胜负——
    * 头像标题 → 技能 → 结算数字 → 详细信息 → 结算结果 / 重新骰掷。
    */
-  static async _sendDirectTakeMsg({ atkActor, defActor, item, finalDamage,
+  static async _sendDirectTakeMsg({ atkActor, defActor, item, finalDamage, noDamage = false,
                                     calcNotes = [], initFlags = {}, weightSpread = null,
                                     actMsgs = [], takeEffects = [], scoreRows = null }) {
     const isGM = game.user?.isGM ?? false;
+    const settlement = await ClashManager._directSettlement(noDamage);
     const img  = item?.img ?? initFlags.itemImg ?? "";
     const name = item?.name ?? initFlags.itemName ?? "技能";
     const sys  = item?.system ?? {};
@@ -5591,13 +5642,13 @@ export class ClashManager {
 
         ${ClashManager._goldDivider()}
         <div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-          <button class="clash-btn-settle lc-btn primary"
+          ${settlement.noTake ? '<span>本骰不造成伤害</span>' : `<button class="clash-btn-settle lc-btn primary"
                   data-target-actor-id="${defActor?.id ?? ""}"
                   data-damage="${finalDamage}"
                   style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
                          border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
             结算结果
-          </button>
+          </button>`}
           ${isGM ? `<button class="clash-btn-redo lc-btn dim"
                     style="height:30px;padding:0 14px;background:#241B12;color:#9A8462;
                            border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
@@ -5615,10 +5666,7 @@ export class ClashManager {
           damage:        finalDamage,
           takeEffects,
           weightSpread,
-          bleedMsgs:     ClashManager._takeBleedBuf(),
-          reactionCheck: ClashManager._takeReactionCheck(),
-          skillLaunches: ClashManager._takeSkillLaunches(),
-          extraDmg:      ClashManager._takeExtraDmg(),
+          ...settlement.flags,
           directRedo:    { initFlags },
         },
       },
@@ -6110,7 +6158,7 @@ export class ClashManager {
    *            calcNotes:string[], breatheCrit:boolean}|null}
    */
   static async _computeUnbreakableCounter(loserItem, loserActor, targetActor, loserCtx) {
-    if (!loserItem || loserItem.system?.diceType !== "unbreakable") return null;
+    if (loserCtx?.noDamage || !loserItem || loserItem.system?.diceType !== "unbreakable") return null;
     if (!loserActor || !targetActor) return null;
 
     // 解析技能公式，提取骰数（N）和基础值（B）
@@ -6188,6 +6236,8 @@ export class ClashManager {
   /* ─── 阶段七：承受结算（应用伤害 + 发送聊天框） ─────────────────────── */
 
   static async handleApplyDamage(targetActorId, damage, takeEffects = [], attackerId = "", hit = {}) {
+    // 反击卡的两份伤害独立结算。正常命中但被减免到 0 的仍走原流程。
+    if (hit?.noDamage) return;
     // 优先使用 flags 记录的 base actor（更新后 linked tokens 自动同步）
     const baseActor = game.actors.get(targetActorId);
     const selToken  = canvas.tokens?.controlled?.[0];
@@ -6594,7 +6644,7 @@ export class ClashManager {
    * - 防守方（使用反击技能）受到攻击方有效骰数×抗性的伤害
    * - 攻击方受到防守方有效骰数×罪孽抗性的反击伤害
    */
-  static async _resolveDirectCounter(atkActor, defActor, initFlags, defItem, defRoll, defFormula, actMsgs = [], totalFxId) {
+  static async _resolveDirectCounter(atkActor, defActor, initFlags, defItem, defRoll, defFormula, actMsgs = [], totalFxId, noDamageBySide = {}) {
     const atkCategory = initFlags.category ?? "";
     const atkSinType  = initFlags.sinType  ?? "";
     const defSinType  = defItem.system?.sinType ?? "";
@@ -6644,9 +6694,14 @@ export class ClashManager {
     const adjAtkEff     = Math.max(0, atkEffective + defFragile - defGuard);
     const adjDefEff     = Math.max(0, defEffective + atkFragile - atkGuard);
 
-    const damageToDefActor = Math.max(0, Math.round(adjAtkEff * atkPhysMult * atkSinMult));
-    const damageToAtkActor = Math.max(0, Math.round(adjDefEff * defSinMult));
-    await ClashTotalFX.damage({ atk: damageToDefActor, def: damageToAtkActor }, totalFxId);
+    const damageToDefActor = noDamageBySide.atk ? 0 : Math.max(0, Math.round(adjAtkEff * atkPhysMult * atkSinMult));
+    const damageToAtkActor = noDamageBySide.def ? 0 : Math.max(0, Math.round(adjDefEff * defSinMult));
+    const totals = {};
+    if (!noDamageBySide.atk) totals.atk = damageToDefActor;
+    if (!noDamageBySide.def) totals.def = damageToAtkActor;
+    const bothBlocked = noDamageBySide.atk && noDamageBySide.def;
+    if (!bothBlocked) await ClashTotalFX.damage(totals, totalFxId);
+    const settlement = await ClashManager._directSettlement(bothBlocked);
 
     // ── 说明文字 ─────────────────────────────────────────────────────────
     const atkModStr = (() => {
@@ -6685,8 +6740,8 @@ export class ClashManager {
     const noteLines = [
       `${atkActor?.name ?? "?"}（攻击）：${initFlags.formula?.toUpperCase() ?? ""}=${initFlags.rollTotal}${atkModStr}`,
       `${defActor?.name ?? "?"}（反击）：${defFormula?.toUpperCase() ?? ""}=${defRoll.total}${defModStr}`,
-      `${defActor?.name ?? "?"} 受到 ${damageToDefActor} 点伤害${defFGStr}${defResNote}`,
-      `${atkActor?.name ?? "?"} 受到反击 ${damageToAtkActor} 点伤害${atkFGStr}${atkResNote}`,
+      noDamageBySide.atk ? "攻击方本骰不造成伤害" : `${defActor?.name ?? "?"} 受到 ${damageToDefActor} 点伤害${defFGStr}${defResNote}`,
+      noDamageBySide.def ? "反击方本骰不造成伤害" : `${atkActor?.name ?? "?"} 受到反击 ${damageToAtkActor} 点伤害${atkFGStr}${atkResNote}`,
     ];
     if (atkLvBonus > 0) noteLines.push(`（攻击方等级 ${atkLv} vs 防守方等级 ${defLv}，等级差 ${atkLv - defLv}，+${atkLvBonus}）`);
     if (defLvBonus > 0) noteLines.push(`（防守方等级 ${defLv} vs 攻击方等级 ${atkLv}，等级差 ${defLv - atkLv}，反击+${defLvBonus}）`);
@@ -6733,11 +6788,11 @@ export class ClashManager {
         </div>` : ""}
         ${ClashManager._goldDivider()}
         <div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-          <button class="clash-btn-settle lc-btn primary"
+          ${settlement.noTake ? '<span>本骰不造成伤害</span>' : `<button class="clash-btn-settle lc-btn primary"
                   style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
                          border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
             结算结果
-          </button>
+          </button>`}
           ${(game.user?.isGM ?? false) ? `<button class="clash-btn-redo lc-btn dim"
                     style="height:30px;padding:0 14px;background:#241B12;color:#9A8462;
                            border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
@@ -6754,12 +6809,9 @@ export class ClashManager {
           atkActorId:     atkActor?.id ?? "",
           damageToDefActor,
           damageToAtkActor,
-          hitDef: { category: atkCategory, sinType: atkSinType },
-          hitAtk: { category: defItem.system?.counterType ?? "", sinType: defSinType },
-          bleedMsgs:      ClashManager._takeBleedBuf(),
-          reactionCheck:  ClashManager._takeReactionCheck(),
-          skillLaunches:  ClashManager._takeSkillLaunches(),
-          extraDmg:       ClashManager._takeExtraDmg(),
+          hitDef: { noDamage: !!noDamageBySide.atk, category: atkCategory, sinType: atkSinType },
+          hitAtk: { noDamage: !!noDamageBySide.def, category: defItem.system?.counterType ?? "", sinType: defSinType },
+          ...settlement.flags,
           // 整局重掷（仅 GM）：与拼点对抗卡同一套
           redoData: {
             defActorId: defActor?.id ?? "",
@@ -6779,7 +6831,7 @@ export class ClashManager {
    * 含 BUFF（强壮/忍耐/破绽）和攻防等级差值。
    * 最终伤害 = max(0, round(atkEffective × 抗性) − defEffective + 易损 - 守护)
    */
-  static async _resolveDirectBlock(atkActor, defActor, initFlags, defItem, defRoll, defFormula, actMsgs = [], totalFxId) {
+  static async _resolveDirectBlock(atkActor, defActor, initFlags, defItem, defRoll, defFormula, actMsgs = [], totalFxId, noDamage = false) {
     const atkCategory = initFlags.category ?? "";
     const atkSinType  = initFlags.sinType  ?? "";
     const PHYS_CATS   = ["slash", "blunt", "pierce"];
@@ -6826,8 +6878,8 @@ export class ClashManager {
     const rawDamage    = Math.round(adjustedAtk * atkPhysMult * atkSinMult);
     // 格挡改为先给自己叠等同于格挡骰数的【护盾】，再由攻击方结算完整伤害：
     // 护盾在承受结算里逐点抵挡，用不完的部分会留到后面继续挡
-    const finalDamage  = Math.max(0, rawDamage);
-    await ClashTotalFX.damage({ atk: finalDamage }, totalFxId);
+    const finalDamage  = noDamage ? 0 : Math.max(0, rawDamage);
+    if (!noDamage) await ClashTotalFX.damage({ atk: finalDamage }, totalFxId);
     if (defEffective > 0) await ClashManager._addBuff(defActor, "shield", 0, defEffective);
 
     // ── 说明文字 ─────────────────────────────────────────────────────────
@@ -6861,7 +6913,7 @@ export class ClashManager {
       `${atkActor?.name ?? "?"}：${initFlags.formula?.toUpperCase() ?? ""}=${initFlags.rollTotal}${atkModStr}${fragileGuardStr}`,
       `${defActor?.name ?? "?"} 格挡：${defFormula?.toUpperCase() ?? ""}=${defRoll.total}${defModStr}`,
       `${defActor?.name ?? "?"} 获得 <strong>${defEffective}</strong> 层【护盾】`,
-      `伤害 ${adjustedAtk}${resNote} → ${rawDamage} 点（由【护盾】逐点抵挡，未挡下的部分才会扣血）`,
+      noDamage ? "攻击方本骰不造成伤害" : `伤害 ${adjustedAtk}${resNote} → ${rawDamage} 点（由【护盾】逐点抵挡，未挡下的部分才会扣血）`,
     ];
     if (atkLvBonus > 0) notes.push(`（攻击方等级 ${atkLv} vs 防守方等级 ${defLv}，等级差 ${atkLv - defLv}，+${atkLvBonus}）`);
     if (defLvBonus > 0) notes.push(`（防守方等级 ${defLv} vs 攻击方等级 ${atkLv}，等级差 ${defLv - atkLv}，格挡+${defLvBonus}）`);
@@ -6904,7 +6956,7 @@ export class ClashManager {
         <div style="height:30px;"></div>
         <div style="font-size:.8rem;color:#9A8462;line-height:1.7;margin:0 0 4px;">
           ${notes.map(n => `<div>${ClashManager._hlDamage(n)}</div>`).join("")}
-          ${defEffective >= rawDamage ? `<div style="color:#6EE06E;font-weight:bold;">✓ 护盾足以挡下本次伤害！</div>` : ""}
+          ${!noDamage && defEffective >= rawDamage ? `<div style="color:#6EE06E;font-weight:bold;">✓ 护盾足以挡下本次伤害！</div>` : ""}
         </div>
         ${ClashManager._goldDivider()}
         ${finalDamage > 0
@@ -6918,7 +6970,7 @@ export class ClashManager {
                </button>
              </div>`
           : `<div style="padding:4px 0;">
-               <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">✓ 格挡成功，无伤害</span>
+               <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">${noDamage ? "护盾保留" : "✓ 格挡成功，无伤害"}</span>
              </div>`}
       </div>`;
 
@@ -6982,7 +7034,17 @@ export class ClashManager {
       if ((pre.stacks    ?? 0) > 0) q.push(`${pre.stacks} 层`);
       return `${who}拥有${q.length ? ` ${q.join("／")}` : ""}【${bn}】`;
     }
-    if (t === "noBuff")      return `${who}未拥有【${bn}】`;
+    if (t === "noBuff") {
+      if (pre.intensity > 0 || pre.stacks > 1) {
+        const thresholds = [];
+        if (pre.intensity > 0) thresholds.push(`${pre.intensity} 级`);
+        if (pre.stacks > 0) thresholds.push(`${pre.stacks} 层`);
+        return `${who}的【${bn}】未达到 ${thresholds.join("／")}`;
+      }
+      return `${who}未拥有【${bn}】`;
+    }
+    if (t === "sinResource") return `${ClashManager._sinLabel(pre.sinType)}资源 ${cmp} ${pre.value ?? 0} 点`;
+    if (t === "fieldResource") return `场地【${pre.fieldName}】 ${cmp} ${pre.stacks ?? 0} 层`;
     if (t === "perN") {
       const ns  = ClashManager._preBuffKeys(pre).map(k => ClashManager._buffLabel(k));
       const lbl = ns.length > 1 ? `${ns.map(n => `【${n}】`).join("与")}之和`
