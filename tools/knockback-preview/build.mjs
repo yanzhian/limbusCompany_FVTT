@@ -70,6 +70,7 @@ const script = [
   inline('motion.mjs'),
   inline('../../module/vendor/omggif-reader.mjs'),
   inline('../../module/helpers/action-gif.mjs'),
+  inline('../../module/helpers/buff-media.mjs'),
   inline('actions.mjs'),
   inline('figures.mjs'),
   inline('library.mjs'),

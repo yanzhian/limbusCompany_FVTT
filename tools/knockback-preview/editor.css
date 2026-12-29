@@ -181,7 +181,7 @@
   display: none;
 }
 #wardrobe #add-attack {
-  flex: none;
+  flex: 1;
   height: 41px;
   color: #ffda91;
 }
@@ -625,3 +625,59 @@ header nav button {
 #wardrobe .art-editor > :not(.art-stage) {
   flex-shrink: 0;
 }
+
+.pose-add, #buff-tools, #buff-tools label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#wardrobe .pose-add button {
+  flex: 1;
+  padding: 0 6px;
+  font-size: 14px;
+  height: 40px;
+}
+#wardrobe #add-buff { color: #ffce82; }
+#buff-tools {
+  color: #e6c398;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+#buff-tools label:first-child { flex: 1; white-space: nowrap; }
+#buff-tools input, #buff-tools select {
+  background: #241b14;
+  color: #ffdda4;
+  height: 32px;
+  border: 1px solid #74512d;
+  border-radius: 2px;
+  padding: 0 8px;
+  font: inherit;
+}
+#buff-tools input:focus, #buff-tools select:focus { outline: 1px solid #ffc269; }
+#buff-name { flex: 1; width: 130px; }
+#buff-stacks { width: 62px; text-align: center; }
+#wardrobe #delete-buff { color: #ffad91; }
+#buff-state {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  padding: 4px 10px;
+  color: #e6c398;
+  background: #180f09c9;
+  box-shadow: inset 2px 0 #ac8151;
+  pointer-events: none;
+  font-size: 13px;
+}
+#buff-state.ready { color: #ffe099; box-shadow: inset 2px 0 #ffbf50; }
+#pose-list .effect-pick .effect-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  flex: none;
+  color: #f4bc6d;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.effect-mark img { width: 33px; height: 33px; object-fit: contain; }
+.effect-pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effect-pick small { flex: none; }

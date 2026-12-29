@@ -6,8 +6,8 @@ export function gifSpeed(value) {
 }
 
 // Keep only the composited frame and disposal buffer, even for long animations.
-export async function loadActionGif(src) {
-  const response = await fetch(src);
+export async function loadActionGif(src, signal) {
+  const response = await fetch(src, { signal });
   if (!response.ok) throw Error("无法读取 GIF");
   const reader = new GifReader(new Uint8Array(await response.arrayBuffer()));
   const { width, height } = reader;

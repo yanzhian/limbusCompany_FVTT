@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readBuffEffects } from "../module/helpers/buff-media.mjs";
+import { currentBuffStacks } from "../module/helpers/token-buff-effects.mjs";
 import { TokenActions, actionSet, actionSlot } from "../module/helpers/token-actions.mjs";
 import { ClashKnockback } from "../module/helpers/knockback.mjs";
 import { ClashTotalFX } from "../module/helpers/clash-total-fx.mjs";
@@ -463,4 +465,120 @@ test("上下对抗沿用原来的左右朝向，斜向对抗看目标，击退�
   tick(200);
   hooks.refreshToken(b);
   assert.equal(b.mesh.scale.x, -1);
+});
+
+test("BUFF 特效配置兼容旧动作，限制格式与正整数门槛，不序列化预览播放器", () => {
+  const row = { source: "worlds/团/心.webm", buff: "charge", stacks: 5 };
+  assert.deepEqual(readBuffEffects(), []);
+  assert.deepEqual(readBuffEffects([{ ...row, image: {} }]), [
+    { ...row, behind: true, scale: 100, x: 0, y: 0, flip: false, speed: 1 },
+  ]);
+  for (const source of ["/fx.GIF?t=2", "http://localhost:30000/worlds/团/心.webm", "data:video/webm;base64,YWJj"]) {
+    const parsed = readBuffEffects([{ ...row, source, speed: 1.5, behind: false }]);
+    assert.deepEqual(readBuffEffects(JSON.parse(JSON.stringify(parsed))), parsed);
+  }
+  for (const invalid of [
+    { buff: "  " }, { stacks: 0 }, { stacks: 1.2 }, { speed: 5 }, { behind: "false" },
+    { source: "fx.png" }, { source: "javascript:bad.gif" }, { source: "data:text/html;base64,YWJj" },
+  ]) assert.throws(() => readBuffEffects([{ ...row, ...invalid }]), /BUFF 特效 1/);
+});
+
+test("BUFF 特效只读取已生效层数，支持中文名和带标点的自定义状态", () => {
+  const buffs = [
+    { type: "charge", stacks: 4, potency: 20, whenAdded: "延续回合" },
+    { type: "charge", stacks: 8, whenAdded: "下回合" },
+    { type: "custom", name: "试验·火＋", stacks: 3 },
+  ];
+  assert.equal(currentBuffStacks(buffs, "充能"), 4);
+  assert.equal(currentBuffStacks(buffs, "charge"), 4);
+  assert.equal(currentBuffStacks(buffs, "试验·火+"), 3);
+  assert.equal(currentBuffStacks(buffs, "试验·火"), 0);
+  assert.equal(currentBuffStacks([], "charge"), 0);
+});
+
+test("BUFF 达标时循环跟随击退，加层不中断，层数下降、隐藏或场景卸载时清理", async (t) => {
+  const { a, b, tick, settings, images, writes } = setup(t);
+  const hooks = actionHooks(t);
+  const videos = [];
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, "video");
+      const video = {
+        videoHeight: 100,
+        set src(value) {
+          this.path = value;
+          queueMicrotask(() => this.onloadeddata?.());
+        },
+        play() { this.playing = true; },
+        pause() { this.playing = false; },
+        removeAttribute() { this.path = null; },
+        load() {},
+      };
+      videos.push(video);
+      return video;
+    },
+  };
+  PIXI.Texture = { from: () => ({ destroy() { this.destroyed = true; } }) };
+  t.after(() => delete globalThis.document);
+  const rule = { src: "心.webm", buff: "charge", stacks: 5, behind: true, scale: 120, x: 10, y: -20, speed: 1.5 };
+  const prototypeToken = { flags: { [ns]: { tokenActions: { buffEffects: [rule] } } } };
+  const buff = { type: "charge", stacks: 4 };
+  Object.assign(a.actor, { type: "character", prototypeToken });
+  Object.assign(b.actor, { type: "npc", prototypeToken });
+  a.actor.system.buffs = [buff, { type: "charge", stacks: 99, whenAdded: "下回合" }];
+  hooks.canvasReady();
+  assert.equal(videos.length, 0);
+  buff.stacks = 5;
+  hooks.updateActor(a.actor);
+  await settle();
+  assert.equal(images.size, 1);
+  const [fx] = images;
+  const [video] = videos;
+  assert.ok(video.playing && video.loop && video.muted);
+  assert.equal(video.playbackRate, 1.5);
+  assert.equal(fx.scale.y, 1.2);
+  assert.equal(fx.sort, -0.25);
+  assert.deepEqual([fx.position.x, fx.position.y], [160, 130]);
+  buff.stacks = 8;
+  hooks.updateActor(a.actor);
+  TokenActions.slide({ id: a.id, from: a.center, to: { x: 320, y: 150 }, kind: "hurt", ms: 300 });
+  tick(150);
+  hooks.refreshToken(a);
+  assert.ok(fx.position.x > 160);
+  assert.equal(fx.position.x, a.mesh.position.x + 10);
+  assert.equal(videos.length, 1);
+  tick(200);
+  buff.stacks = 3;
+  hooks.updateActor(a.actor);
+  assert.ok(fx.destroyed && !video.playing && !video.path);
+  assert.equal(images.size, 0);
+  b.actor.system.buffs = [{ type: "charge", stacks: 7 }];
+  b.document.flags[ns].tokenActions = { buffEffects: [{ ...rule, behind: false }] };
+  hooks.drawToken(b);
+  await settle();
+  assert.equal([...images][0].sort, 0.25);
+  b.visible = false;
+  hooks.refreshToken(b);
+  assert.equal(images.size, 0);
+  b.visible = true;
+  hooks.refreshToken(b);
+  hooks.destroyToken(b);
+  await settle();
+  assert.equal(images.size, 0);
+  assert.equal(videos.at(-1).path, null);
+  hooks.drawToken(b);
+  await settle();
+  assert.equal(images.size, 1);
+  settings.vfxLevel = "off";
+  TokenActions.refreshEffects();
+  assert.equal(images.size, 0);
+  settings.vfxLevel = "full";
+  TokenActions.refreshEffects();
+  await settle();
+  assert.equal(images.size, 1);
+  hooks.canvasTearDown();
+  assert.equal(images.size, 0);
+  assert.ok(videos.every(v => !v.playing && !v.path));
+  assert.deepEqual(writes, []);
 });

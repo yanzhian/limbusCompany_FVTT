@@ -1,4 +1,7 @@
 import { isUnit } from "../helpers/actor-types.mjs";
+import { activityCatalog } from "../activity-editor/catalog.mjs";
+import { resolveBuffMeta } from "../helpers/buff-display.mjs";
+import { currentBuffStacks } from "../helpers/token-buff-effects.mjs";
 import { actionSet, TokenActions } from "../helpers/token-actions.mjs";
 
 import { setupEditor } from "../../tools/knockback-preview/editor.mjs";
@@ -22,7 +25,7 @@ async function serverPath(source, Picker) {
     type: blob.type,
   });
   const result = await Picker.upload("data", "worlds/" + game.world.id, file, {}, { notify: false });
-  if (!result?.path) throw Error("上传失败，请检查文件上传权限或从文件选择器选择已有图片");
+  if (!result?.path) throw Error("上传失败，请检查文件上传权限或从文件选择器选择已有素材");
   return result.path;
 }
 
@@ -47,6 +50,14 @@ async function openActions(doc, actor) {
       return slot;
     }),
   );
+  const buffs = activityCatalog().buffs;
+  for (const buff of actor.system?.buffs ?? []) {
+    const { type, label, icon } = resolveBuffMeta(buff);
+    if (type && !buffs.some((b) => b.key === type)) buffs.push({ key: type, label, icon: buff.icon ? icon : "" });
+  }
+  const buffEffects = (Array.isArray(set.buffEffects) ? set.buffEffects : []).map(({ src, ...row }) => ({
+    ...baseSlot(), behind: true, ...row, source: src,
+  }));
   const mount = document.createElement("lc-token-actions");
   const root = mount.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${base.replace(":root", ":host")} ${css}
@@ -85,16 +96,22 @@ async function openActions(doc, actor) {
       box,
       name,
       unit: 2,
+      buffs,
+      buffEffects,
+      stacks: (key) => currentBuffStacks(actor.system?.buffs, key),
       close: () => mount.remove(),
-      pick(current, callback) {
+      pick(current, callback, effect) {
         new Picker({
-          type: "image",
+          type: effect ? "imagevideo" : "image",
           current: current && !current.startsWith("data:") ? current : idle,
           callback,
         }).render(true);
       },
-      async save(slots) {
-        const data = { attacks: [] };
+      async save(slots, effects) {
+        const data = { attacks: [], buffEffects: [] };
+        for (const { source, ...options } of effects) {
+          data.buffEffects.push({ ...options, src: await serverPath(source, Picker) });
+        }
         for (const [i, { image, source, ...options }] of slots.slice(1).entries()) {
           const slot = { ...options, src: await serverPath(source, Picker) };
           if (i < fixed.length) data[fixed[i]] = slot;

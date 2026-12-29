@@ -14,14 +14,25 @@
         <span>动作列表</span><button id="bulk" title="按顺序替换动作列表">批量导入</button>
       </div>
       <div id="pose-list"></div>
-      <button id="add-attack">＋ 添加攻击</button>
+      <div class="pose-add">
+        <button id="add-attack">＋ 添加攻击</button>
+        <button id="add-buff" hidden>＋ BUFF 特效</button>
+      </div>
     </div>
     <section class="art-editor">
       <div class="active-top">
         <h3 id="current-pose"></h3>
         <button id="remove-image">清空</button><button id="replace-image">选择图片</button>
       </div>
+      <div id="buff-tools" hidden>
+        <label>触发 BUFF <input id="buff-name" list="buff-options" placeholder="选择或输入名称" autocomplete="off" /></label>
+        <datalist id="buff-options"></datalist>
+        <label>≥ <input type="number" min="1" step="1" id="buff-stacks" aria-label="最低层数" /> 层</label>
+        <select id="buff-layer" aria-label="特效位置"><option value="back">角色背后</option><option value="front">角色前方</option></select>
+        <button id="delete-buff">删除特效</button>
+      </div>
       <div class="art-stage">
+        <span id="buff-state" hidden></span>
         <canvas id="pose-preview" aria-label="按住立绘拖动调整落脚位置，滚轮缩放"></canvas>
         <span class="hint">拖动定位　滚轮缩放</span>
         <button id="ghost" aria-pressed="false" title="半透明显示闲置立绘作参考">闲置对照</button>

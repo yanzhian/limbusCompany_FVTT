@@ -1,8 +1,13 @@
+import { isBuffSource, loadBuffMedia, releaseBuffMedia, readBuffEffects } from '../../module/helpers/buff-media.mjs';
 import { baseSlot, actionName, sampleSet, readSet } from './actions.mjs';
 import { paintFigure, makeSprite, serializeSet, storedSets, decodeSet } from './library.mjs';
 
-function imageData(file) {
-  if (!['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(file.type))
+function imageData(file, effect = false) {
+  if (effect) {
+    const type = /\.webm$/i.test(file.name) ? 'video/webm' : /\.gif$/i.test(file.name) ? 'image/gif' : '';
+    if (!type) throw Error('请选择 WebM 或 GIF 特效');
+    if (file.type !== type) file = file.slice(0, file.size, type);
+  } else if (!['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(file.type))
     throw Error('请选择 GIF、PNG、WebP 或 JPEG 立绘');
   return new Promise((resolve, reject) => {
     const input = new FileReader();
@@ -27,7 +32,14 @@ export function setupEditor(stage, player, host) {
     drag,
     ratio = 1,
     resume = false;
-  const active = () => sets[side][selected];
+  // 特效在列表末尾单独编号，绝不进入攻击轮换或批量立绘替换。
+  let effects = [], preview, hideIdle = false;
+  const effectIndex = (index) => index - sets[side].length;
+  const isEffect = (index = selected) => effectIndex(index) >= 0;
+  const active = () => isEffect() ? effects[effectIndex(selected)] : sets[side][selected];
+  const buffMeta = (key) => host.buffs.find((b) => b.key === key || b.label === key);
+  const buffTitle = (key) => buffMeta(key)?.label || key || '未选择 BUFF';
+  const newEffect = () => ({ ...baseSlot(), buff: '', stacks: 1, behind: true });
   const indicate = (msg, bad = false) => {
     by('pose-status').textContent = msg;
     by('pose-status').classList.toggle('alert', bad);
@@ -35,17 +47,22 @@ export function setupEditor(stage, player, host) {
   const snapValue = (n, lo = -300, hi = 300) => Math.max(lo, Math.min(hi, Math.round(n)));
   let started, raf;
   function animateGif() {
-    if (!box.open || !active()?.image?.gif) return;
-    if (active().image.gif.seek(performance.now() - started, active().speed)) showPose();
+    if (!box.open || !active()?.image) return;
+    const { video, gif } = active().image;
+    if (video || gif?.seek(performance.now() - started, active().speed)) showPose();
     raf = requestAnimationFrame(animateGif);
   }
   function speedLabel() {
     const { speed, image } = active();
-    by('gif-tools').hidden = !image?.gif || (!!host && !selected);
-    if (!image?.gif) return;
+    by('gif-tools').hidden = (!image?.gif && !image?.video) || (!!host && !selected);
+    if (by('gif-tools').hidden) return;
+    by('gif-tools').querySelector('label').textContent = image.video ? '播放速度' : 'GIF 帧速';
     by('gif-speed').value = speed;
     by('gif-rate').textContent = speed.toFixed(1) + '×';
-    by('gif-info').textContent = image.gif.count + ' 帧 · ' + Math.round(image.gif.duration / speed) + ' ms';
+    if (image.video) {
+      image.video.playbackRate = speed;
+      by('gif-info').textContent = 'WebM · ' + (image.video.duration / speed).toFixed(2) + ' 秒';
+    } else by('gif-info').textContent = image.gif.count + ' 帧 · ' + Math.round(image.gif.duration / speed) + ' ms';
   }
   by('gif-speed').oninput = (e) => {
     const now = performance.now();
@@ -64,7 +81,7 @@ export function setupEditor(stage, player, host) {
     by('pose-size').value = e.scale;
     by('scale-read').textContent = e.scale + '%';
     by('flip').setAttribute('aria-pressed', e.flip);
-    by('ghost').setAttribute('aria-pressed', compare);
+    by('ghost').setAttribute('aria-pressed', isEffect() ? !hideIdle : compare);
     for (const o of by('transform').querySelectorAll('input,button'))
       o.disabled = !e.source || (!!host && selected === 0);
   }
@@ -74,8 +91,10 @@ export function setupEditor(stage, player, host) {
       h = view.clientHeight;
     if (!w || !h) return;
     const d = Math.min(2, window.devicePixelRatio || 1);
-    view.width = Math.round(w * d);
-    view.height = Math.round(h * d);
+    if (view.width !== Math.round(w * d)) view.width = Math.round(w * d);
+    if (view.height !== Math.round(h * d)) view.height = Math.round(h * d);
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, view.width, view.height);
     const cx = w * 0.5,
       ground = h * 0.81;
     ratio = Math.min(w / 459, h / 298);
@@ -109,12 +128,27 @@ export function setupEditor(stage, player, host) {
     ctx.restore();
     const set = sets[side],
       face = side ? -1 : 1;
-    if (compare && selected !== 0) {
-      ctx.globalAlpha = 0.27;
-      paintFigure(ctx, set, 0, face);
-      ctx.globalAlpha = 1;
+    if (isEffect()) {
+      const { image, scale, x, y, flip, behind } = active();
+      const layer = () => {
+        if (!image) return;
+        ctx.save();
+        ctx.translate(x * unit, -100 + y * unit);
+        ctx.scale((flip ? -1 : 1) * scale / 100, scale / 100);
+        ctx.drawImage(image.sprite, -image.w / 2, -image.h / 2, image.w, image.h);
+        ctx.restore();
+      };
+      if (behind) layer();
+      if (!hideIdle) paintFigure(ctx, set, 0, face, performance.now() - started);
+      if (!behind) layer();
+    } else {
+      if (compare && selected !== 0) {
+        ctx.globalAlpha = 0.27;
+        paintFigure(ctx, set, 0, face);
+        ctx.globalAlpha = 1;
+      }
+      if (active().source) paintFigure(ctx, set, selected, face, performance.now() - started, unit, true);
     }
-    if (active().source) paintFigure(ctx, set, selected, face, performance.now() - started, unit, true);
     ctx.fillStyle = '#f8ca76';
     ctx.beginPath();
     ctx.moveTo(0, 1);
@@ -139,23 +173,75 @@ export function setupEditor(stage, player, host) {
   function change() {
     sync();
     showPose();
-    thumb(list.children[selected].firstElementChild, selected);
+    if (!isEffect()) thumb(list.children[selected].firstElementChild, selected);
   }
-  function pick(index, scroll = true) {
-    selected = index;
+  function stopPreview() {
     cancelAnimationFrame(raf);
+    preview?.abort();
+    preview = null;
+    for (const row of effects) {
+      releaseBuffMedia(row.image);
+      delete row.image;
+    }
+  }
+  async function previewEffect(row, loaded) {
+    const controller = preview = new AbortController();
+    try {
+      const media = loaded ?? await loadBuffMedia(row.source, controller.signal);
+      if (controller.signal.aborted) return releaseBuffMedia(media);
+      row.image = media;
+      started = performance.now();
+      speedLabel();
+      if (media.video) await media.video.play();
+      if (!controller.signal.aborted) raf = requestAnimationFrame(animateGif);
+    } catch (error) {
+      if (!controller.signal.aborted) indicate(error.message, true);
+    }
+  }
+  function effectLabel(btn, row) {
+    const meta = buffMeta(row.buff);
+    const mark = btn.querySelector('.effect-mark');
+    mark.textContent = 'BUFF';
+    if (meta?.icon) {
+      const icon = new Image();
+      icon.onerror = () => icon.replaceWith('BUFF');
+      icon.src = meta.icon;
+      mark.replaceChildren(icon);
+    }
+    btn.querySelector('b').textContent = buffTitle(row.buff);
+    btn.querySelector('small').textContent = row.source ? '≥ ' + row.stacks + ' 层' : '待导入';
+  }
+  function effectStatus() {
+    const row = active();
+    const count = host.stacks(row.buff);
+    const met = !!row.buff && count >= row.stacks;
+    by('buff-state').textContent = !row.buff ? '特效预览' :
+      '当前 ' + count + ' 层 · ' + (met ? '已达标' : '未达标，仅预览');
+    by('buff-state').classList.toggle('ready', met);
+    by('current-pose').textContent = 'BUFF 特效 ' + (effectIndex(selected) + 1);
+    indicate('本回合达到门槛时循环播放，层数不足时隐藏。支持透明 WebM 和 GIF。');
+  }
+  function pick(index, loaded) {
+    stopPreview();
+    selected = index;
     started = performance.now();
     speedLabel();
     if (active().image?.gif) raf = requestAnimationFrame(animateGif);
     if (host) by('local-image').disabled = by('replace-image').disabled = !index;
     Array.from(list.children).forEach((btn, i) => btn.setAttribute('aria-pressed', i === index));
-    if (scroll) list.children[selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const attack = index >= 6;
+    list.children[selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const effect = isEffect();
+    const attack = !effect && index >= 6;
+    by('buff-tools').hidden = by('buff-state').hidden = !effect;
+    by('replace-image').textContent = effect ? '选择特效' : '选择图片';
+    by('image-one').accept = effect ? 'video/webm,image/gif' : 'image/png,image/webp,image/jpeg,image/gif';
+    by('empty-pose').textContent = effect ? '拖入 WebM 或 GIF 特效' : '拖入立绘，或点击选择图片';
     by('attack-tools').hidden = !attack;
     by('earlier').disabled = index <= 6;
     by('later').disabled = index === sets[side].length - 1;
     by('remove-image').disabled = index === 0 || !active().source;
     by('ghost').disabled = index === 0;
+    by('ghost').title = effect ? '显示或隐藏闲置立绘' : '半透明显示闲置立绘作参考';
     by('empty-pose').hidden = !!active().source;
     by('current-pose').textContent = actionName(index);
     indicate(
@@ -167,10 +253,18 @@ export function setupEditor(stage, player, host) {
             ? '闲置沿用 Token 图像。批量导入顺序为移动、闪避、受伤、防御、命中、攻击…'
             : '批量导入顺序为闲置、移动、闪避、受伤、防御、命中、攻击 1、攻击 2……',
     );
+    if (effect) {
+      const row = active();
+      by('buff-name').value = row.buff ? buffTitle(row.buff) : '';
+      by('buff-stacks').value = row.stacks;
+      by('buff-layer').value = row.behind ? 'back' : 'front';
+      effectStatus();
+      if (row.source) void previewEffect(row, loaded);
+    }
     sync();
     showPose();
   }
-  function rebuildList(index = 0) {
+  function rebuildList(index = 0, loaded) {
     list.replaceChildren();
     by('role-switch')
       .querySelectorAll('button')
@@ -198,7 +292,43 @@ export function setupEditor(stage, player, host) {
       list.append(btn);
       thumb(btn.firstElementChild, i);
     });
-    pick(index);
+    effects.forEach((row, n) => {
+      const i = sets[side].length + n;
+      const btn = document.createElement('button');
+      btn.className = 'pose-pick effect-pick' + (n === 0 ? ' first-strike' : '');
+      btn.innerHTML = '<span class="effect-mark"></span><b></b><small></small>';
+      effectLabel(btn, row);
+      btn.onclick = () => pick(i);
+      btn.ondblclick = () => by('replace-image').click();
+      drop(btn, (files) => put(files, i));
+      list.append(btn);
+    });
+    pick(index, loaded);
+  }
+  if (host?.buffs) {
+    by('add-buff').hidden = false;
+    for (const buff of host.buffs) by('buff-options').append(new Option(buff.label, buff.label));
+    by('add-buff').onclick = () => {
+      effects.push(newEffect());
+      rebuildList(sets[side].length + effects.length - 1);
+      by('buff-name').focus();
+    };
+    by('delete-buff').onclick = () => {
+      stopPreview();
+      effects.splice(effectIndex(selected), 1);
+      rebuildList(effects.length ? Math.min(selected, sets[side].length + effects.length - 1) : 0);
+    };
+    function conditions() {
+      const name = by('buff-name').value.trim();
+      const row = active();
+      row.buff = buffMeta(name)?.key ?? name;
+      row.stacks = +by('buff-stacks').value;
+      row.behind = by('buff-layer').value === 'back';
+      effectLabel(list.children[selected], row);
+      effectStatus();
+      showPose();
+    }
+    by('buff-name').oninput = by('buff-stacks').oninput = by('buff-layer').onchange = conditions;
   }
   async function run(task) {
     if (busy) return;
@@ -214,9 +344,21 @@ export function setupEditor(stage, player, host) {
       box.inert = false;
     }
   }
-  function put(files, index, bulk = false) {
+  function put(files, index, bulk = false, append = false) {
     if (!files.length || (host && !index && !bulk)) return;
     return run(async () => {
+      if (!bulk && !append && isEffect(index) && effects[effectIndex(index)]) {
+        if (files.length !== 1) throw Error('每条 BUFF 特效请选择一份素材');
+        const source = typeof files[0] === 'string' ? files[0] : await imageData(files[0], true);
+        const row = effects[effectIndex(index)];
+        if (!isBuffSource(source)) throw Error('请选择 WebM 或 GIF 特效');
+        // 先解码再替换，文件损坏时保留原素材。预览复用本次解码。
+        indicate('正在读取特效…');
+        const media = await loadBuffMedia(source);
+        row.source = source;
+        rebuildList(index, media);
+        return;
+      }
       indicate('正在读取立绘…');
       const rows = [];
       for (const file of files) {
@@ -259,7 +401,7 @@ export function setupEditor(stage, player, host) {
   }
   drop(view, (files) => put(files, selected));
   drop(by('bulk'), (files) => put(files, 0, true));
-  drop(by('add-attack'), (files) => put(files, sets[side].length));
+  drop(by('add-attack'), (files) => put(files, sets[side].length, false, true));
   function fileButton(btn, input, onFiles) {
     by(btn).onclick = () => by(input).click();
     by(input).onchange = (e) => {
@@ -272,25 +414,36 @@ export function setupEditor(stage, player, host) {
   if (host)
     by('replace-image').onclick = () => {
       const index = selected;
-      host.pick(active().source, (path) => put([path], index));
+      host.pick(active().source, (path) => put([path], index), isEffect());
     };
   fileButton('bulk', 'image-many', (files) => put(files, 0, true));
   fileButton('load-set', 'set-json', (files) =>
     run(async () => {
-      const contents = readSet(JSON.parse(await files[0].text()), !!host);
+      const payload = JSON.parse(await files[0].text());
+      const contents = readSet(payload, !!host);
+      const imported = readBuffEffects(payload.buffEffects);
+      if (!host && imported.length) throw Error('请在 FVTT 的 Token 动作面板导入包含 BUFF 特效的配置');
       if (host) {
         contents[0] = sets[side][0];
         if (contents.some((r) => r.source?.startsWith('sample:'))) throw Error('请先替换离线示例图片');
       }
       sets[side] = await decodeSet(contents, side, !!host);
+      stopPreview();
+      effects = imported;
       rebuildList();
       indicate('已导入动作配置，保存后生效。');
     }),
   );
   by('export-set').onclick = () => {
+    const payload = serializeSet(sets[side]);
+    try {
+      if (effects.length) payload.buffEffects = readBuffEffects(effects);
+    } catch (error) {
+      return indicate(error.message, true);
+    }
     const link = document.createElement('a');
     link.href = URL.createObjectURL(
-      new Blob([JSON.stringify(serializeSet(sets[side]))], { type: 'application/json' }),
+      new Blob([JSON.stringify(payload)], { type: 'application/json' }),
     );
     link.download = (host?.name ?? (side ? '赤锋' : '夜巡')) + '-Token动作.json';
     link.click();
@@ -307,7 +460,8 @@ export function setupEditor(stage, player, host) {
     );
   by('remove-image').onclick = () => {
     if (selected > 0) {
-      sets[side][selected] = baseSlot();
+      if (isEffect()) active().source = null;
+      else sets[side][selected] = baseSlot();
       rebuildList(selected);
     }
   };
@@ -334,7 +488,8 @@ export function setupEditor(stage, player, host) {
     change();
   };
   by('ghost').onclick = () => {
-    compare = !compare;
+    if (isEffect()) hideIdle = !hideIdle;
+    else compare = !compare;
     sync();
     showPose();
   };
@@ -344,6 +499,8 @@ export function setupEditor(stage, player, host) {
   };
   by('restore-set').onclick = () =>
     run(async () => {
+      stopPreview();
+      effects = (host?.buffEffects ?? []).map(row => ({ ...row }));
       sets[side] = host ? stage.art[0].set.map((row) => ({ ...row })) : await decodeSet(sampleSet(), side);
       rebuildList();
     });
@@ -392,7 +549,7 @@ export function setupEditor(stage, player, host) {
     if (busy) e.preventDefault();
   };
   box.onclose = () => {
-    cancelAnimationFrame(raf);
+    stopPreview();
     if (host) {
       observer.disconnect();
       host.close();
@@ -405,7 +562,7 @@ export function setupEditor(stage, player, host) {
   by('apply-set').onclick = () =>
     run(async () => {
       if (host) {
-        await host.save(sets[0]);
+        await host.save(sets[0], readBuffEffects(effects));
         box.close();
         return;
       }
@@ -425,7 +582,8 @@ export function setupEditor(stage, player, host) {
     resume = player.isPlaying();
     player.play(false);
     side = i;
-    compare = false;
+    compare = hideIdle = false;
+    effects = (host?.buffEffects ?? []).map(row => ({ ...row }));
     sets = stage.art.map((role) => role.set.map((slot) => ({ ...slot })));
     if (host) box.show();
     else box.showModal();

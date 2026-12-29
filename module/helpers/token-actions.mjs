@@ -1,3 +1,4 @@
+import { clearAllBuffEffects, clearBuffEffects, placeBuffEffects, syncBuffEffects } from "./token-buff-effects.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { gifSpeed, isActionGif, loadActionGif } from "./action-gif.mjs";
 import { ClashTotalFX } from "./clash-total-fx.mjs";
@@ -92,6 +93,13 @@ function tokenById(id) {
   );
 }
 
+function refreshEffects(token) {
+  const rows = actionSet(token.document).buffEffects;
+  if (!rows?.length || !token.mesh || !isUnit(token.actor) || !TokenActions.enabled) return clearBuffEffects(token);
+  const position = running.get(token)?.position ?? token.center;
+  syncBuffEffects(token, rows, position.x, position.y);
+}
+
 function stop(token) {
   const state = running.get(token);
   if (!state) return;
@@ -109,6 +117,7 @@ function stop(token) {
     if (!token.destroyed && token.mesh === mesh) {
       const c = token.center;
       mesh.position.set(c.x + anchor.x, c.y + anchor.y);
+      placeBuffEffects(token, c.x, c.y);
       const ring = token._limbusRing;
       if (ring?._inPrimary && !ring.destroyed) ring.position.set(c.x, c.y);
     }
@@ -182,6 +191,8 @@ function animate(token, duration, sample) {
         }
       }
       mesh.position.set(x + state.anchor.x, y + state.anchor.y);
+      state.position = { x, y };
+      placeBuffEffects(token, x, y);
       const ring = token._limbusRing;
       if (ring?._inPrimary && !ring.destroyed) ring.position.set(x, y);
       if (texture && canvas.primary && globalThis.PIXI?.Sprite) {
@@ -244,8 +255,14 @@ export class TokenActions {
   }
 
   static init() {
-    Hooks.on("drawToken", trackMovement);
+    Hooks.on("drawToken", (token) => {
+      trackMovement(token);
+      refreshEffects(token);
+    });
+    Hooks.on("canvasReady", () => this.refreshEffects());
+    Hooks.on("updateActor", (actor) => this.refreshEffects(actor));
     Hooks.on("destroyToken", (t) => {
+      clearBuffEffects(t);
       lastX.delete(t);
       stop(t);
       resetFacing(t);
@@ -256,13 +273,24 @@ export class TokenActions {
       trackMovement(t);
       faceIdle(t, facings.get(t)?.direction);
       running.get(t)?.refresh();
+      refreshEffects(t);
     });
-    Hooks.on("canvasTearDown", () => this.clear());
+    Hooks.on("canvasTearDown", () => {
+      clearAllBuffEffects();
+      this.clear();
+    });
     Hooks.on("updateToken", (doc, changes) => {
       if (changes.texture && doc.object) resetFacing(doc.object);
       if (changes.x !== undefined && doc.object) trackMovement(doc.object);
       if (changes.flags && doc.object) loaded.delete(doc.object);
+      if (doc.object) refreshEffects(doc.object);
     });
+  }
+
+  static refreshEffects(actor) {
+    for (const t of globalThis.canvas?.tokens?.placeables ?? []) {
+      if (!actor || t.actor === actor || t.actor?.id === actor.id) refreshEffects(t);
+    }
   }
 
   static clear() {

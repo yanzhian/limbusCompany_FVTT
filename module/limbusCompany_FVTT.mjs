@@ -53,6 +53,7 @@ import { ChaosTokenLabel }   from "./helpers/chaos-token-label.mjs";
 import { ClashTotalFX }     from "./helpers/clash-total-fx.mjs";
 import { ClashKnockback } from "./helpers/knockback.mjs";
 import { ClashVFX }       from "./helpers/clash-vfx.mjs";
+import { TokenActions } from "./helpers/token-actions.mjs";
 import { registerTokenActions } from "./sheets/token-actions.mjs";
 import { TokenRingHUD }   from "./helpers/token-ring-hud.mjs";
 
@@ -1490,7 +1491,10 @@ function _registerSettings() {
     type:    String,
     choices: { full: "完整", lite: "简化", off: "关闭" },
     default: "full",
-    onChange: () => VfxStage.clear(),
+    onChange: () => {
+      VfxStage.clear();
+      TokenActions.refreshEffects();
+    },
   });
 
   // 震动是**特效自己抖**，不动镜头——接 canvas.stage.pivot 会跟玩家平移打架，
