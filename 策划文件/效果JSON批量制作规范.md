@@ -613,7 +613,7 @@
 
 ## 9. 不在 JSON 里的东西
 
-需要在 BUFF 达到指定层数时显示光效，可在「Token 动作 → ＋ BUFF 特效」中单独配置。比如「充能 ≥ 5 层」会在当前有效层数达到 5 时循环播放，低于 5 时隐藏，不消耗层数。这个显示条件保存在 [Token 动作配置](../tools/knockback-preview/README.md#按-buff-层数显示特效) 中。请勿将 `buffEffects` 写入物品的效果 JSON。
+需要在 BUFF 达到指定层数时显示光效，可在「Token 动作 → ＋ BUFF 特效」中单独配置。比如「充能 ≥ 5 层」会在当前有效层数达到 5 时循环播放，低于 5 时隐藏，不消耗层数。每条特效可以设置「循环起始帧」，首次完整播放，随后从选中帧循环。显示条件和可选的 `loopFrame`（从 1 开始）保存在 [Token 动作配置](../tools/knockback-preview/README.md#按-buff-层数显示特效) 中。请勿将 `buffEffects` 写入物品的效果 JSON。
 
 这些是物品卡上的字段，粘贴 JSON 改不到，要手动设置：
 

@@ -36,7 +36,17 @@
         <canvas id="pose-preview" aria-label="按住立绘拖动调整落脚位置，滚轮缩放"></canvas>
         <span class="hint">拖动定位　滚轮缩放</span>
         <button id="ghost" aria-pressed="false" title="半透明显示闲置立绘作参考">闲置对照</button>
+        <span id="loop-note" hidden></span>
         <span id="empty-pose" hidden>拖入立绘，或点击选择图片</span>
+      </div>
+      <div id="loop-tools" hidden>
+        <label for="loop-frame">循环起始帧</label>
+        <input id="loop-frame" type="range" min="1" step="1" />
+        <input id="loop-number" aria-label="循环起始帧号" type="number" min="1" step="1" />
+        <span id="loop-total"></span>
+        <button id="loop-ghost" aria-pressed="false" title="暂停并用青色虚影对照最后一帧">末帧虚影</button>
+        <button id="loop-test" title="从片尾开始，查看跳回循环起点的衔接">试播衔接</button>
+        <button id="loop-restart" title="从第一帧开始播放，保留循环设置">从头播放</button>
       </div>
       <div id="gif-tools" hidden>
         <label for="gif-speed">GIF 帧速</label

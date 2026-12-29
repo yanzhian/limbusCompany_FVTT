@@ -20,6 +20,7 @@ export async function loadActionGif(src, signal) {
     duration += f.delay < 2 ? 100 : f.delay * 10;
     return duration;
   });
+  const times = [0, ...ends.slice(0, -1)];
   return {
     count,
     duration,
@@ -29,8 +30,10 @@ export async function loadActionGif(src, signal) {
       const frame = ctx.createImageData(width, height);
       let previous,
         index = -1;
-      function seek(ms, speed) {
-        const t = (ms * gifSpeed(speed)) % duration;
+      function seek(ms, speed, loopFrame = 1) {
+        const start = times[Math.min(loopFrame, count) - 1] ?? 0;
+        const elapsed = ms * gifSpeed(speed);
+        const t = elapsed < duration ? elapsed : start + (elapsed - duration) % (duration - start);
         const target = ends.findIndex((end) => t < end);
         if (index === target) return false;
         if (index > target) {
@@ -55,7 +58,7 @@ export async function loadActionGif(src, signal) {
         return true;
       }
       seek(0);
-      return { canvas, seek, count, duration };
+      return { canvas, seek, count, duration, times };
     },
   };
 }

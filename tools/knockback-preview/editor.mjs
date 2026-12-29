@@ -1,3 +1,4 @@
+import { setupBuffLoop } from './buff-loop.mjs';
 import { isBuffSource, loadBuffMedia, releaseBuffMedia, readBuffEffects } from '../../module/helpers/buff-media.mjs';
 import { baseSlot, actionName, sampleSet, readSet } from './actions.mjs';
 import { paintFigure, makeSprite, serializeSet, storedSets, decodeSet } from './library.mjs';
@@ -33,7 +34,7 @@ export function setupEditor(stage, player, host) {
     ratio = 1,
     resume = false;
   // 特效在列表末尾单独编号，绝不进入攻击轮换或批量立绘替换。
-  let effects = [], preview, hideIdle = false;
+  let effects = [], preview, loop, hideIdle = false;
   const effectIndex = (index) => index - sets[side].length;
   const isEffect = (index = selected) => effectIndex(index) >= 0;
   const active = () => isEffect() ? effects[effectIndex(selected)] : sets[side][selected];
@@ -47,9 +48,9 @@ export function setupEditor(stage, player, host) {
   const snapValue = (n, lo = -300, hi = 300) => Math.max(lo, Math.min(hi, Math.round(n)));
   let started, raf;
   function animateGif() {
-    if (!box.open || !active()?.image) return;
+    if (!box.open || !active()?.image || loop?.inspecting) return;
     const { video, gif } = active().image;
-    if (video || gif?.seek(performance.now() - started, active().speed)) showPose();
+    if (video || gif?.seek(performance.now() - started, active().speed, active().loopFrame)) showPose();
     raf = requestAnimationFrame(animateGif);
   }
   function speedLabel() {
@@ -135,11 +136,20 @@ export function setupEditor(stage, player, host) {
         ctx.save();
         ctx.translate(x * unit, -100 + y * unit);
         ctx.scale((flip ? -1 : 1) * scale / 100, scale / 100);
-        ctx.drawImage(image.sprite, -image.w / 2, -image.h / 2, image.w, image.h);
+        const draw = (source) => ctx.drawImage(source, -image.w / 2, -image.h / 2, image.w, image.h);
+        draw(image.sprite);
+        if (loop?.overlay) {
+          ctx.globalAlpha = 0.52;
+          draw(loop.overlay);
+        }
         ctx.restore();
       };
       if (behind) layer();
-      if (!hideIdle) paintFigure(ctx, set, 0, face, performance.now() - started);
+      if (!hideIdle) {
+        ctx.globalAlpha = loop?.inspecting ? 0.2 : 1;
+        paintFigure(ctx, set, 0, face, performance.now() - started);
+        ctx.globalAlpha = 1;
+      }
       if (!behind) layer();
     } else {
       if (compare && selected !== 0) {
@@ -178,7 +188,8 @@ export function setupEditor(stage, player, host) {
   function stopPreview() {
     cancelAnimationFrame(raf);
     preview?.abort();
-    preview = null;
+    preview = loop = null;
+    by('loop-tools').hidden = by('loop-note').hidden = true;
     for (const row of effects) {
       releaseBuffMedia(row.image);
       delete row.image;
@@ -187,13 +198,28 @@ export function setupEditor(stage, player, host) {
   async function previewEffect(row, loaded) {
     const controller = preview = new AbortController();
     try {
-      const media = loaded ?? await loadBuffMedia(row.source, controller.signal);
+      const media = loaded ?? await loadBuffMedia(row.source, controller.signal, true);
       if (controller.signal.aborted) return releaseBuffMedia(media);
       row.image = media;
-      started = performance.now();
       speedLabel();
-      if (media.video) await media.video.play();
-      if (!controller.signal.aborted) raf = requestAnimationFrame(animateGif);
+      const pause = () => {
+        cancelAnimationFrame(raf);
+        media.video?.pause();
+      };
+      const play = (offset) => {
+        cancelAnimationFrame(raf);
+        started = performance.now() - offset / row.speed;
+        if (media.video) {
+          media.video.currentTime = offset / 1000;
+          media.video.play().catch(error => {
+            if (!controller.signal.aborted && error.name !== 'AbortError') indicate(error.message, true);
+          });
+        }
+        raf = requestAnimationFrame(animateGif);
+      };
+      loop = setupBuffLoop({ by, row, signal: controller.signal, pause, play, redraw: showPose });
+      if (!loop) indicate('无法读取帧时间，此素材将从头循环。', true);
+      play(0);
     } catch (error) {
       if (!controller.signal.aborted) indicate(error.message, true);
     }
@@ -219,7 +245,9 @@ export function setupEditor(stage, player, host) {
       '当前 ' + count + ' 层 · ' + (met ? '已达标' : '未达标，仅预览');
     by('buff-state').classList.toggle('ready', met);
     by('current-pose').textContent = 'BUFF 特效 ' + (effectIndex(selected) + 1);
-    indicate('本回合达到门槛时循环播放，层数不足时隐藏。支持透明 WebM 和 GIF。');
+    indicate(row.source
+      ? '首次从头播放，之后回到起始帧。拖动滑杆可对照末帧，点「试播衔接」检查循环。'
+      : '本回合达到门槛时循环播放，层数不足时隐藏。支持透明 WebM 和 GIF。');
   }
   function pick(index, loaded) {
     stopPreview();
@@ -354,7 +382,8 @@ export function setupEditor(stage, player, host) {
         if (!isBuffSource(source)) throw Error('请选择 WebM 或 GIF 特效');
         // 先解码再替换，文件损坏时保留原素材。预览复用本次解码。
         indicate('正在读取特效…');
-        const media = await loadBuffMedia(source);
+        const media = await loadBuffMedia(source, undefined, true);
+        if (row.source !== source) row.loopFrame = 1;
         row.source = source;
         rebuildList(index, media);
         return;

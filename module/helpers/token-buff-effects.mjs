@@ -1,5 +1,5 @@
 import { resolveBuffMeta } from "./buff-display.mjs";
-import { loadBuffMedia, releaseBuffMedia } from "./buff-media.mjs";
+import { loadBuffMedia, releaseBuffMedia, setBuffLoop } from "./buff-media.mjs";
 import { gifSpeed } from "./action-gif.mjs";
 
 // 按本回合实际层数判断，不把下回合预存层数、强度或同名的其他 Token 加进来。
@@ -41,8 +41,9 @@ function dispose(entry) {
     entry.sprite.destroy({ texture: false, baseTexture: false });
   }
   entry.texture?.destroy(true);
+  entry.spareTexture?.destroy(true);
   releaseBuffMedia(entry.media);
-  entry.sprite = entry.texture = entry.media = null;
+  entry.sprite = entry.texture = entry.spareTexture = entry.media = null;
 }
 
 export function clearBuffEffects(token) {
@@ -87,10 +88,11 @@ export function placeBuffEffects(token, x, y) {
 async function start(token, entry) {
   const { controller } = entry;
   try {
-    const media = await loadBuffMedia(entry.row.src, controller.signal);
+    const media = await loadBuffMedia(entry.row.src, controller.signal, entry.row.loopFrame > 1);
     if (controller.signal.aborted) return releaseBuffMedia(media);
     entry.media = media;
     if (media.video) {
+      setBuffLoop(media, entry.row.loopFrame);
       media.video.playbackRate = gifSpeed(entry.row.speed);
       await media.video.play();
       if (controller.signal.aborted) return;
@@ -102,11 +104,19 @@ async function start(token, entry) {
     sprite.eventMode = "none";
     canvas.primary.addChild(sprite);
     placeBuffEffects(token, ...entry.position);
+    if (media.video) {
+      media.onSwap = () => {
+        if (controller.signal.aborted || sprite.destroyed) return;
+        const next = entry.spareTexture ?? PIXI.Texture.from(media.video);
+        entry.spareTexture = entry.texture;
+        sprite.texture = entry.texture = next;
+      };
+    }
     if (media.gif) {
       const since = performance.now();
       function tick(now) {
         if (controller.signal.aborted || sprite.destroyed) return;
-        if (media.gif.seek(now - since, entry.row.speed)) (tex.source ?? tex.baseTexture).update();
+        if (media.gif.seek(now - since, entry.row.speed, entry.row.loopFrame)) (tex.source ?? tex.baseTexture).update();
         entry.raf = requestAnimationFrame(tick);
       }
       entry.raf = requestAnimationFrame(tick);
@@ -118,7 +128,7 @@ async function start(token, entry) {
   }
 }
 
-// 仅在跨过门槛或换素材时创建/释放播放器。普通刷新、移动与层数继续增加不重播。
+// 仅在跨过门槛、更换素材或修改循环范围时创建/释放播放器。普通刷新、移动与层数继续增加不重播。
 export function syncBuffEffects(token, rows, x, y) {
   if (!Array.isArray(rows) || !rows.length || !visible(token) || !globalThis.canvas?.primary)
     return clearBuffEffects(token);
@@ -131,7 +141,7 @@ export function syncBuffEffects(token, rows, x, y) {
         countFor(counts, row.buff) < row.stacks) continue;
     wanted.add(index);
     let entry = map.get(index);
-    if (!entry || entry.row.src !== row.src) {
+    if (!entry || entry.row.src !== row.src || (entry.row.loopFrame ?? 1) !== (row.loopFrame ?? 1)) {
       if (entry) dispose(entry);
       entry = { row, controller: new AbortController(), position: [x, y] };
       map.set(index, entry);

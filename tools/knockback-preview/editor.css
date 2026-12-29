@@ -681,3 +681,43 @@ header nav button {
 .effect-mark img { width: 33px; height: 33px; object-fit: contain; }
 .effect-pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .effect-pick small { flex: none; }
+
+#loop-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #dfba85;
+  font-size: 14px;
+}
+#loop-frame {
+  flex: 1;
+  min-width: 70px;
+  width: 0;
+  accent-color: #ffb750;
+}
+#loop-number {
+  width: 60px;
+  height: 30px;
+  padding-left: 6px;
+  text-align: center;
+  color: #ffe4b2;
+  background: #241b14;
+  border: 1px solid #74512d;
+  font: 600 14px monospace;
+}
+#loop-total { color: #d5b48a; font-variant-numeric: tabular-nums; }
+#wardrobe #loop-tools button { padding: 0 10px; height: 31px; font-size: 13px; }
+#wardrobe #loop-ghost[aria-pressed=true] { color: #9bf1ff; }
+#wardrobe #loop-ghost[aria-pressed=true]:before { background: #6ed8ec; }
+#wardrobe #loop-ghost[aria-pressed=true]:after { background: #183b45; }
+#loop-note {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  padding: 3px 8px;
+  color: #9feaff;
+  background: #0e181dd9;
+  font-size: 12px;
+  pointer-events: none;
+}

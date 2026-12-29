@@ -1,3 +1,4 @@
+import { webmFrameTimes } from "./webm-frames.mjs";
 import { isActionGif, loadActionGif } from "./action-gif.mjs";
 
 export const isBuffVideo = (src) => /^data:video\/webm;|\.webm(?:[?#]|$)/i.test(src);
@@ -16,30 +17,103 @@ export function readBuffEffects(rows = []) {
     const fail = (msg) => { throw Error("BUFF 特效 " + (i + 1) + " " + msg); };
     if (typeof buff !== "string" || !buff.trim()) fail("请选择或输入 BUFF");
     if (!Number.isSafeInteger(stacks) || stacks < 1) fail("层数必须是正整数");
+    const { loopFrame = 1 } = row;
+    if (!Number.isSafeInteger(loopFrame) || loopFrame < 1) fail("循环起始帧必须是正整数");
     if (!isBuffSource(source)) fail("请选择 WebM 或 GIF");
     if (![scale, x, y, speed].every(Number.isFinite) || scale < 10 || scale > 350 ||
         Math.abs(x) > 300 || Math.abs(y) > 300 || speed < 0.1 || speed > 4 ||
         typeof flip !== "boolean" || typeof behind !== "boolean") fail("位置、图层或速度无效");
-    return { source, buff: buff.trim(), stacks, behind, scale, x, y, flip, speed };
+    return { source, buff: buff.trim(), stacks, behind, scale, x, y, flip, speed, ...(loopFrame > 1 ? { loopFrame } : {}) };
   });
 }
 
-export function releaseBuffMedia(media) {
-  const video = media?.video;
+function unloadVideo(video) {
   if (!video) return;
+  video.onended = video.onseeked = video.onloadedmetadata = null;
   video.pause();
   video.removeAttribute("src");
   video.load();
 }
 
+// 帧号从 1 开始。仅自定义起点预备第二个播放器，共用同一个 Blob。
+// 解码从上一个关键帧开始，提前定位可避免播完后才寻址导致的停顿。
+export function setBuffLoop(media, frame = 1) {
+  const { video, times } = media;
+  if (!video) return;
+  const index = Math.min(frame, times?.length ?? 1) - 1;
+  video.loop = index <= 0;
+  video.onended = null;
+  // 选择末帧时直接停留在该帧。
+  if (video.loop || index === times.length - 1) {
+    unloadVideo(media.next);
+    media.next = null;
+    return;
+  }
+  const start = times[index] / 1000;
+  function prepare(next) {
+    if (next.readyState < 1) {
+      next.onloadedmetadata = () => prepare(next);
+      return;
+    }
+    next.onloadedmetadata = null;
+    if (next.currentTime !== start) next.currentTime = start;
+  }
+  function repeat() {
+    const current = media.video, next = media.next;
+    if (this !== current || !next) return;
+    current.onended = null;
+    next.onended = repeat;
+    next.playbackRate = current.playbackRate;
+    media.video = media.sprite = next;
+    media.next = current;
+    next.play().catch(error => {
+      if (error.name !== "AbortError") console.warn("BUFF 特效循环播放失败", error);
+    });
+    media.onSwap?.();
+    prepare(current);
+  }
+  if (!media.next) {
+    const next = media.next = document.createElement("video");
+    next.muted = next.playsInline = true;
+    next.preload = "auto";
+    next.src = video.src;
+  }
+  prepare(media.next);
+  video.onended = repeat;
+}
+
+export function releaseBuffMedia(media) {
+  if (!media?.video) return;
+  media.onSwap = null;
+  unloadVideo(media.video);
+  unloadVideo(media.next);
+  if (media.objectURL) URL.revokeObjectURL(media.objectURL);
+}
+
 // 预览与场景共用原始透明素材。每个实例独立播放，改速度和卸载不会影响其他 Token。
-export async function loadBuffMedia(src, signal) {
+export async function loadBuffMedia(src, signal, indexFrames = false) {
   if (isActionGif(src)) {
     const gif = (await loadActionGif(src, signal)).create();
-    return { sprite: gif.canvas, gif, w: 200 * gif.canvas.width / gif.canvas.height, h: 200 };
+    return { sprite: gif.canvas, gif, times: gif.times, w: 200 * gif.canvas.width / gif.canvas.height, h: 200 };
   }
   if (!isBuffVideo(src)) throw Error("请选择 WebM 或 GIF 特效");
   const video = document.createElement("video");
+  // 仅在编辑或自定义循环时索引 WebM，播放器复用同一次下载的内容。
+  let times, url = src;
+  if (indexFrames) {
+    try {
+      const response = await fetch(src, { signal });
+      if (!response.ok) throw Error("无法读取 WebM");
+      const data = await response.arrayBuffer();
+      signal?.throwIfAborted();
+      url = URL.createObjectURL(new Blob([data], { type: "video/webm" }));
+      times = webmFrameTimes(data);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      console.warn("无法读取特效帧时间，将从头循环", error);
+    }
+  }
+  const objectURL = url === src ? null : url;
   video.muted = video.loop = video.playsInline = true;
   video.crossOrigin = "anonymous";
   video.preload = "auto";
@@ -49,7 +123,7 @@ export async function loadBuffMedia(src, signal) {
       signal?.removeEventListener("abort", abort);
       video.onloadeddata = video.onerror = null;
       if (error) {
-        releaseBuffMedia({ video });
+        releaseBuffMedia({ video, objectURL });
         reject(error);
       } else resolve();
     };
@@ -59,7 +133,7 @@ export async function loadBuffMedia(src, signal) {
     signal?.addEventListener("abort", abort, { once: true });
     video.onloadeddata = () => finish();
     video.onerror = () => finish(Error("无法读取 WebM，请检查路径和视频编码"));
-    video.src = src;
+    video.src = url;
   });
-  return { sprite: video, video, w: 200 * video.videoWidth / video.videoHeight, h: 200 };
+  return { sprite: video, video, times, objectURL, w: 200 * video.videoWidth / video.videoHeight, h: 200 };
 }

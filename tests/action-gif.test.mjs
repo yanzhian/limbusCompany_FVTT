@@ -27,4 +27,12 @@ test("GIF 按原始帧时长变速，循环和并行播放独立", async (t) => 
   assert.deepEqual(normal.canvas.pixel, [255, 0, 0, 255]);
   assert.equal(fast.seek(150, 2), true);
   assert.deepEqual(fast.canvas.pixel, normal.canvas.pixel);
+
+  const tail = gif.create();
+  assert.deepEqual(tail.times, [0, 100]);
+  assert.equal(tail.seek(49, 2, 2), false);
+  assert.equal(tail.seek(50, 2, 2), true);
+  assert.equal(tail.seek(150, 2, 2), false);
+  assert.equal(tail.seek(900, 2, 2), false);
+  assert.deepEqual(tail.canvas.pixel, [0, 0, 255, 255]);
 });
