@@ -27,7 +27,7 @@ export function readBuffEffects(rows = []) {
   });
 }
 
-function unloadVideo(video) {
+export function unloadVideo(video) {
   if (!video) return;
   video.onended = video.onseeked = video.onloadedmetadata = null;
   video.pause();
@@ -97,7 +97,6 @@ export async function loadBuffMedia(src, signal, indexFrames = false) {
     return { sprite: gif.canvas, gif, times: gif.times, w: 200 * gif.canvas.width / gif.canvas.height, h: 200 };
   }
   if (!isBuffVideo(src)) throw Error("请选择 WebM 或 GIF 特效");
-  const video = document.createElement("video");
   // 仅在编辑或自定义循环时索引 WebM，播放器复用同一次下载的内容。
   let times, url = src;
   if (indexFrames) {
@@ -114,7 +113,20 @@ export async function loadBuffMedia(src, signal, indexFrames = false) {
     }
   }
   const objectURL = url === src ? null : url;
-  video.muted = video.loop = video.playsInline = true;
+  try {
+    const video = await openWebmVideo(url, signal, true);
+    return { sprite: video, video, times, objectURL, w: 200 * video.videoWidth / video.videoHeight, h: 200 };
+  } catch (err) {
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    throw err;
+  }
+}
+
+// 技能与 BUFF 共用解码、超时和清理逻辑，各自决定是否循环。
+export async function openWebmVideo(url, signal, loop = false) {
+  const video = document.createElement("video");
+  video.muted = video.playsInline = true;
+  video.loop = loop;
   video.crossOrigin = "anonymous";
   video.preload = "auto";
   await new Promise((resolve, reject) => {
@@ -123,7 +135,7 @@ export async function loadBuffMedia(src, signal, indexFrames = false) {
       signal?.removeEventListener("abort", abort);
       video.onloadeddata = video.onerror = null;
       if (error) {
-        releaseBuffMedia({ video, objectURL });
+        unloadVideo(video);
         reject(error);
       } else resolve();
     };
@@ -135,5 +147,5 @@ export async function loadBuffMedia(src, signal, indexFrames = false) {
     video.onerror = () => finish(Error("无法读取 WebM，请检查路径和视频编码"));
     video.src = url;
   });
-  return { sprite: video, video, times, objectURL, w: 200 * video.videoWidth / video.videoHeight, h: 200 };
+  return video;
 }

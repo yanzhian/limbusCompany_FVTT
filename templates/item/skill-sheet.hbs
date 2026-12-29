@@ -355,40 +355,53 @@
 
       {{#if vfxExpanded}}
         <section class="activity-editor-panel skill-vfx-panel">
-          <div class="activity-editor-header">特效编辑器 · 仅此技能</div>
-          <div class="activity-row">
-            <label>演出效果
-              <select class="vfx-preset" title="选择模板即可添加到下方列表" {{#unless canEditVfx}}disabled{{/unless}}>
+          <div class="vfx-head">
+            <strong>特效管理器</strong>
+            <button type="button" class="vfx-preview sheet-btn">随机预览</button>
+          </div>
+          {{#if canEditVfx}}
+            <div class="vfx-drop">
+              <span>拖入 WebM 视频或特效 JSON</span>
+              <div class="vfx-files">
+                <button type="button" class="vfx-webm sheet-btn">导入 WebM</button>
+                <button type="button" class="vfx-import sheet-btn">导入 JSON</button>
+                <button type="button" class="vfx-browse sheet-btn" title="选择 FVTT 中已有的 WebM">服务器文件</button>
+              </div>
+            </div>
+            <label>添加模板
+              <select class="vfx-preset" title="选择模板即可添加到列表">
                 {{#each vfxOptions}}
-                  <option value="{{id}}">{{name}}</option>
+                  <option value="{{id}}">{{#if @first}}选择内置特效…{{else}}{{name}}{{/if}}</option>
                 {{/each}}
               </select>
             </label>
-            <button type="button" class="vfx-preview sheet-btn">预览</button>
-          </div>
+          {{/if}}
+          <canvas class="vfx-canvas" width="640" height="320" hidden></canvas>
           <div class="activity-empty">
             {{#if system.vfxProjects.length}}
-              每轮拼点、每次挥击从下方 {{system.vfxProjects.length}} 项中随机抽取一项
+              每轮拼点、每次挥击从以下 {{system.vfxProjects.length}} 项中随机抽取一项
             {{else}}
-              当前使用原版随机招式。选择模板或导入 JSON 可添加到列表
+              列表为空，使用原版随机招式
             {{/if}}
           </div>
-          <canvas class="vfx-canvas" width="640" height="320" hidden></canvas>
           <ul class="activity-list">
             {{#each system.vfxProjects}}
-              <li class="activity-row">
-                <span class="activity-name">{{name}}</span>
-                {{#if ../canEditVfx}}
-                  <button type="button" class="vfx-delete sheet-btn" data-id="{{id}}">删除</button>
-                {{/if}}
+              <li class="activity-row" data-id="{{id}}">
+                <span class="vfx-format {{#if webm.src}}video{{/if}}">{{#if webm.src}}WebM{{else}}{{#if presetId}}模板{{else}}JSON{{/if}}{{/if}}</span>
+                <span class="activity-name">{{name}}{{#if webm.src}}<small>{{webm.speed}}× · {{webm.scale}}%</small>{{/if}}</span>
+                <div class="activity-actions">
+                  <button type="button" class="vfx-play sheet-btn">预览</button>
+                  {{#if ../canEditVfx}}
+                    {{#if webm.src}}<button type="button" class="vfx-adjust sheet-btn">调整</button>{{/if}}
+                    <button type="button" class="vfx-delete sheet-btn" data-id="{{id}}">删除</button>
+                  {{/if}}
+                </div>
               </li>
             {{/each}}
           </ul>
-          {{#if canEditVfx}}
-            <button type="button" class="vfx-import sheet-btn">＋ 添加特效 JSON</button>
-          {{else}}
-            <div class="activity-empty">解锁技能卡后可选择、添加或删除特效</div>
-          {{/if}}
+          {{#unless canEditVfx}}
+            <div class="activity-empty">解锁技能卡后可添加、调整或移除特效</div>
+          {{/unless}}
         </section>
       {{/if}}
 

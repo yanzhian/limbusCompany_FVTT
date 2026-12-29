@@ -218,6 +218,15 @@ export class SkillData extends foundry.abstract.TypeDataModel {
         name: new fields.StringField({ required: true, blank: false }),
         presetId: new fields.StringField({ blank: true, initial: "" }),
         json: new fields.StringField({ blank: true, initial: "" }),
+        // 视频只保存服务器路径和演出参数。偏移以目标宽度的百分比计。
+        webm: new fields.SchemaField({
+          src: new fields.StringField({ required: true, blank: false }),
+          x: new fields.NumberField({ initial: 0, min: -500, max: 500 }),
+          y: new fields.NumberField({ initial: 0, min: -500, max: 500 }),
+          scale: new fields.NumberField({ initial: 200, min: 10, max: 800 }),
+          speed: new fields.NumberField({ initial: 1, min: 0.25, max: 4 }),
+          hitMs: new fields.NumberField({ initial: 0, min: 0 }),
+        }, { nullable: true, initial: null }),
       }), { required: true, initial: [] }),
 
       // 技能类型：basic / defense / ego

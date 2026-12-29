@@ -478,8 +478,227 @@ dialog .lc-item-ui button.danger {
   margin: 4px 10px 10px;
   width: calc(100% - 20px);
 }
-.lc-item-ui .item-sheet .vfx-import {
+/* 特效管理器与 WebM 对位窗口共用物品卡按钮。 */
+.lc-item-ui .skill-vfx-panel {
+  padding: 12px;
+  color: #ebc995;
+  font-size: 13px;
+}
+.lc-item-ui .vfx-head,
+.lc-item-ui .vfx-files,
+.lc-skill-video :is(.sv-head, .sv-footer, .sv-transport, .sv-title, .sv-pos, label) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lc-item-ui .vfx-head {
+  justify-content: space-between;
+  font-size: 16px;
+}
+.lc-item-ui .vfx-drop {
+  text-align: center;
+  margin: 9px 0;
+  padding: 12px 6px;
+  background: #c9812510;
+  border: 1px dashed #866036;
+}
+.lc-item-ui .skill-vfx-panel.dragging .vfx-drop {
+  background: #d496322a;
+  border-color: #ffcb70;
+}
+.lc-item-ui .vfx-files {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 10px;
+}
+.lc-item-ui .skill-vfx-panel .activity-empty {
+  margin-top: 8px;
+  font: 12px/1.5 var(--font-main);
+  color: #c1a07a;
+}
+.lc-item-ui .skill-vfx-panel .vfx-canvas { margin-top: 8px; }
+.lc-item-ui .skill-vfx-panel .activity-row { gap: 9px; font-size: 13px; }
+.lc-item-ui .skill-vfx-panel .activity-name small {
+  display: block;
+  color: #c2a582;
+  font-size: 12px;
+}
+.lc-item-ui .vfx-format {
+  flex: none;
+  width: 48px;
+  text-align: center;
+  color: #eec591;
+  background: #39291a;
+  border: 1px solid #624325;
+  border-radius: 3px;
+  font: 700 11px/19px var(--font-main);
+}
+.lc-item-ui .vfx-format.video {
+  background: #162c37;
+  border-color: #3b6575;
+  color: #a4e4ff;
+}
+dialog.lc-skill-video {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(988px, 96vw);
+  height: fit-content;
+  max-height: 94vh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  background: #130e0b;
+  border: 1px solid #ac7c42;
+  box-shadow: 0 15px 55px #000c;
+  font: 14px/1.45 var(--font-main);
+  font-variant-numeric: tabular-nums;
+  color: #ebc99b;
+  color-scheme: dark;
+  pointer-events: auto;
+}
+dialog.lc-skill-video::backdrop { background: #040303bc; }
+.lc-skill-video :is(.sv-head, .sv-footer) {
+  padding: 12px 17px;
+  background: #0e0a09;
+  gap: 12px;
+}
+.lc-skill-video .sv-head {
+  border-bottom: 1px solid #664425;
+  font-size: 18px;
+  color: #ffe4ba;
+}
+.lc-skill-video .sv-head strong { flex: none; }
+.lc-skill-video .sv-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c19e73;
+  font-size: 13px;
+}
+.lc-skill-video .lc-item-ui .sv-close {
+  font-size: 21px;
+  background: transparent;
+  padding: 0;
+  width: 26px;
+}
+.lc-skill-video .lc-item-ui .sv-close::before { display: none; }
+.lc-skill-video .sv-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 256px;
+  gap: 20px;
+  padding: 18px;
+  background: linear-gradient(#211812, #100d0b);
+}
+.lc-skill-video .sv-scene {
+  position: relative;
+  border: 1px solid #775330;
+  background:
+    linear-gradient(90deg, #dfba8212 1px, transparent 1px) center / 5% 100%,
+    linear-gradient(#dfba8212 1px, transparent 1px) center / 100% 8.8889%,
+    radial-gradient(ellipse at center, #40332d, #161313);
+}
+.lc-skill-video .sv-scene canvas {
+  display: block;
   width: 100%;
+  height: auto;
+  touch-action: none;
+  cursor: grab;
+  background:
+    linear-gradient(#e5b77b44, #e5b77b44) center / 100% 1px no-repeat,
+    linear-gradient(#e5b77b44, #e5b77b44) center / 1px 100% no-repeat;
+}
+.lc-skill-video .sv-scene canvas:active { cursor: grabbing; }
+.lc-skill-video .sv-scene span {
+  position: absolute;
+  left: 12px;
+  font-size: 12px;
+  color: #c7aa85;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+.lc-skill-video .sv-hint { bottom: 8px; }
+.lc-skill-video .sv-info { top: 8px; }
+.lc-skill-video .sv-track { position: relative; margin: 10px 7px 8px; }
+.lc-skill-video .sv-track i {
+  position: absolute;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  background: #8ee6ff;
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+.lc-skill-video .sv-frame { flex: 1; text-align: center; color: #ffe3b2; }
+.lc-skill-video .sv-transport :is(.sv-prev, .sv-next) { font-size: 19px; }
+.lc-skill-video .sv-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-left: 18px;
+  border-left: 1px solid #614227;
+}
+.lc-skill-video .sv-title {
+  justify-content: space-between;
+  color: #ffe3b3;
+  font-size: 16px;
+  font-weight: 700;
+}
+.lc-skill-video .sv-tools small {
+  display: block;
+  color: #c6a580;
+  font-size: 12px;
+}
+.lc-skill-video input[type="number"] {
+  color: #ffe4b8;
+  background: #0e0a08;
+  border: 1px solid #68492e;
+  text-align: center;
+  width: 68px;
+  box-sizing: border-box;
+  height: 30px;
+  margin-left: auto;
+  font: 700 14px/1 var(--font-main);
+}
+.lc-skill-video input[type="range"] {
+  display: block;
+  appearance: auto;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: none;
+  accent-color: #efb252;
+  cursor: pointer;
+}
+.lc-skill-video .sv-track input[type="range"] {
+  margin-left: -7px;
+  width: calc(100% + 14px);
+}
+.lc-skill-video .sv-pos { gap: 16px; }
+.lc-skill-video .sv-pos label { flex: 1; gap: 4px; }
+.lc-skill-video .sv-pos input { width: 64px; }
+.lc-skill-video .sv-hit {
+  border-top: 1px solid #614227;
+  margin-top: auto;
+  padding: 14px 0 6px;
+}
+.lc-skill-video .sv-hit strong {
+  display: block;
+  font-size: 20px;
+  margin-block: 5px;
+  color: #9ee6fd;
+}
+.lc-skill-video .sv-hit small + small { margin-top: 8px; }
+.lc-skill-video .sv-footer { border-top: 1px solid #664425; }
+.lc-skill-video .sv-message { flex: 1; color: #ffa57d; overflow-wrap: anywhere; }
+.lc-skill-video .sv-footer button { height: 36px; padding-inline: 20px; font-size: 15px; }
+@media (max-width: 760px) {
+  .lc-skill-video .sv-body { grid-template-columns: 1fr; }
+  .lc-skill-video .sv-tools { border: 0; padding: 0; gap: 6px; }
+  .lc-skill-video :is(.sv-transport, .sv-footer) { flex-wrap: wrap; }
 }
 .lc-item-ui .ib-action:is(:hover, :focus-visible):not(:disabled),
 dialog .lc-item-ui button:is(:hover, :focus-visible) {

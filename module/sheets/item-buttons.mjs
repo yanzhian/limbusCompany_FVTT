@@ -48,6 +48,7 @@ export function decorateItemButtons(root, canPaste) {
     'rb-add': 'plus',
     'vfx-preview': 'play',
     'vfx-import': 'plus',
+    'vfx-webm': 'plus',
     'activity-add-btn': 'plus',
     'rb-edit': 'edit',
     'ego-form-toggle': 'switch',

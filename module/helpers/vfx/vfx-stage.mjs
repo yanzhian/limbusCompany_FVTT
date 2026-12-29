@@ -127,13 +127,13 @@ export class VfxStage {
     try {
       return await loadEffect(ref, category);
     } catch (err) {
-      console.warn("VFX LAB 工程读取失败，使用原版演出", err);
+      console.warn("技能特效读取失败，使用原版演出", err);
       return null;
     }
   }
 
   static _play(project, sin, category, x, y, aim, tokenScale = 1, roll) {
-    // LAB 工程保留作者配色，避开罪孽画布的整层色相旋转。
+    // 自定义特效保留作者配色，避开罪孽画布的整层色相旋转。
     const { engine } = this._deck(project ? "" : sin);
     engine.scale = this.scale;
     engine.aim = aim;
@@ -160,8 +160,12 @@ export class VfxStage {
     let finish = 0;
     for (let j = 0; j < n; j++) {
       if (j) await this._wait(spacing * tempo);
-      if (generation !== this._generation || !this.enabled) return;
-      const k = (j - (n - 1) / 2) * 13 * this.scale;
+      if (generation !== this._generation || !this.enabled) {
+        for (const fx of projects.slice(j)) fx?.dispose?.();
+        return;
+      }
+      // 手动定位的视频每击对准同一个锚点，原版刀光保留错开效果。
+      const k = projects[j]?.video ? 0 : (j - (n - 1) / 2) * 13 * this.scale;
       const {hit} = this._play(projects[j], sin, category, x + Math.sin(aim) * k,
         y - Math.cos(aim) * k, aim, tokenScale, refs[j]?.roll);
       if (motion && (!singleHit || j === 0)) {
@@ -184,7 +188,11 @@ export class VfxStage {
     if (!this.enabled) return;
     const generation = this._generation;
     const [atk, def] = await Promise.all([this._resolve(fxA, catA), this._resolve(fxD, catD)]);
-    if (generation !== this._generation || !this.enabled) return;
+    if (generation !== this._generation || !this.enabled) {
+      atk?.dispose?.();
+      def?.dispose?.();
+      return;
+    }
     const a = this._play(atk, sinA, catA, x, y, aim, 1, fxA?.roll);
     const d = this._play(def, sinD, catD, x, y, aim + Math.PI, 1, fxD?.roll);
     const tempo = currentTempo();
@@ -223,9 +231,12 @@ class WorldAttackVFX extends AttackVFX {
 
   // 复用 AttackVFX 的帧循环、清场和世界坐标变换。每一击独立保存朝向。
   playProject(project, x, y, aim, tokenScale) {
-    if (this.effects.length >= 12) this.effects.shift();
+    if (this.effects.length >= 12) this.effects.shift().project?.dispose?.();
+    project.play?.(this.speed).catch(err => {
+      if (err.name !== "AbortError") console.warn("技能视频播放失败", err);
+    });
     this.effects.push({
-      project, x, y, aim, start: this.time, duration: 1000,
+      project, x, y, aim, start: this.time, duration: project.duration ?? 1000,
       scale: this.scale * 100 * tokenScale / project.size,
     });
     if (!this.raf) {
@@ -239,7 +250,9 @@ class WorldAttackVFX extends AttackVFX {
     const c = this.ctx;
     c.save();
     c.translate(e.x, e.y);
-    c.rotate(e.aim);
+    // WebM 默认向右，反向时只水平镜像，保持画面直立。
+    if (e.project.video) c.scale(Math.cos(e.aim) < -1e-6 ? -1 : 1, 1);
+    else c.rotate(e.aim);
     c.scale(e.scale, e.scale);
     const transform = c.getTransform();
     e.project.render(c, age, Math.hypot(transform.a, transform.b), this.g.shake.amp > 0);
