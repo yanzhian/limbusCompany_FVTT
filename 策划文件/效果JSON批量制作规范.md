@@ -1,11 +1,8 @@
 # 效果触发（Activity）JSON 批量制作规范
 
-给已有物品补效果时，不必在编辑器里一格一格点：写好 JSON，打开物品卡 →
-**效果触发列表 → 【粘贴 JSON】** 贴进去即可（**追加**，不覆盖已有效果）。
+复制 JSON 后，点击物品卡「编辑激活效果」旁的剪贴板按钮，或右键点击「编辑激活效果」。也可以在编辑器内选择「粘贴效果 JSON」。导入会**追加**规则，重复导入会产生重复规则。
 
-本文是写这份 JSON 的唯一依据。字段名、可选值都以 `module/sheets/item-sheet.mjs`
-的 `_readActivityForm()`（写表）与 `module/helpers/clash.mjs` 的 `_applyActivities()`
-（执行）为准，改代码时请一并更新本文。
+**新增或修改效果规则时，同步更新本文。** 字段和可选值见 `module/activity-editor/fields.mjs`、`choices.mjs`，导入校验和保存格式见同目录的 `rules.mjs`，实际结算见 `module/helpers/clash.mjs`。
 
 ---
 
@@ -25,9 +22,11 @@
 {
   "name": "[攻击前] 目标每4级烧伤 → 骰数+1",
   "trigger": "攻击前",
-  "preconditions": [],
+  "preconditions": [
+    { "type": "perN", "target": "target", "buff": "burn", "perNDim": "intensity", "stacks": 4 }
+  ],
   "costs": [],
-  "effects": [],
+  "effects": [{ "type": "diceAdj", "target": "self", "value": "+1" }],
   "limit": { "type": "unlimited", "count": 0 }
 }
 ```
@@ -62,7 +61,8 @@
 
 - 编辑器中的「激活」对应 `使用时`。装备、消耗品和守备技能共用此时机。
 - 旧存档和 JSON 的 `"trigger": "激活"` 仍然有效，无需重存。新建或导入规则时统一写入 `使用时`。
-- `命中时` 在容量扩散的每一发扩散上都会各触发一次
+- 若资源不足时仍要拼点，按 §7.4 拆成两条规则。在 `攻击前` 检查资源，在 `命中时` 扣除资源。
+- `命中时` 在容量扩散的每一发扩散上都会各触发一次。挂在此时机的消耗也会逐次检查。
 - `陷入混乱时` 在混乱阈值被击穿时触发（含混乱→混乱+ 的升级），
   已装备技能与装备格物品都参与
 
@@ -321,7 +321,8 @@
 ```
 
 - `intensity` = 级，`stacks` = 层；「1 层 3 级【烧伤】」就是 `intensity:3, stacks:1`
-- 只加级不加层 → `stacks: 0`；只加层不加级 → `intensity: 0`
+- 需求只写级数时填 `stacks: 0`，只写层数时填 `intensity: 0`。
+- 添加烧伤、流血、震颤（含特殊震颤）、破裂、沉沦、呼吸法时，系统会把填 0 的级数或层数**按 1 结算**。新建和叠加都适用，充能不适用。
 - `round`：`本回合` / `下回合` / `本回合和下回合`
 
 > #### ⚠ `round` 一律照抄需求原文，不许自作主张
@@ -495,22 +496,64 @@
 `attacker`（本次结算的攻击方 / 触发者本人，如 [拼点失败] 反打赢了自己的那个人）、`none`（不指定，谁都能响应）。
 省略该字段时按 `none` 处理，但编辑器保存时默认写入 `defender`。
 
-### 7.4 本骰不造成伤害
+### 7.4 本骰不造成伤害 `noDamage`
 
-在「攻击前」使用 `{ "type": "noDamage" }`。它只影响当前出手的一方。攻击时、拼点时、拼点胜负和攻击后仍会触发。该骰跳过命中、暴击命中、受伤和容量扩散，拼点重投沿用同一次判断。其他时机独立产生的效果（例如自身流血或拼点胜利的追加伤害）照常结算。
+**仅限「攻击前」**。在编辑器中选择「效果 → 攻击 → 本骰不造成伤害」。效果只填 `{ "type": "noDamage" }`，无需填写目标、数值或持续时间。省略前置条件时，每次出手都会生效。
 
-[下载两条子弹规则的完整 JSON](../tools/activity-preview/bullet.json)。将两条规则一起导入同一个技能。
+条件成立时，本方仍可拼点，照常触发「攻击时」「拼点时」「拼点胜利／失败」和「攻击后」。即使获胜，本骰也跳过伤害、命中、暴击命中、目标受伤和容量扩散。拼点重投沿用本次判断，下次出手重新检查。对方的反击、自身流血和「拼点胜利」单独配置的追加伤害照常结算。
 
-1. **攻击前**检查自身未拥有 1 层【子弹】。满足条件则本骰不造成伤害。这一步不消耗子弹。
-2. **命中时**强制消耗自身 1 层【子弹】，给目标添加 5 级【流血】。流血按系统规则至少增加 1 层。没有命中就不扣弹。
+#### 空弹仍可拼点，命中才扣弹
 
-把第一条的前置条件换成下表中的任意一条，就能改用其他资源。需要任一资源不足即生效时，分别写两条攻击前规则。同一条规则内的多个前置条件需要同时满足。
+1. **[攻击前]** 若你未拥有【子弹】，则本骰不造成伤害。用 `noBuff` 检查自己是否缺少 1 层可用子弹。没有该状态、只剩 0 层或只有下回合的子弹，都算空弹。此处留空 `costs`。
+2. **[命中时]** 消耗 1 层【子弹】，为目标添加 5 级【流血】。用 `forced` 把扣弹和施加流血放在同一条规则里。流血按 §7.1 的最低值规则同时增加 1 层。
 
-| 条件 | 前置条件对象 |
-|---|---|
-| 自身没有可用子弹 | `{ "type": "noBuff", "target": "self", "buff": "bullet", "stacks": 1, "intensity": 0 }` |
-| 暴怒资源不足 2 点 | `{ "type": "sinResource", "sinType": "wrath", "comparison": "lt", "value": 2 }` |
-| 公用场地的弹药不足 1 层 | `{ "type": "fieldResource", "fieldName": "弹药", "comparison": "lt", "stacks": 1 }` |
+将下面的数组整体复制到同一个技能，也可使用[独立 JSON 文件](../tools/activity-preview/bullet.json)。
+
+```json
+[
+  {
+    "name": "[攻击前] 若你未拥有【子弹】，则本骰不造成伤害",
+    "trigger": "攻击前",
+    "preconditions": [
+      { "type": "noBuff", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }
+    ],
+    "costs": [],
+    "effects": [{ "type": "noDamage" }],
+    "limit": { "type": "unlimited", "count": 0 }
+  },
+  {
+    "name": "[命中时] 消耗 1 层【子弹】，为目标添加 5 级【流血】",
+    "trigger": "命中时",
+    "preconditions": [],
+    "costs": [
+      { "type": "forced", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }
+    ],
+    "effects": [
+      { "type": "addBuff", "target": "target", "buff": "bleed", "intensity": 5, "stacks": 0, "round": "本回合" }
+    ],
+    "limit": { "type": "unlimited", "count": 0 }
+  }
+]
+```
+
+| 情况 | 本骰结算 | 扣弹与流血 |
+|---|---|---|
+| 空弹，拼点胜利 | 触发拼点胜利，跳过命中 | 不扣弹，不加流血 |
+| 有弹，拼点失败且未反击，或被闪避 | 未命中 | 不扣弹，不加流血 |
+| 仅剩 1 发，正常命中 | 正常结算本骰伤害 | 扣掉最后 1 发，目标增加 5 级流血 |
+| 有弹，命中后被守护减免到 0 伤害 | 仍算命中 | 消耗 1 发，目标增加 5 级流血 |
+
+#### 换用其他资源
+
+若命中时也要消耗对应资源，按同一行替换第一条规则的 `preconditions[0]` 和第二条规则的 `costs[0]`，并更新规则名称。若只检查资源，第二条规则可留空 `costs`。
+
+| 资源门槛 | 攻击前检查不足 | 命中时强制消耗 |
+|---|---|---|
+| 自身 1 层子弹 | `{ "type": "noBuff", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }` | `{ "type": "forced", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }` |
+| 暴怒 2 点 | `{ "type": "sinResource", "sinType": "wrath", "comparison": "lt", "value": 2 }` | `{ "type": "forced", "target": "sin", "sinType": "wrath", "value": 2 }` |
+| 公用场地「弹药」1 层 | `{ "type": "fieldResource", "fieldName": "弹药", "comparison": "lt", "stacks": 1 }` | `{ "type": "forced", "target": "field", "fieldName": "弹药", "stacks": 1 }` |
+
+任一资源不足就要跳过伤害时，每种资源各写一条「攻击前」规则。把多个条件写进同一个 `preconditions` 数组，只有全部条件成立才会生效。
 
 ---
 
@@ -584,6 +627,8 @@
 
 | 错法 | 后果 |
 |---|---|
+| 只在「命中时」设置强制消耗，期望空弹时无伤害 | 付不起只会跳过这条命中效果。要取消本骰伤害，还要在「攻击前」检查资源并触发 `noDamage`（§7.4） |
+| 把 `noDamage` 放在「命中时」或「拼点胜利」 | 编辑器会拒绝保存或导入。请改用「攻击前」 |
 | 把两个不同条件塞进同一条 | 变成 AND，两个都满足才触发 |
 | `intensity` 与 `stacks` 混填 | 「3 级」写成 `stacks:3` 会变成 3 层 1 级 |
 | **`perN` 把 N 写进 `intensity`** | 「每 10 级」是 `stacks:10, perNDim:"intensity", intensity:0`；`perN` 的 `intensity` 恒为 0 |
