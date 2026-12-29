@@ -15,6 +15,7 @@ globalThis.ActorSheet = class {
 };
 const { LimbusMerchantSheet: prices } = await import("../module/sheets/merchant-sheet.mjs");
 const { LimbusFullscreenMerchantSheet: Shop } = await import("../module/sheets/fullscreen-merchant.mjs");
+const { LimbusFullscreenLootSheet: Loot } = await import("../module/sheets/fullscreen-loot.mjs");
 
 class Docs extends Map {
   get contents() {
@@ -233,6 +234,53 @@ test("打烊或写入失败时不会扣钱或遗留复制品", async () => {
   assert.equal(player.system.bagLayout.length, 0);
   assert.equal(goods.system.quantity, 3);
 });
+
+for (const [label, Sheet, type] of [
+  ["商人", Shop, "merchant"],
+  ["战利品", Loot, "loot"],
+]) {
+  test(label + "玩家栏兼容空背景、失效引用和缺少系统数据的背景", async (t) => {
+    const player = actor("character");
+    const sheet = new Sheet();
+    sheet.actor = actor(type);
+    if (type === "loot") Object.assign(sheet.actor.system, { gridSize: { width: 12, height: 5 }, lootContents: [] });
+    globalThis.game = { actors: [player], user: { isGM: false, character: player } };
+    globalThis.CONFIG = { LIMBUSCOMPANY: { RARITY_LABELS: {} } };
+    const lookups = [];
+    globalThis.fromUuid = async (uuid) => {
+      lookups.push(uuid);
+      if (uuid === "Item.denied") throw Error("无法读取背景");
+      if (uuid === "Item.partial") return { name: "背景名称" };
+      if (uuid === "Item.blank") return { name: "背景名称", system: { subtitle: "  " } };
+      if (uuid === "Item.valid") return { name: "背景名称", system: { subtitle: "  背景副标题  " } };
+      return null;
+    };
+    t.after(() => { delete globalThis.fromUuid; });
+
+    // 新建角色和移除背景后的默认值都是空字符串。
+    player.system.background = { uuid: "" };
+    const ctx = await sheet.getData();
+    assert.equal(ctx.origin, "");
+    assert.equal(ctx.bag.cells.length, 40);
+    assert.equal(ctx.slots.length, 9);
+    assert.deepEqual(lookups, []);
+    for (const [uuid, expected] of [
+      ["Item.valid", "背景副标题"],
+      ["Item.blank", "背景名称"],
+      ["Item.partial", "背景名称"],
+      ["Item.missing", ""],
+      ["Item.denied", ""],
+    ]) {
+      player.system.background.uuid = uuid;
+      assert.equal((await sheet.getData()).origin, expected);
+    }
+    player.system.background.uuid = "Item.valid";
+    player.hasSanity = false;
+    lookups.length = 0;
+    assert.equal((await sheet.getData()).origin, "");
+    assert.deepEqual(lookups, []);
+  });
+}
 
 test("商人模板独立维护 GM 补货状态，PL 看得到背包，关闭清理窗口与镜头", async () => {
   const { shop, player } = market();

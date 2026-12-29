@@ -25,15 +25,18 @@ export const withPlayerPanel = (Base) =>
       const { player } = ctx,
         v = this._view;
       if (!player || v.restocking) return ctx;
-      const stats = player.system,
-        bg = stats.background?.uuid;
-      const background = bg && (await fromUuid(bg).catch(() => null));
+      const stats = player.system;
+      const noSanity = player.hasSanity === false;
+      // 未选背景时 UUID 为 ""，玩家也可能只能读取背景名称。
+      const uuid = stats.background?.uuid;
+      const background = !noSanity && uuid ? await fromUuid(uuid).catch(() => null) : null;
+      const subtitle = background?.system?.subtitle;
       return {
         ...ctx,
         stats,
-        noSanity: player.hasSanity === false,
+        noSanity,
         sanityColor: sanityColors(stats.sanity?.value).bg,
-        origin: player.hasSanity === false ? "" : background?.system.subtitle?.trim() || background?.name,
+        origin: (typeof subtitle === "string" && subtitle.trim()) || background?.name || "",
         xp: pct(stats.xp.value, stats.xp.next),
         hp: pct(stats.hp.value, stats.hp.max),
         marks: chaosMarks(stats),
