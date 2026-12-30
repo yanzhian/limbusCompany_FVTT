@@ -1,4 +1,5 @@
 import { confirmAction, showSystemDialog } from "./system-dialog.mjs";
+import { requestClashBonus } from "./clash-prompt.mjs";
 import { isPrimaryGM } from "./foundry-compat.mjs";
 import { sameLevel } from "./scene-level.mjs";
 /**
@@ -2910,6 +2911,55 @@ export class ClashManager {
       </div>`;
   }
 
+  /** 发起和应战共用确认、E.G.O 预览与扣费。取消时不消耗资源。 */
+  static async _confirmClashFormula(actor, item, respond, inPanic) {
+    const sys = item.system ?? {};
+    const formula = sys.diceFormula ?? "1d4";
+    const isEgo = sys.type === "ego";
+    // 旧 E.G.O 没有侵蚀数据时，恐慌仍免除理智消耗。
+    const exempt = isEgo && inPanic && !ClashManager._hasCorrodeForm(sys);
+    const sanityCost = () => isCreature(actor) || exempt ? 0 : sys.sanityCost ?? 0;
+    const sanity = () => actor.system?.sanity?.value ?? SANITY.base;
+    let cost;
+    if (isEgo) {
+      const available = sys.sinCost?.length ? SinResourceHUD.getSins() : {};
+      const current = sanity();
+      const amount = sanityCost();
+      cost = {
+        sins: (sys.sinCost ?? []).map(({ sinType, amount }) => ({
+          label: ClashManager._sinLabel(sinType),
+          icon: CONFIG.LIMBUSCOMPANY?.SIN_ICON_PATHS?.[sinType],
+          current: available[sinType] ?? 0, amount,
+        })),
+        sanity: amount > 0 ? `${current} → ${ClashManager._egoSanityAfterCost(current, amount)}` : "",
+        panic: !inPanic ? "" : exempt
+          ? "【陷入恐慌】未设定侵蚀数据，沿用觉醒形态并免除理智消耗"
+          : "【陷入恐慌】E.G.O 进入【侵蚀】形态",
+      };
+    }
+
+    const bonus = await requestClashBonus({
+      item, formula, respond, cost,
+      frame: ClashManager._skillFrameIcon(item),
+      category: ClashManager._catIcon(sys.category),
+      categoryLabel: ClashManager._catLabel(sys.category),
+    });
+    if (bonus === null) return null;
+    if (isEgo) {
+      // 其他玩家可能在弹窗打开期间花掉共享资源，提交时再核对一次。
+      const sins = sys.sinCost ?? [];
+      if (!SinResourceHUD.canAffordSins(sins)) {
+        ui.notifications.warn("罪孽资源不足，无法使用此 EGO 技能！");
+        return null;
+      }
+      const amount = sanityCost();
+      const current = sanity();
+      await SinResourceHUD.consumeSins(sins);
+      if (amount > 0) await actor.setSanity?.(ClashManager._egoSanityAfterCost(current, amount));
+    }
+    return bonus ? `${formula}${bonus > 0 ? "+" : ""}${bonus}` : formula;
+  }
+
   /* ─── 阶段一：发起对抗弹窗 ────────────────────────────────────────────── */
 
   /**
@@ -2920,12 +2970,8 @@ export class ClashManager {
    *                                     非空时只有该角色能对抗/承受
    */
   static async showInitiateDialog(actor, item, slotIndex = -1, targetActorId = "") {
-    const sys      = item.system ?? {};
-    const formula  = sys.diceFormula ?? "1d4";
-    const catIcon  = ClashManager._catIcon(sys.category);
-    const catLabel = ClashManager._catLabel(sys.category);
-    const isEgo    = sys.type === "ego";
-    const cfg      = CONFIG.LIMBUSCOMPANY ?? {};
+    const sys = item.system ?? {};
+    const isEgo = sys.type === "ego";
 
     // ── 恐慌状态检查：恐慌时只能使用 EGO 技能 ──────────────────────────
     const isInPanic = !!ClashManager._getBuff(actor, "panic");
@@ -2934,144 +2980,36 @@ export class ClashManager {
       return false;
     }
 
-    // ── EGO 消耗预览 HTML ────────────────────────────────────────────────
-    let egoCostHtml = "";
-    if (isEgo) {
-      const sinCost    = sys.sinCost    ?? [];
-      const sanityCost = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
-      // 罪孽消耗两形态共用；理智消耗已按形态投影在 sys.sanityCost 上。
-      // 没配置侵蚀形态的旧 EGO 沿用老规矩：恐慌时免理智。
-      const hasCorrode            = ClashManager._hasCorrodeForm(sys);
-      const effectiveSinCost      = sinCost;
-      const effectiveSanityCost   = (isInPanic && !hasCorrode) ? 0 : sanityCost;
-      const sinParts   = effectiveSinCost.map(({ sinType, amount }) => {
-        const icon     = cfg.SIN_ICON_PATHS?.[sinType] ?? "";
-        const cur      = SinResourceHUD.getSins()[sinType] ?? 0;
-        const ok       = cur >= amount;
-        const suffix   = "";
-        return `<span style="display:inline-flex;align-items:center;gap:3px;margin-right:6px;
-                              color:${ok ? "#C89E70" : "#E84444"};">
-          ${icon ? `<img src="${icon}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle;">` : ""}
-          <strong>${amount}</strong>${suffix}<span style="font-size:.7rem;color:#9A8462;">(${cur})</span>
-        </span>`;
-      }).join("");
-      const sanCur  = actor.system?.sanity?.value ?? SANITY.base;
-      const sanPart = effectiveSanityCost > 0
-          ? `<span style="color:#C89E70;margin-left:4px;">
-               理智 ${sanCur} → ${ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost)}
-             </span>`
-          : "";
-      const panicNote = isInPanic
-        ? `<div style="font-size:.7rem;color:#E8A444;margin-bottom:4px;">【陷入恐慌】E.G.O 进入【侵蚀】形态${
-            hasCorrode ? "" : "（本 E.G.O 未设定侵蚀数据，沿用觉醒形态并免除理智消耗）"}</div>`
-        : "";
-      if (panicNote || sinParts || sanPart) {
-        egoCostHtml = `<div style="margin-bottom:10px;padding:6px 8px;border-radius:3px;
-                                    background:rgba(30,15,5,0.6);border:1px solid #3A2510;">
-          ${panicNote}<span style="font-size:.7rem;color:#9A8462;margin-right:6px;">EGO消耗：</span>
-          ${sinParts}${sanPart}
-        </div>`;
-      }
+    const full = await ClashManager._confirmClashFormula(actor, item, false, isInPanic);
+    if (full === null) return false;
+
+    // ── 【二元性】指向友方：走辅助那一面 ───────────────────────
+    // 不投骰、不发对抗卡、不让对方对抗，也不结算伤害；
+    // 只派发 [使用时] / [攻击前] / [攻击后]（见 _resolveDualitySupport）。
+    if (sys.duality && targetActorId
+        && ClashManager._isAllyOf(actor, game.actors.get(targetActorId))) {
+      await ClashManager._resolveDualitySupport(actor, item, game.actors.get(targetActorId));
+      if (isEgo) await ClashManager._applyEgoResistanceChanges(actor, item);
+      if (sys.sinType) await SinResourceHUD.addSin(sys.sinType, 1);
+      return true;
     }
 
-    const content = `
-      <div class="limbuscompany clash-dialog-v2">
-        <div style="font-size:24px;font-weight:bold;color:#E8C9A2;margin-bottom:8px;">${item.name}</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-          ${catIcon ? `<img src="${catIcon}" style="width:24px;height:24px;" alt="${catLabel}">` : ""}
-          <span style="font-size:24px;color:#EBBD68;">${formula.toUpperCase()}</span>
-        </div>
-        ${egoCostHtml}
-        <div style="margin-bottom:12px;">
-          <label style="display:block;font-size:.75rem;color:#9A8462;margin-bottom:4px;">加值修正</label>
-          <input type="text" name="bonus" placeholder="±N 或 1d4+2"
-                 style="width:100%;box-sizing:border-box;background:#1A1208;
-                        color:#E8C9A2;font-size:.85rem;padding:6px 8px;border-radius:3px;outline:none;">
-        </div>
-      </div>`;
-// border:1px solid #C9A84C;
-    return new Promise((resolve, reject) => {
-      let submitted = false;
-      async function submit(dlg) {
-        const bonusStr = dlg.find("[name='bonus']").val()?.trim() || "";
-        const bonus    = parseInt(bonusStr) || 0;
-        const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
+    const roll = new Roll(full);
+    await roll.evaluate();
+    ClashManager.applyDiceRollMods(actor, roll, { item, isDefense: false });
+    await ClashManager._sendInitiateMsg(actor, item, roll, full, slotIndex, targetActorId);
 
-        // ── EGO 检查罪孽资源，扣除理智不低于 -45──
-        if (isEgo) {
-          const sanityCost      = isCreature(actor) ? 0 : sys.sanityCost ?? 0;
-          const effectiveSinCost = sys.sinCost ?? [];
-          const effectiveSanityCost =
-            (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
-          if (!SinResourceHUD.canAffordSins(effectiveSinCost)) {
-            ui.notifications.warn("罪孽资源不足，无法使用此 EGO 技能！");
-            resolve(false);
-            return;
-          }
-          const sanCur = actor.system?.sanity?.value ?? SANITY.base;
-          // 扣除罪孽资源
-          await SinResourceHUD.consumeSins(effectiveSinCost);
-          // 扣除理智（恐慌时跳过）
-          if (effectiveSanityCost > 0) {
-            await actor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
-          }
-        }
+    // EGO 技能使用后，将 egoResistanceAdj 应用到角色的罪孽抗性
+    if (isEgo) {
+      await ClashManager._applyEgoResistanceChanges(actor, item);
+    }
 
-        // ── 【二元性】指向友方：走辅助那一面 ───────────────────────
-        // 不投骰、不发对抗卡、不让对方对抗，也不结算伤害；
-        // 只派发 [使用时] / [攻击前] / [攻击后]（见 _resolveDualitySupport）。
-        if (sys.duality && targetActorId
-            && ClashManager._isAllyOf(actor, game.actors.get(targetActorId))) {
-          await ClashManager._resolveDualitySupport(actor, item, game.actors.get(targetActorId));
-          if (isEgo) await ClashManager._applyEgoResistanceChanges(actor, item);
-          if (sys.sinType) await SinResourceHUD.addSin(sys.sinType, 1);
-          resolve(true);
-          return;
-        }
-
-        const roll = new Roll(full);
-        await roll.evaluate();
-        ClashManager.applyDiceRollMods(actor, roll, { item, isDefense: false });
-        await ClashManager._sendInitiateMsg(actor, item, roll, full, slotIndex, targetActorId);
-
-        // EGO 技能使用后，将 egoResistanceAdj 应用到角色的罪孽抗性
-        if (isEgo) {
-          await ClashManager._applyEgoResistanceChanges(actor, item);
-        }
-
-        // ── 技能使用后：获取对应罪孽资源 +1 ─────────────────────────
-        const sinType = sys.sinType;
-        if (sinType) {
-          await SinResourceHUD.addSin(sinType, 1);
-        }
-
-        resolve(true);
-      }
-      showSystemDialog({
-        title: "发起对抗",
-        content,
-        close: () => { if (!submitted) resolve(false); },
-        buttons: {
-          clash: {
-            label: "发起对抗",
-            callback: (dlg) => {
-              if (submitted) return;
-              submitted = true;
-              return submit(dlg).catch(reject);
-            },
-          },
-          cancel: { label: "取消", callback: () => resolve(false) },
-        },
-        default: "clash",
-        render: (dlg) => {
-          dlg.find('.dialog-button.clash, button[data-action="clash"]').css({
-            background: "#5F3E22", color: "#E8C9A2", border: "none",
-            "font-size": "1rem", "font-weight": "bold",
-            padding: "8px 0", width: "100%", cursor: "pointer",
-          });
-        },
-      }).catch(reject);
-    });
+    // ── 技能使用后：获取对应罪孽资源 +1 ─────────────────────────
+    const sinType = sys.sinType;
+    if (sinType) {
+      await SinResourceHUD.addSin(sinType, 1);
+    }
+    return true;
   }
 
   /* ─── 阶段二：发起对抗聊天框 ──────────────────────────────────────────── */
@@ -3370,7 +3308,10 @@ export class ClashManager {
     }
 
     ClashManager._buildPickerDialog(defActor, (chosenItem, slotIdx) => {
-      ClashManager.showPerformDialog(defActor, chosenItem, msgId, initFlags, slotIdx);
+      ClashManager.showPerformDialog(defActor, chosenItem, msgId, initFlags, slotIdx).catch(error => {
+        console.error("ClashManager | 进行对抗失败", error);
+        ui.notifications.error("进行对抗失败，请查看控制台并核对已结算的资源。");
+      });
     }, isInPanic, apExhausted);
   }
 
@@ -3475,7 +3416,7 @@ export class ClashManager {
         ${topRow}
         ${expandedSlots.length ? `
           <div class="clash-pick-expand-wrap">
-            <button class="clash-pick-expand-btn" title="展开更多技能">▼</button>
+            <button type="button" class="clash-pick-expand-btn" title="展开更多技能">▼</button>
           </div>` : ""}
         ${expandedHtml}
       </div>`;
@@ -3536,97 +3477,33 @@ export class ClashManager {
   /* ─── 阶段四：进行对抗弹窗（与发起对抗一致，标题/按钮不同） ─────────── */
 
   static async showPerformDialog(defActor, defItem, initMsgId, initFlags, slotIdx = -1) {
-    const sys       = defItem.system ?? {};
-    const formula   = sys.diceFormula ?? "1d4";
-    const catIcon   = ClashManager._catIcon(sys.category);
-    const catLabel  = ClashManager._catLabel(sys.category);
-    const isEgo     = sys.type === "ego";
-    const isInPanic = isEgo && !!ClashManager._getBuff(defActor, "panic");
+    const sys = defItem.system ?? {};
+    const isInPanic = sys.type === "ego" && !!ClashManager._getBuff(defActor, "panic");
+    const full = await ClashManager._confirmClashFormula(defActor, defItem, true, isInPanic);
+    if (full === null) return false;
 
-    const content = `
-      <div class="limbuscompany clash-dialog-v2">
-        <div style="font-size:24px;font-weight:bold;color:#E8C9A2;margin-bottom:8px;">${defItem.name}</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-          ${catIcon ? `<img src="${catIcon}" style="width:24px;height:24px;" alt="${catLabel}">` : ""}
-          <span style="font-size:24px;color:#EBBD68;">${formula.toUpperCase()}</span>
-        </div>
-        <div style="margin-bottom:12px;">
-          <label style="display:block;font-size:.75rem;color:#9A8462;margin-bottom:4px;">加值修正</label>
-          <input type="text" name="bonus" placeholder="±N 或 1d4+2"
-                 style="width:100%;box-sizing:border-box;background:#1A1208;
-                        color:#E8C9A2;font-size:.85rem;padding:6px 8px;border-radius:3px;outline:none;">
-        </div>
-      </div>`;
-// border:1px solid #C9A84C;
-    return new Promise((resolve, reject) => {
-      let submitted = false;
-      showSystemDialog({
-        title: "进行对抗",
-        close: () => { if (!submitted) resolve(false); },
-        content,
-        buttons: {
-          perform: {
-            label: "进行对抗",
-            callback: async (dlg) => {
-              if (submitted) return;
-              submitted = true;
-              // ── 防守方使用 EGO 时的前置检查（含恐慌调整）────────────────
-              if (isEgo) {
-                const sanityCost       = isCreature(defActor) ? 0 : sys.sanityCost ?? 0;
-                const effectiveSinCost = sys.sinCost ?? [];
-                const effectiveSanityCost =
-                  (isInPanic && !ClashManager._hasCorrodeForm(sys)) ? 0 : sanityCost;
-                if (!SinResourceHUD.canAffordSins(effectiveSinCost)) {
-                  ui.notifications.warn("罪孽资源不足，无法使用此 EGO 技能！");
-                  resolve(false);
-                  return;
-                }
-                const sanCur = defActor.system?.sanity?.value ?? SANITY.base;
-                await SinResourceHUD.consumeSins(effectiveSinCost);
-                if (effectiveSanityCost > 0) {
-                  await defActor.setSanity?.(ClashManager._egoSanityAfterCost(sanCur, effectiveSanityCost));
-                }
-              }
+    const roll = new Roll(full);
+    await roll.evaluate();
+    ClashManager.applyDiceRollMods(defActor, roll, { item: defItem, isDefense: true });
 
-              const bonusStr = dlg.find("[name='bonus']").val()?.trim() || "";
-              const bonus    = parseInt(bonusStr) || 0;
-              const full     = bonus !== 0 ? `${formula}${bonus >= 0 ? "+" : ""}${bonus}` : formula;
-              const roll     = new Roll(full);
-              await roll.evaluate();
-              ClashManager.applyDiceRollMods(defActor, roll, { item: defItem, isDefense: true });
+    // 推进防守方战斗袋（技能消失，后面的技能填充）。
+    // 战斗袋状态是各客户端本地的，必须在防守方自己这台机器上推进——
+    // _sendResponseAndResolve 对非 GM 玩家会把结算整个委托给 GM，
+    // 放在那里推的是 GM 端的状态，玩家自己的 6-bag 纹丝不动。
+    if (slotIdx >= 0) {
+      const defSheet = defActor.sheet;
+      if (defSheet?._combatBagState) defSheet._animateCombatSkillUse?.(slotIdx);
+    }
 
-              // 推进防守方战斗袋（技能消失，后面的技能填充）。
-              // 战斗袋状态是各客户端本地的，必须在防守方自己这台机器上推进——
-              // _sendResponseAndResolve 对非 GM 玩家会把结算整个委托给 GM，
-              // 放在那里推的是 GM 端的状态，玩家自己的 6-bag 纹丝不动。
-              if (slotIdx >= 0) {
-                const defSheet = defActor.sheet;
-                if (defSheet?._combatBagState) defSheet._animateCombatSkillUse?.(slotIdx);
-              }
-
-              // TOTAL 演出与 DiceSoNice 推迟到 [攻击时/拼点时] 之后统一播放：
-              // 那些效果可能改写骰子公式导致重投，先演一次就白演了。
-              await ClashManager._sendResponseAndResolve(
-                defActor, defItem, roll, full, initMsgId, initFlags, slotIdx
-              );
-              // 进行对抗确认后：+1 对应 sinType 罪孽
-              const sinType = sys.sinType;
-              if (sinType) await SinResourceHUD.addSin(sinType, 1);
-              resolve(true);
-            },
-          },
-          cancel: { label: "取消", callback: () => resolve(false) },
-        },
-        default: "perform",
-        render: (dlg) => {
-          dlg.find('.dialog-button.perform, button[data-action="perform"]').css({
-            background: "#5F3E22", color: "#E8C9A2", border: "none",
-            "font-size": "1rem", "font-weight": "bold",
-            padding: "8px 0", width: "100%", cursor: "pointer",
-          });
-        },
-      }).catch(reject);
-    });
+    // TOTAL 演出与 DiceSoNice 推迟到 [攻击时/拼点时] 之后统一播放：
+    // 那些效果可能改写骰子公式导致重投，先演一次就白演了。
+    await ClashManager._sendResponseAndResolve(
+      defActor, defItem, roll, full, initMsgId, initFlags, slotIdx
+    );
+    // 进行对抗确认后：+1 对应 sinType 罪孽
+    const sinType = sys.sinType;
+    if (sinType) await SinResourceHUD.addSin(sinType, 1);
+    return true;
   }
 
   /* ─── 阶段五：进行对抗聊天框 + 自动拼点结算 ─────────────────────────── */
