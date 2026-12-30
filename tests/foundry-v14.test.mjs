@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dragEventData, previewItem, isPrimaryGM } from "../module/helpers/foundry-compat.mjs";
 import { isWithinInteractRange } from "../module/helpers/proximity.mjs";
 
@@ -36,6 +36,26 @@ const { ClashManager } = await import("../module/helpers/clash.mjs");
 const { ClashVFX } = await import("../module/helpers/clash-vfx.mjs");
 const { ClashKnockback } = await import("../module/helpers/knockback.mjs");
 const { TokenActions } = await import("../module/helpers/token-actions.mjs");
+
+test("系统清单独立声明全部角色和物品类型，初始化后每种类型都有数据模型", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../system.json", import.meta.url), "utf8"));
+  const expected = {
+    Actor: ["character", "npc", "merchant", "camp", "loot"],
+    Item: ["equipment", "skill", "consumable", "material", "container", "skillbook", "recipebook", "panic", "background"],
+  };
+  for (const [kind, types] of Object.entries(expected)) {
+    const declared = Object.keys(manifest.documentTypes[kind]).sort();
+    const models = CONFIG[kind].dataModels;
+    assert.deepEqual(declared, types.sort());
+    assert.deepEqual(Object.keys(models).sort(), declared);
+    for (const type of declared) {
+      assert.ok(models[type].prototype instanceof foundry.abstract.TypeDataModel, `${kind}.${type}`);
+      assert.equal(typeof models[type].defineSchema, "function", `${kind}.${type}`);
+    }
+  }
+  assert.equal(existsSync(new URL("../template.json", import.meta.url)), false,
+    "系统根目录残留 template.json 会触发 Foundry V14 软件包警告");
+});
 
 test("命名空间下初始化全部角色卡与物品卡，预载所有现存模板", () => {
   assert.equal(actorSheets.length, 10);

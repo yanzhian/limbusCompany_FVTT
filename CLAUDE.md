@@ -13,12 +13,12 @@ Chinese (zh-CN) is the primary language for UI strings, chat output, and design 
 There is no npm/build/lint/test tooling in this repo. Workflow instead is:
 
 - **Syntax-check a changed file**: `node --check module/path/to/file.mjs` (catches typos/syntax errors before touching a running Foundry instance; run this on every `.mjs` file you edit).
-- **Validate JSON**: `python3 -c "import json; json.load(open('system.json'))"` (or `template.json`) after editing either.
+- **Validate JSON**: `python3 -c "import json; json.load(open('system.json'))"` after editing the manifest.
 - **Run the system**: there is no local dev server in this repo — it only runs inside an actual Foundry VTT v13+ install with this repo linked/copied into `Data/systems/limbusCompany_FVTT`. There is no automated way to boot Foundry from this repo alone.
 - **Schema changes require a world restart**: `TypeDataModel` schema edits (new fields on `CharacterData`, `ItemData` subclasses, etc.) are **not hot-reloadable** — Foundry must fully restart the world for `defineSchema()` changes to take effect. Template/CSS/JS logic changes reload fine; schema changes do not.
 - **New template files must be preloaded**: any new `.hbs` partial or app template must be added to the `_preloadTemplates()` array in `module/limbusCompany_FVTT.mjs`, or Foundry will fail to find it at render time.
 - **Check a prototype HTML's script**: the tuning labs (`scratchpad-*.html`) have no build step either — `node -e "const h=require('fs').readFileSync('FILE','utf8'); new Function('document','addEventListener','getComputedStyle','window', h.match(/<script>([\s\S]*)<\/script>/)[1]); console.log('OK')"` parses the inline script without a browser. Also worth a static id sweep: every `slider("x")` / `$("x")` must have a matching `id="x"` in the HTML — a missing one throws while binding and **silently kills every binding after it** (symptom: "only the first two sliders work").
-- **New Item/Actor types must be registered in 3+ places** to work: `system.json` → `documentTypes`, `CONFIG.Actor.dataModels` / `CONFIG.Item.dataModels` in `module/limbusCompany_FVTT.mjs`, and the sheet template type-map in the relevant `*-sheet.mjs` (e.g. `LimbusItemSheet`'s template lookup in `module/sheets/item-sheet.mjs`). `template.json` is a legacy/compat placeholder — the real schema source of truth is the `TypeDataModel` classes in `module/documents/`, but keep `template.json`'s type lists roughly in sync since some Foundry tooling reads it.
+- **New Item/Actor types must be registered in 3+ places** to work: `system.json` → `documentTypes`, `CONFIG.Actor.dataModels` / `CONFIG.Item.dataModels` in `module/limbusCompany_FVTT.mjs`, and the sheet template type-map in the relevant `*-sheet.mjs` (e.g. `LimbusItemSheet`'s template lookup in `module/sheets/item-sheet.mjs`). Update the type list in `tests/foundry-v14.test.mjs`. Keep the deprecated root `template.json` out of the package.
 
 ## 视觉改动的工作方式（用户约定）
 
@@ -47,7 +47,7 @@ backwards fill 会用后一条的 0% 关键帧盖掉前一条已经跑完的变�
 
 - `actor.mjs` — `LimbusActor extends Actor` (game logic: combat resolution helpers, level-up, long rest, chaos threshold triggers, buff application) plus `TypeDataModel` subclasses per Actor type: `CharacterData` (PCs — the core one, most fields), `MerchantData`, `CampData`, `LootData`.
 - `item.mjs` — `LimbusItem extends Item` (mostly `sendToChat()` / title-card rendering) plus `TypeDataModel` subclasses per Item type: `EquipmentData`, `SkillData`, `ConsumableData`, `MaterialData`, `ContainerData`, `SkillBookData`, `RecipeBookData` (配方表), `PanicData`, `BackgroundData`.
-- Every field lives under `system.*` via the `TypeDataModel` schema (`defineSchema()` using `foundry.data.fields.*`) — there is no legacy `template.json`-driven data, `template.json` is vestigial.
+- Every field lives under `system.*` via the `TypeDataModel` schema (`defineSchema()` using `foundry.data.fields.*`).
 
 #### One item, several sets of values (E.G.O forms & 训练等级)
 

@@ -35,7 +35,6 @@ test("创建角色可选独立 NPC 类型，默认全屏 NPC 卡，原玩家卡�
   const manifest = read("system.json");
   const types = Object.keys(manifest.documentTypes.Actor);
   assert.ok(types.includes("npc"));
-  assert.deepEqual(read("template.json").Actor.types, types);
   assert.equal(read("lang/zh-CN.json").TYPES.Actor.npc, "NPC");
   const models = CONFIG.Actor.dataModels;
   assert.deepEqual(Object.keys(models).sort(), types.sort());
