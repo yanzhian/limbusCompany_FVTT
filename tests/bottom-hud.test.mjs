@@ -165,6 +165,31 @@ test("选中或悬停分别使 HUD 不透明，展开由头像、锁定和参战
   assert.deepEqual(flags,{compact:true,idle:true});
 });
 
+test("锁定 HUD 后取消 Token 选择并移出鼠标仍不透明，解锁后恢复淡出", async t => {
+  const {hud, flags, nodes} = portraitHud(t);
+  const saved = [];
+  game.settings = {set: (...args) => saved.push(args)};
+  const clickPin = () => hud._click({target:{closest:()=>nodes.pin}});
+  Object.assign(nodes.pin, {id:"pin", dataset:{}});
+  hud._hasSelection = true;
+  hud._hovered = true;
+  await clickPin();
+  assert.deepEqual(flags, {compact:false, idle:false});
+  hud._hovered = false;
+  hud._hasSelection = false;
+  hud._syncLayout();
+  assert.deepEqual(flags, {compact:true, idle:false});
+  game.combat = {started:true};
+  hud._syncLayout();
+  assert.deepEqual(flags, {compact:false, idle:false});
+  await clickPin();
+  assert.deepEqual(flags, {compact:false, idle:true});
+  assert.deepEqual(saved, [
+    ["limbusCompany_FVTT", "pinBottomHUD", true],
+    ["limbusCompany_FVTT", "pinBottomHUD", false],
+  ]);
+});
+
 test("短按头像从展开到预备再激活，刷新保留预备，结算期间不能重复触发", async t => {
   const {hud,actor,skill,flags,nodes} = portraitHud(t);
   const gate = Promise.withResolvers();

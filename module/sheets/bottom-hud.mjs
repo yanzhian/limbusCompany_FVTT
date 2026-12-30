@@ -84,7 +84,7 @@ export class BottomHUD extends QuickActionHUD {
     const expanded = !!(active || this._faceExpanded || this._pendingDefense ||
       (this._hasSelection && (this._pinned || keyboard)));
     const hud = this._node("hud");
-    hud.classList.toggle("idle", !this._hasSelection && !this._hovered);
+    hud.classList.toggle("idle", !this._pinned && !this._hasSelection && !this._hovered);
     hud.classList.toggle("compact", !expanded);
     this._syncFace(expanded,skill);
   }
@@ -177,7 +177,7 @@ export class BottomHUD extends QuickActionHUD {
     this._pinned = value;
     const pin = this._node("pin");
     pin.setAttribute("aria-pressed", value);
-    pin.title = value ? "解锁 HUD，移出后自动收起" : "锁定 HUD，选中 Token 时保持展开";
+    pin.title = value ? "解锁 HUD，恢复自动淡出" : "锁定 HUD，保持不透明，选中 Token 时保持展开";
     this._syncLayout();
   }
 
