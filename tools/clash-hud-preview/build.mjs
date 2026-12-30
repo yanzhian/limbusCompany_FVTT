@@ -28,10 +28,11 @@ const categories = Object.fromEntries(
     },
   ]),
 );
+// 离线预览直接提供内嵌图标，不依赖 Foundry 的 BUFF 注册表。
 const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
   /^import .* from "\.\/(sanity|actor-types|scene-level)\.mjs";$/gm,
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
-);
+).replace(/^import .* from "\.\/buff-display\.mjs";$/m, 'const resolveBuffMeta = buff => buff;');
 // Single-file previews inline the runtime drawing modules in dependency order.
 const shared = (path) =>
   read(path)

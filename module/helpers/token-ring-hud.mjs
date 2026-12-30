@@ -1,4 +1,5 @@
 import { onViewedLevel } from "./scene-level.mjs";
+import { resolveBuffMeta } from "./buff-display.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { SANITY, clampSanity, sanityColors } from "./sanity.mjs";
 /**
@@ -24,20 +25,6 @@ import { SANITY, clampSanity, sanityColors } from "./sanity.mjs";
 
 /** 原型基准网格：一格 100px。CFG 里所有长度都是这个基准下的像素 */
 const BASE_CELL = 100;
-
-const BUFF_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-
-/** 内置 BUFF 的图标文件名（与快捷 HUD 同一份表） */
-const BUFF_ICON_MAP = {
-  strong: "强壮.webp",   weak: "虚弱.webp",   endure: "忍耐.webp",  breach: "破绽.webp",
-  swift: "迅捷.webp",    bind: "束缚.webp",   guard: "守护.webp",   fragile: "易损.webp",
-  clashPowerUp: "拼点威力提升.webp", clashPowerDown: "拼点威力降低.webp",
-  atkLevelUp: "攻击等级提升.webp",   atkLevelDown: "攻击等级降低.webp",
-  defLevelUp: "防御等级提升.webp",   defLevelDown: "防御等级降低.webp",
-  burn: "烧伤.webp",     bleed: "流血.webp",  tremor: "震颤.webp",  rupture: "破裂.webp",
-  sinking: "沉沦.webp",  breathing: "呼吸法.webp", charge: "充能.webp",
-  chaos: "陷入混乱.webp", panic: "陷入恐慌.webp",
-};
 
 export class TokenRingHUD {
   /* ─── 配置（原型面板导出的那份） ──────────────────────────────────────── */
@@ -267,7 +254,7 @@ export class TokenRingHUD {
     })).sort((a,b) => b.percent - a.percent);
     const buffs = (sys.buffs ?? []).filter(b => b?.type).map(b => ({
       pending: b.whenAdded === "下回合",
-      path: TokenRingHUD._buffIconPath(b), stacks: b.stacks ?? 0, intensity: b.intensity ?? 0,
+      path: resolveBuffMeta(b).icon, stacks: b.stacks ?? 0, intensity: b.intensity ?? 0,
     }));
     // refreshToken 在拖动中逐帧触发。位置、缩放、排序独立于内容，不重建纹理。
     const key = JSON.stringify([state, thresholds, buffs]);
@@ -304,14 +291,17 @@ export class TokenRingHUD {
       const count = Math.min(c.buffPerRow, buffs.length - row * c.buffPerRow);
       const x = c.pos.buff.x + (i % c.buffPerRow - (count - 1) / 2) * step;
       const y = c.pos.buff.y + row * step;
-      const icon = PIXI.Sprite.from(path);
-      icon.alpha = pending ? 0.5 : 1;
-      icon.anchor.set(0.5);
-      icon.width = icon.height = c.buffIcon;
-      icon.position.set(x, y);
-      box.addChild(icon);
+      const alpha = pending ? 0.5 : 1;
+      if (path) {
+        const icon = PIXI.Sprite.from(path);
+        icon.alpha = alpha;
+        icon.anchor.set(0.5);
+        icon.width = icon.height = c.buffIcon;
+        icon.position.set(x, y);
+        box.addChild(icon);
+      }
       ctx.save();
-      ctx.globalAlpha = icon.alpha;
+      ctx.globalAlpha = alpha;
       if (intensity > 0) paint.badge(intensity, x, y, -1);
       if (stacks > 0) paint.badge(stacks, x, y, 1);
       ctx.restore();
@@ -387,13 +377,6 @@ export class TokenRingHUD {
       texture.destroy(true);
     });
     box.addChild(glow);
-  }
-
-  static _buffIconPath(buff) {
-    if (buff?.icon) return buff.icon;
-    if (BUFF_ICON_MAP[buff?.type]) return BUFF_ICON_BASE + BUFF_ICON_MAP[buff.type];
-    const name = buff?.name || buff?.type;
-    return name ? `${BUFF_ICON_BASE}Custom_buffs/${name}.webp` : "";
   }
 
   static _destroy(token) {

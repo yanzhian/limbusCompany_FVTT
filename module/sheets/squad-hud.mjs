@@ -11,28 +11,7 @@ import { Application } from "../helpers/sheet-bases.mjs";
 
 import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
 import { attachReadySparkle, clearReadySparkles, readySkillIds } from "../helpers/ready-sparkle.mjs";
-
-const BUFF_ICON_BASE = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-const BUFF_ICON_MAP  = {
-  strong:        "强壮.webp",        weak:          "虚弱.webp",
-  endure:        "忍耐.webp",        breach:        "破绽.webp",
-  swift:         "迅捷.webp",        bind:          "束缚.webp",
-  guard:         "守护.webp",        fragile:       "易损.webp",
-  clashPowerUp:  "拼点威力提升.webp", clashPowerDown:"拼点威力降低.webp",
-  atkLevelUp:    "攻击等级提升.webp", atkLevelDown:  "攻击等级降低.webp",
-  defLevelUp:    "防御等级提升.webp", defLevelDown:  "防御等级降低.webp",
-  burn:          "烧伤.webp",        bleed:         "流血.webp",
-  tremor:        "震颤.webp",        rupture:       "破裂.webp",
-  sinking:       "沉沦.webp",        breathing:     "呼吸法.webp",
-  charge:        "充能.webp",        chaos:         "陷入混乱.webp",
-  panic:         "陷入恐慌.webp",
-};
-
-function _buffIconPath(type, name = "") {
-  if (BUFF_ICON_MAP[type]) return BUFF_ICON_BASE + BUFF_ICON_MAP[type];
-  const customName = name || type;
-  return customName ? `${BUFF_ICON_BASE}Custom_buffs/${customName}.webp` : "";
-}
+import { resolveBuffMeta } from "../helpers/buff-display.mjs";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SquadHUD Application
@@ -146,7 +125,7 @@ export class SquadHUD extends Application {
         .filter(b => b.whenAdded !== "下回合")
         .map(b => ({
           ...b,
-          iconPath: _buffIconPath(b.type, b.name),
+          iconPath: resolveBuffMeta(b).icon,
           label: `${b.name ?? b.type}　强度:${b.intensity ?? "—"}　层数:${b.stacks ?? "—"}`,
         }));
 

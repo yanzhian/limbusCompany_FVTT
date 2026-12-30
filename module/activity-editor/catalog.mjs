@@ -29,8 +29,7 @@ export function activityCatalog(asset = (path) => path) {
       buffs.push({
         key,
         label,
-        // 系统暂未给这三个状态提供图片，使用下拉框内的通用星标。
-        icon: ['lowMorale', 'indomitable', 'redPlum'].includes(key) ? '' : asset(icon),
+        icon: icon ? asset(icon) : '',
         group: groupNames[group],
         hint: hints[key] ?? description.split(/[\n。]/)[0].replace(/^[·\s-]+/, ''),
         triggerable:

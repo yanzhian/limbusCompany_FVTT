@@ -158,3 +158,13 @@ test("更新时保留显式的无效名称交给核心校验，未提供名称�
   assert.throws(() => LimbusActor.cleanData({ name: undefined }, {partial: true}, state), /name: may not be undefined/);
   assert.equal(parent.mock.callCount(), 3);
 });
+
+test("添加无图状态时保留名字和层数，图标字段不再保存推测路径", async () => {
+  const actor = unit("character");
+  await ClashManager._addBuff(actor, "丹田", 2, 3);
+  const buff = actor.system.buffs[0];
+  assert.equal(buff.name, "丹田");
+  assert.equal(buff.intensity, 2);
+  assert.equal(buff.stacks, 3);
+  assert.equal(buff.icon, "");
+});

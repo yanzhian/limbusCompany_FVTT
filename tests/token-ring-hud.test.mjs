@@ -42,6 +42,7 @@ test("生命环跟随参战 Token，移动复用纹理，混乱状态变化时�
   assert.deepEqual(state, { hp: 180, max: 269, san: 0 });
   assert.deepEqual(thresholds.map(v => v.percent), [80, 50, 20]);
   assert.equal(buffs[0].stacks, 16);
+  assert.equal(buffs[0].path, "ammo.webp");
   token.center.x = 100;
   HUD.draw(token);
   assert.deepEqual(box.center, [100, 50]);
@@ -64,6 +65,11 @@ test("生命环跟随参战 Token，移动复用纹理，混乱状态变化时�
   token.actor.hasSanity = true;
   HUD.draw(token);
   assert.equal(paint.mock.calls.at(-1).arguments[1].san, 0);
+  system.buffs.push({ type: "custom", name: "丹田", stacks: 3, icon: "systems/limbusCompany_FVTT/assets/icons/Buff_icon/Custom_buffs/丹田.webp" });
+  HUD.draw(token);
+  const custom = paint.mock.calls.at(-1).arguments[3][1];
+  assert.equal(custom.path, "");
+  assert.equal(custom.stacks, 3);
   game.combat.started = false;
   HUD.draw(token);
   assert.ok(box.destroyed);
@@ -111,6 +117,8 @@ test("血条沿折角循环流动，低血量变红，空血停止绘制流动�
   const box = { visible: true, addChild(child) { if (child instanceof Mesh) meshes.push(child); } };
   const draw = hp => HUD._paint(box, { hp, max: 100, san: 0 }, [], []);
   draw(0);
+  // 无图状态仍画层数，不能让 PIXI.Sprite.from 加载空地址。
+  HUD._paint(box, { hp: 0, max: 100, san: 0 }, [], [{ path: "", stacks: 3, intensity: 2 }]);
   assert.equal(ticks.size, 0);
   draw(30);
   assert.equal(meshes.length, 2);

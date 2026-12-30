@@ -6,6 +6,7 @@ import { sameLevel } from "./scene-level.mjs";
  * 全流程：发起对抗 → 聊天框 → 进行对抗确认 → 进行对抗 → 拼点结算 → 承受
  */
 
+import { resolveBuffMeta } from "./buff-display.mjs";
 import { normalizeActivityTrigger } from "./activity-trigger.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { damagePatch, isCreature } from "./npc.mjs";
@@ -864,10 +865,7 @@ export class ClashManager {
     if (labels[type]) return labels[type];
 
     // 上面那张表是手写的，漏掉了 config 里派生出来的 20 条条件威力 BUFF
-    //（slashPowerUp…envyPowerDown）。漏了的后果不只是名字：_addBuff 里 name 和
-    // icon 都取这个返回值，取不到就把原始 key 当名字显示成「slashPowerUp」，
-    // 图标也跑去找 Custom_buffs/slashPowerUp.webp（实际在 Buff_icon/斩击威力提升.webp）。
-    // 所以这里兜到 BUFF_TYPES —— 那是所有类型的全集，新增类型不必再来改这张表。
+    //（slashPowerUp…envyPowerDown）。从 BUFF_TYPES 补齐中文显示名。
     const conf = CONFIG?.LIMBUSCOMPANY?.BUFF_TYPES?.[type];
     if (conf) {
       // 值可能是 i18n key（LIMBUSCOMPANY.Buff.Xxx），也可能已经是中文字面量
@@ -971,13 +969,8 @@ export class ClashManager {
       if (!buffs[idx].name) buffs[idx].name = ClashManager._buffLabel(type);
     } else {
       // 与 actor.addBuff 字段结构保持一致，确保状态栏正常显示
-      const iconBase = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
       const iconName = ClashManager._buffLabel(type);
-      // 注册表自定义 BUFF 图标放在 Custom_buffs/ 子目录下
-      const isCustomRegistered = CustomBuffRegistry.has(type);
-      const icon = isCustomRegistered
-        ? `${iconBase}Custom_buffs/${iconName}.webp`
-        : (iconName !== type ? `${iconBase}${iconName}.webp` : `${iconBase}Custom_buffs/${type}.webp`);
+      const icon = resolveBuffMeta({ type, name: iconName }).icon;
       buffs.push({
         id:        foundry.utils.randomID(),
         type,
@@ -1055,13 +1048,12 @@ export class ClashManager {
     // 从后往前删，避免下标错位
     for (const i of [...idxs].reverse()) buffs.splice(i, 1);
 
-    const iconBase = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-    const label    = ClashManager._buffLabel(newType);
+    const label = ClashManager._buffLabel(newType);
     buffs.push({
       id:        foundry.utils.randomID(),
       type:      newType,
       name:      label,
-      icon:      `${iconBase}Custom_buffs/${label}.webp`,
+      icon:      resolveBuffMeta({ type: newType, name: label }).icon,
       intensity,
       stacks,
       whenAdded: "本回合",

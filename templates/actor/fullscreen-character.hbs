@@ -79,7 +79,7 @@
           {{#each buffs}}
           <div role="button" tabindex="0" data-panel="status" data-buff-name="{{name}}" data-buff-type="{{type}}" data-buff-turn="{{whenAdded}}"
                aria-label="{{name}}，{{whenAdded}}，层数 {{stacks}}，强度 {{intensity}}">
-            <img src="{{icon}}" alt="">
+            {{#if icon}}<img src="{{icon}}" alt="">{{/if}}
             <small class="lc-stacks" style="--digits:{{stackDigits}}">{{stacks}}</small>
             <small class="lc-intensity" style="--digits:{{intensityDigits}}">{{intensity}}</small>
             <b style="--letters:{{nameLength}}">{{shortName}}</b>

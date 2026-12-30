@@ -16,6 +16,7 @@ import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-
  */
 
 import { ClashManager } from "../helpers/clash.mjs";
+import { resolveBuffMeta } from "../helpers/buff-display.mjs";
 import { CombatBag } from "../helpers/combat-bag.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, normalizeBuffType } from "../helpers/custom-buffs.mjs";
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
@@ -268,7 +269,7 @@ export class LimbusActorSheet extends ActorSheet {
     // ── BUFF 列表（战斗 Tab） ─────────────────────────────────────────────
     context.buffs = (system.buffs ?? []).map(b => ({
       ...b,
-      icon:        _buffIconPath(b.type, b.name),
+      icon:        resolveBuffMeta(b).icon,
       description: CustomBuffRegistry.get(b.type)?.description ?? "",
     }));
     context.buffIcons = _buildBuffIconMap();
@@ -2067,7 +2068,7 @@ export class LimbusActorSheet extends ActorSheet {
             const name = inputName || "自定义";
 
             await this.actor.addBuff({ type, name, intensity, stacks, whenAdded,
-              icon: _buffIconPath(type, name) });
+              icon: resolveBuffMeta({ type, name }).icon });
           },
         },
         cancel: { label: "取消" },
@@ -2608,23 +2609,3 @@ function _buffLabel(type) {
   if (handler?.label) return handler.label;
   return type;
 }
-
-function _buffIconPath(type, name = "") {
-  const base = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-  const map  = { strong:"强壮", weak:"虚弱", endure:"忍耐", breach:"破绽",
-    swift:"迅捷", bind:"束缚", guard:"守护", fragile:"易损",
-    clashPowerUp:"拼点威力提升", clashPowerDown:"拼点威力降低",
-    atkLevelUp:"攻击等级提升",   atkLevelDown:"攻击等级降低",
-    defLevelUp:"防御等级提升",   defLevelDown:"防御等级降低",
-    burn:"烧伤", bleed:"流血", tremor:"震颤", rupture:"破裂",
-    sinking:"沉沦", breathing:"呼吸法", charge:"充能",
-    chaos:"陷入混乱", panic:"陷入恐慌" };
-  if (map[type]) return `${base}${map[type]}.webp`;
-  // 注册表自定义 BUFF：图标在 Custom_buffs/ 子目录，使用中文标签作为文件名
-  const regHandler = CustomBuffRegistry.get(type);
-  if (regHandler?.label) return `${base}Custom_buffs/${regHandler.label}.webp`;
-  // 其他自定义（type="custom" 或未知类型）：尝试用 name 在 Custom_buffs/ 中查找
-  const customName = name || type;
-  return customName ? `${base}Custom_buffs/${customName}.webp` : "";
-}
-

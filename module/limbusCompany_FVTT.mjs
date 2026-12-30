@@ -47,6 +47,7 @@ import { SquadHUD }           from "./sheets/squad-hud.mjs";
 import { ClashManager }     from "./helpers/clash.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, FieldResourceRegistry } from "./helpers/custom-buffs.mjs";
 import { linkifyHtml } from "./helpers/linkify.mjs";
+import { loadCustomBuffIcons } from "./helpers/buff-display.mjs";
 import { SinResourceHUD }   from "./helpers/sin-resource-hud.mjs";
 import { BottomHUD } from "./sheets/bottom-hud.mjs";
 import { QuickActionHUD }   from "./sheets/quick-action-hud.mjs";
@@ -306,6 +307,7 @@ Hooks.once("setup", () => {
 /* ─── Hooks.once("ready") ────────────────────────────────────────────────── */
 
 Hooks.once("ready", () => {
+  void loadCustomBuffIcons();
   // 回合开始横幅（黑条 → 钟表 → TURN + 回合数）
   registerTurnBanner();
 
