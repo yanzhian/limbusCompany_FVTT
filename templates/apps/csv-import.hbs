@@ -1,111 +1,64 @@
-{{!-- csv-import.hbs — 物品批量导入（CSV / 表格） --}}
 <div class="csvi-body">
-
-  {{!-- ── 设置行 ────────────────────────────────────────────────── --}}
-  <section class="csvi-section csvi-config">
-    <label class="csvi-field">
-      <span class="csvi-label" title="表里有【类型】列时以该列为准，这里只作为没有类型列时的缺省值">缺省类型</span>
-      <select class="csvi-type">
-        {{#each types}}
-          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-        {{/each}}
-      </select>
-    </label>
-
-    <label class="csvi-field">
-      <span class="csvi-label">导入到</span>
-      <select class="csvi-target">
-        <option value="world" {{#if targetWorld}}selected{{/if}}>世界物品列表</option>
-        {{#each packs}}
-          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-        {{/each}}
-      </select>
-    </label>
-
-    <button type="button" class="csvi-btn csvi-template" title="下载当前类型的空白模板 CSV">
-      下载模板 CSV
-    </button>
-  </section>
-
-  {{!-- ── 数据输入 ──────────────────────────────────────────────── --}}
-  <section class="csvi-section">
-    <div class="csvi-section-header">
-      <span class="csvi-section-title">① 表格数据</span>
-      {{#if fileName}}<span class="csvi-filename">{{fileName}}</span>{{/if}}
-      <button type="button" class="csvi-text-btn csvi-clear">清空</button>
-    </div>
-
-    <div class="csvi-dropzone">
-      <input type="file" class="csvi-file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain">
-      <span class="csvi-hint">选择 / 拖入 CSV 或 TSV 文件，也可以直接从 Excel 复制整块单元格粘贴到下方。</span>
-    </div>
-
-    <textarea class="csvi-paste" rows="7"
-      placeholder="第一行必须是列头，例如：&#10;图标,完成,名称,类型,分类,罪孽,等级,骰数,攻击容量,骰类型,无法装备,标签,效果&#10;,FALSE,鹤斩·Ⅲ,基础技能,斩击,暴怒,1,1D4,1,,,收尾人/定事务所,[命中时]：…">{{rawText}}</textarea>
-  </section>
-
-  {{!-- ── 预览 ──────────────────────────────────────────────────── --}}
-  <section class="csvi-section">
-    <div class="csvi-section-header">
-      <span class="csvi-section-title">② 预览与校验</span>
-      <span class="csvi-count">可导入 {{count}} 条</span>
-      <button type="button" class="csvi-text-btn csvi-toggle-columns">
-        {{#if showColumns}}收起可用列头{{else}}查看可用列头{{/if}}
+  <div class="csvi-workspace">
+    <div class="csvi-config">
+      <label title="表格有「类型」列时逐行识别，留空时使用这里的类型。">默认类型
+        <select class="csvi-type">
+          {{#each types}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </label>
+      <label>导入到
+        <select class="csvi-target">
+          <option value="world" {{#if targetWorld}}selected{{/if}}>世界物品列表</option>
+          {{#each packs}}<option value="{{value}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </label>
+      <button type="button" class="csvi-toggle-columns" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3ZM9 4v16m6-16v16M3 9h18"/></svg>列头说明
+      </button>
+      <button type="button" class="csvi-template">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6"/></svg>下载模板
       </button>
     </div>
 
-    {{#if showColumns}}
-      <div class="csvi-columns">
-        {{#each columns}}
-          <span class="csvi-col-chip" title="{{note}}">{{header}}</span>
-        {{/each}}
+    <section class="csvi-source csvi-dropzone">
+      <div class="csvi-tools">
+        <button type="button" class="csvi-fold" aria-expanded="true" title="展开或收起输入区">
+          <svg viewBox="0 0 16 16" class="gmc-chevron" aria-hidden="true"><path d="m5 2 6 6-6 6"/></svg>表格数据
+        </button>
+        <span class="csvi-filename">{{fileName}}</span>
+        <input type="file" hidden class="csvi-file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain">
+        <button type="button" class="csvi-clear">清空</button>
+        <button type="button" class="csvi-choose">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20V4h7l3 3h10v13Z M2 10h20"/></svg>选择文件
+        </button>
+        <button type="button" class="csvi-clipboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v17h16V5h-4M8 2h8v6H8ZM8 13h8M8 17h6"/></svg>粘贴 CSV
+        </button>
       </div>
-      <p class="csvi-note">
-        列按<strong>列头名</strong>匹配，与列的顺序无关，多余的空列不影响。
-        鼠标悬停列头可看填写格式。空格与 <code>-</code> 都表示留空；
-        「图标 / 区域1–6」为表格自用，导入时忽略；「完成」填真值 = 覆盖已有的同名同类型物品（激活效果不覆盖）。
-        表中有【类型】列时逐行决定物品类型，因此装备、技能、材料可以混在同一个文件里导入。
-      </p>
-    {{/if}}
+      <textarea class="csvi-paste" wrap="off" spellcheck="false" aria-label="CSV 或 Excel 表格数据"
+        placeholder="在此粘贴 CSV 或 Excel 单元格，也可以拖入 CSV / TSV 文件。&#10;第一行填写列头，必须包含「名称」。">{{rawText}}</textarea>
+    </section>
 
-    {{#if preview}}
-      <div class="csvi-preview-wrap">
-        <table class="csvi-preview">
-          <thead>
-            <tr>{{#each preview.headers}}<th>{{this}}</th>{{/each}}</tr>
-          </thead>
-          <tbody>
-            {{#each preview.rows}}
-              <tr>{{#each this}}<td>{{this}}</td>{{/each}}</tr>
-            {{/each}}
-          </tbody>
-        </table>
+    <section class="csvi-review">
+      <div class="csvi-tools">
+        <strong class="csvi-heading">导入预览</strong>
+        <span class="csvi-dimensions"></span>
+        <button class="csvi-issues" type="button" hidden></button>
+        <button class="csvi-back" type="button" hidden>返回预览</button>
+        <div class="csvi-pages" hidden>
+          <button type="button" class="csvi-prev" aria-label="上一页">‹</button>
+          <span></span>
+          <button type="button" class="csvi-next" aria-label="下一页">›</button>
+        </div>
       </div>
-      {{#if preview.more}}
-        <div class="csvi-note">…另有 {{preview.more}} 行未在预览中显示。</div>
-      {{/if}}
-    {{else}}
-      <div class="csvi-empty">尚未载入数据。</div>
-    {{/if}}
-
-    {{#if warnings.length}}
-      <ul class="csvi-msgs csvi-warn">
-        {{#each warnings}}<li>{{this}}</li>{{/each}}
-      </ul>
-    {{/if}}
-
-    {{#if errors.length}}
-      <ul class="csvi-msgs csvi-error">
-        {{#each errors}}<li>{{this}}</li>{{/each}}
-      </ul>
-    {{/if}}
-  </section>
-
-  {{!-- ── 执行 ──────────────────────────────────────────────────── --}}
-  <section class="csvi-section csvi-actions">
-    <button type="button" class="csvi-btn csvi-import" {{#unless canImport}}disabled{{/unless}}>
-      导入 {{count}} 个物品
+      <div class="csvi-preview-wrap" tabindex="0" aria-label="数据预览"></div>
+    </section>
+  </div>
+  <footer class="gm-bar">
+    <div class="csvi-status" role="status"></div>
+    <button type="button" class="csvi-import gm-primary" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V2m-5 5 5-5 5 5M3 14v7h18v-7"/></svg>
+      <span>导入物品</span>
     </button>
-  </section>
-
+  </footer>
 </div>

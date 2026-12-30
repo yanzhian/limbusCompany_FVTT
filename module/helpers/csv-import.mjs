@@ -50,18 +50,32 @@ export function sniffDelimiter(text) {
  * 解析 CSV / TSV 文本为二维数组。
  * @param {string} text        原始文本
  * @param {string} [delimiter] 分隔符，缺省自动嗅探
+ * @param {Array<{start:number,end:number}>} [ranges] 同步记录每一行在 textarea 中的位置（换行按 LF 计算）
  * @returns {string[][]}       行 → 单元格
  */
-export function parseDelimited(text, delimiter) {
+export function parseDelimited(text, delimiter, ranges) {
   if (typeof text !== "string") return [];
   // 去 BOM，统一换行
-  let src = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  const src = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
   const d = delimiter || sniffDelimiter(src);
 
   const rows = [];
   let row = [];
   let cell = "";
   let inQuotes = false;
+  let start = 0;
+  const bom = text.startsWith("\uFEFF") ? 1 : 0;
+  // 在同一处跳过空行并记录范围，避免带引号的多行描述使预览和原文错位。
+  function finishRow(end) {
+    row.push(cell);
+    if (row.some(value => value.trim())) {
+      rows.push(row);
+      ranges?.push({ start: start + bom, end: end + bom });
+    }
+    start = end + 1;
+    row = [];
+    cell = "";
+  }
 
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
@@ -76,14 +90,12 @@ export function parseDelimited(text, delimiter) {
 
     if (ch === '"' && cell === "") { inQuotes = true; continue; }
     if (ch === d)    { row.push(cell); cell = ""; continue; }
-    if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; continue; }
+    if (ch === "\n") { finishRow(i); continue; }
     cell += ch;
   }
   // 收尾（文件末尾没有换行时）
-  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
-
-  // 丢弃完全空白的行
-  return rows.filter(r => r.some(c => String(c).trim() !== ""));
+  if (cell !== "" || row.length) finishRow(src.length);
+  return rows;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

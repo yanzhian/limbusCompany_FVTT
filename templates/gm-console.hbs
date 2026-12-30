@@ -1,111 +1,87 @@
-{{!-- gm-console.hbs — GM 控制台 --}}
 <div class="gmc-body">
-
-  {{!-- ── 角色选择区 ─────────────────────────────────────────────── --}}
-  <section class="gmc-section">
-    <div class="gmc-section-header">
-      <span class="gmc-section-title">角色选择</span>
-      <span class="gmc-selected-count">已选 {{selectedCount}} 名</span>
-      <input type="text" class="gmc-search" placeholder="搜索角色…" value="{{search}}">
-      <button type="button" class="gmc-select-all  gmc-icon-btn" title="全选"><i class="fas fa-check-double"></i></button>
-      <button type="button" class="gmc-deselect-all gmc-icon-btn" title="清空"><i class="fas fa-eraser"></i></button>
-    </div>
-
-    {{!-- 拖放区域：从侧边栏拖入角色，按文件夹分组 --}}
-    <div class="gmc-drop-zone" title="可从侧边栏角色列表拖入角色">
-      {{#each folders}}
-        <div class="gmc-folder {{#if collapsed}}gmc-folder-collapsed{{/if}}" data-folder="{{key}}">
-          <div class="gmc-folder-head" data-folder="{{key}}">
-            <span class="gmc-folder-caret">{{#if collapsed}}▶{{else}}▼{{/if}}</span>
-            <i class="fas fa-folder gmc-folder-ic"></i>
-            <span class="gmc-folder-name">{{name}}</span>
-            <span class="gmc-folder-count">{{chosen}} / {{total}}</span>
-            <span class="gmc-folder-btn" data-act="all"  title="本组全选"><i class="fas fa-check-double"></i></span>
-            <span class="gmc-folder-btn" data-act="none" title="本组清空"><i class="fas fa-eraser"></i></span>
+  <div class="gmc-workspace">
+    <section class="gmc-roster" aria-label="角色选择">
+      <div class="gm-heading">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 20v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7m2 2a6 6 0 0 1 4 6v1"/></svg>
+        角色选择
+        <span class="gmc-selected-count" aria-live="polite">已选 <b>{{selectedCount}}</b> / {{actors.length}}</span>
+      </div>
+      <div class="gmc-searchbar">
+        <label class="gm-search">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input type="search" class="gmc-search" placeholder="搜索角色或文件夹" aria-label="搜索角色或文件夹" value="{{search}}">
+        </label>
+        <button type="button" class="gmc-select-all">全选</button>
+        <button type="button" class="gmc-deselect-all">清空</button>
+      </div>
+      <div class="gmc-drop-zone">
+        {{#each folders}}
+        <div class="gmc-folder" data-folder="{{key}}">
+          <div class="gmc-folder-head">
+            <button type="button" class="gmc-folder-toggle" aria-expanded="{{#if collapsed}}false{{else}}true{{/if}}">
+              <svg aria-hidden="true" class="gmc-chevron" viewBox="0 0 16 16"><path d="m5 2 6 6-6 6"/></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 20V4h7l3 3h10v13Z M2 10h20"/></svg>
+              <span class="gmc-folder-name" title="{{name}}">{{name}}</span>
+              <span class="gmc-folder-count">{{chosen}} / {{total}}</span>
+            </button>
+            <button type="button" class="gmc-folder-btn" data-act="all">全选</button>
+            <button type="button" class="gmc-folder-btn" data-act="none">清空</button>
           </div>
-          <div class="gmc-folder-body">
+          <div class="gmc-folder-body" {{#if collapsed}}hidden{{/if}}>
             {{#each actors}}
-              <div class="gmc-actor-tile {{#if selected}}gmc-actor-selected{{/if}}"
-                   data-actor-id="{{id}}" data-name="{{name}}"
-                   title="{{name}}（点击切换选中）">
-                <img src="{{img}}" alt="{{name}}" class="gmc-actor-img">
-                {{#if selected}}<div class="gmc-actor-check">✓</div>{{/if}}
-                <span class="gmc-actor-name">{{name}}</span>
-              </div>
+            <button type="button" class="gmc-actor-tile" data-actor-id="{{id}}" data-name="{{name}}" aria-pressed="{{selected}}" title="{{name}}">
+              <img src="{{img}}" alt="" loading="lazy" draggable="false">
+              <span class="gmc-actor-name">{{name}}</span>
+              <span class="gm-tick" aria-hidden="true"></span>
+            </button>
             {{/each}}
           </div>
         </div>
-      {{/each}}
-      {{#unless actors.length}}
-        <span class="gmc-empty-hint">拖入角色卡，或先创建 character 类型角色</span>
-      {{/unless}}
-    </div>
-  </section>
-
-  {{!-- ── 集体长休 ──────────────────────────────────────────────── --}}
-  <section class="gmc-section">
-    <div class="gmc-section-header">
-      <span class="gmc-section-title">⛺ 集体长休</span>
-    </div>
-
-    <div class="gmc-lr-options">
-      <label class="gmc-cb-label">
-        <input type="checkbox" class="gmc-lr-cb" data-key="hp"
-               {{#if lrOpts.hp}}checked{{/if}}>
-        生命值重置为上限
-      </label>
-      <label class="gmc-cb-label">
-        <input type="checkbox" class="gmc-lr-cb" data-key="sanity"
-               {{#if lrOpts.sanity}}checked{{/if}}>
-        理智值归 0
-      </label>
-      <label class="gmc-cb-label">
-        <input type="checkbox" class="gmc-lr-cb" data-key="ap"
-               {{#if lrOpts.ap}}checked{{/if}}>
-        行动点重置为 3
-      </label>
-      <label class="gmc-cb-label">
-        <input type="checkbox" class="gmc-lr-cb" data-key="chaos"
-               {{#if lrOpts.chaos}}checked{{/if}}>
-        混乱阈值重置
-      </label>
-      <label class="gmc-cb-label">
-        <input type="checkbox" class="gmc-lr-cb" data-key="buffs"
-               {{#if lrOpts.buffs}}checked{{/if}}>
-        清除所有 BUFF / 状态
-      </label>
-    </div>
-
-    <button type="button" class="gmc-btn gmc-btn-long-rest">执行长休</button>
-  </section>
-
-  {{!-- ── 经验分配 ──────────────────────────────────────────────── --}}
-  <section class="gmc-section">
-    <div class="gmc-section-header">
-      <span class="gmc-section-title">✦ 经验分配</span>
-    </div>
-
-    <div class="gmc-xp-row">
-      <label class="gmc-xp-label">为已选角色各增加经验</label>
-      <div class="gmc-xp-controls">
-        <input type="number" class="gmc-xp-input" min="0" value="100" placeholder="经验值">
-        <button type="button" class="gmc-btn gmc-btn-xp">分配经验</button>
+        {{/each}}
+        <div class="gm-empty" hidden>{{#if actors.length}}没有匹配的角色{{else}}请先创建玩家角色{{/if}}</div>
       </div>
-    </div>
-  </section>
+      <div class="gmc-hint">从角色目录拖入即可选中</div>
+    </section>
 
-  {{!-- ── 批量导入 ──────────────────────────────────────────────── --}}
-  <section class="gmc-section">
-    <div class="gmc-section-header">
-      <span class="gmc-section-title">管理工具</span>
-      <button type="button" class="gmc-btn gmc-btn-check" title="只读核对当前世界和升级前报告">V14 升级检查</button>
+    <div class="gmc-actions">
+      <section>
+        <div class="gm-heading">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z M17 2v6m-3-3h6"/></svg>
+          集体长休
+        </div>
+        <div class="gmc-options">
+          {{#each options}}
+          <label><input type="checkbox" class="gmc-lr-cb" data-key="{{key}}" {{#if checked}}checked{{/if}}>
+            <span class="gm-tick" aria-hidden="true"></span>{{name}}<span>{{effect}}</span>
+          </label>
+          {{/each}}
+        </div>
+        <button type="button" class="gmc-btn-long-rest gm-primary">执行长休</button>
+      </section>
+      <section>
+        <div class="gm-heading">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1 15 9 23 12 15 15 12 23 9 15 1 12 9 9Z"/></svg>
+          经验分配
+          <small>每人获得</small>
+        </div>
+        <div class="gmc-xp-controls">
+          <button type="button" data-step="-10" aria-label="减少 10 点经验">−10</button>
+          <input type="number" class="gmc-xp-input" aria-label="每人获得的经验" min="1" step="1" value="{{xp}}">
+          <button type="button" data-step="10" aria-label="增加 10 点经验">+10</button>
+        </div>
+        <button type="button" class="gmc-btn-xp">分配经验</button>
+      </section>
     </div>
-    <div class="gmc-xp-row">
-      <label class="gmc-xp-label">从 Excel / CSV 表格一次性创建物品</label>
-      <div class="gmc-xp-controls">
-        <button type="button" class="gmc-btn gmc-btn-csv-import">打开导入面板</button>
-      </div>
-    </div>
-  </section>
-
+  </div>
+  <footer class="gm-bar">
+    <strong>管理工具</strong>
+    <button type="button" class="gmc-btn-check" title="只读核对当前世界和升级前报告">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6Z M8 12l3 3 5-6"/></svg>
+      V14 升级检查
+    </button>
+    <button type="button" class="gmc-btn-csv-import gm-primary">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V2m-5 5 5-5 5 5M3 14v7h18v-7"/></svg>
+      批量导入 CSV
+    </button>
+  </footer>
 </div>
