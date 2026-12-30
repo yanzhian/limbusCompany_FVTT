@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { confirmAction, showSystemDialog } from "../module/helpers/system-dialog.mjs";
-import { worldSnapshot, checkRows } from "../module/helpers/world-check.mjs";
+import { checkActorUpdates, checkRows, missingTokenRows, worldSnapshot } from "../module/helpers/world-check.mjs";
 
 const config = {
   Actor: {dataModels: Object.fromEntries(["npc", "character", "camp", "loot", "merchant"].map(key => [key, {}]))},
@@ -137,4 +137,48 @@ test("运行于 V13 时保留原对话框，即使存在 V2 接口也不切换",
   assert.equal(await confirmAction({title:"确认", content:"消息"}), true);
   await showSystemDialog({title: "旧版", content: "", render: () => count++, close: () => count++});
   assert.equal(count, 2);
+});
+
+test("断链清单只在 GM 本地提供场景、楼层和坐标，报告不包含角色或 Token 名称", async () => {
+  const sample = world();
+  const scene = sample.scenes.contents[0];
+  scene.name = "测试场景";
+  scene.levels = new Map([["L", { name: "二楼" }]]);
+  scene.tokens.contents.push({ actorId: null }, { level: "L", name: "测试单位", x: 180, y: 70, actorId: "orphan" });
+  const snapshot = await worldSnapshot(sample, config);
+  assert.equal(snapshot.counts.missingActors, 1);
+  assert.deepEqual(missingTokenRows(sample), [
+    { scene: "测试场景 / 二楼", token: "测试单位", position: "180, 70", actorId: "orphan" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(snapshot), /测试场景|测试单位|orphan/);
+  sample.user.isGM = false;
+  assert.deepEqual(missingTokenRows(sample), []);
+});
+
+test("角色局部更新自检只用内存副本和 dryRun，报告出错阶段后继续检查其余角色", () => {
+  const sample = world(), calls = [];
+  const makeActor = (type, name) => ({
+    type, name,
+    updateSource() { assert.fail("不能改写已保存的 Actor"); },
+    update() { assert.fail("不能提交数据库"); },
+    clone(data, options) {
+      assert.deepEqual(data, {});
+      assert.deepEqual(options, { save: false, keepId: true });
+      return { updateSource(changes, opts) {
+        assert.equal(opts.dryRun, true);
+        calls.push([name, ...Object.keys(changes.system ?? changes)]);
+        if (name === "A" && changes.system?.buffs) throw new Error("name: may not be undefined");
+      } };
+    },
+  });
+  sample.actors.contents = [makeActor("character", "A"), makeActor("npc", "B"), makeActor("merchant", "C")];
+  assert.deepEqual(checkActorUpdates(sample), {
+    checked: 3,
+    failures: [{ actor: "A", step: "BUFF", message: "name: may not be undefined" }],
+  });
+  assert.deepEqual(calls, [
+    ["A", "flags"], ["A", "buffs"], ["B", "flags"], ["B", "buffs"], ["B", "sanity"], ["C", "flags"],
+  ]);
+  sample.user.isGM = false;
+  assert.throws(() => checkActorUpdates(sample), /GM/);
 });

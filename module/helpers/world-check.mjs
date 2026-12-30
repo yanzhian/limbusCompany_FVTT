@@ -42,6 +42,49 @@ export async function worldSnapshot(game, config) {
     system: game.system.version, modules, counts };
 }
 
+// 明细只在本机展示给 GM，不写入可分享的数量报告。
+export function missingTokenRows(game) {
+  if (!game.user?.isGM) return [];
+  const rows = [];
+  for (const scene of game.scenes.contents) {
+    for (const token of scene.tokens.contents) {
+      if (!token.actorId || game.actors.has(token.actorId)) continue;
+      const level = scene.levels?.get?.(token.level)?.name;
+      rows.push({
+        scene: [scene.name, level].filter(Boolean).join(" / "),
+        token: token.name || token.id,
+        position: [token.x, token.y].join(", "),
+        actorId: token.actorId,
+      });
+    }
+  }
+  return rows;
+}
+
+// 使用当前 FVTT 核心在内存副本上校验局部更新。既不创建文档，也不执行数据库提交。
+export function checkActorUpdates(game) {
+  if (!game.user?.isGM) throw new Error("仅 GM 可以检查角色。");
+  const failures = [];
+  let checked = 0;
+  for (const actor of game.actors.contents) {
+    let step = "构造副本";
+    checked++;
+    try {
+      const copy = actor.clone({}, { save: false, keepId: true });
+      step = "角色标志";
+      copy.updateSource({ flags: { limbusCompany_FVTT: { updateProbe: true } } }, { dryRun: true });
+      if (actor.type !== "character" && actor.type !== "npc") continue;
+      step = "BUFF";
+      copy.updateSource({ system: { buffs: [] } }, { dryRun: true });
+      step = "理智";
+      copy.updateSource({ system: { sanity: { value: 0 } } }, { dryRun: true });
+    } catch (error) {
+      failures.push({ actor: actor.name || actor.id, step, message: error.message ?? String(error) });
+    }
+  }
+  return { checked, failures };
+}
+
 export function downloadSnapshot(snapshot) {
   const file = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
   const link = document.createElement("a");

@@ -520,14 +520,14 @@ export class LimbusActor extends Actor {
 
   // 先于 NumberField 清洗迁移，防止旧 50、95 都被截到 45。
   // 只处理完整旧角色，避免把局部更新中的正数再次减 50。
-  static migrateData(source = {}) {
+  static migrateData(source = {}, options) {
     const sanity = source.system?.sanity;
-    if (source.type === "character" && source._id && source.system?.hp &&
+    if (!options?.partial && source.type === "character" && source._id && source.system?.hp &&
         sanity?.value != null && sanity.signed == null) {
       if (sanity.value >= 5) sanity.value = clampSanity(sanity.value - 50);
       sanity.signed = true;
     }
-    return super.migrateData(source);
+    return super.migrateData(source, options);
   }
 
   // Foundry 的懒迁移只更新内存。首次修改理智时将标记与数值一同写回。
@@ -545,14 +545,15 @@ export class LimbusActor extends Actor {
     return super._preUpdate(changed, options, user);
   }
 
-  /**
-   * Item Piles v3 creates pile actors without a 'type' field.
-   * cleanData() runs before validation, so we can safely default it here.
-   * @override
-   */
-  static cleanData(source = {}, options = {}) {
-    if (!source.type) source.type = "character";
-    return super.cleanData(source, options);
+  // Item Piles v3 创建物品堆时有时省略 type。仅在新建完整文档时补默认值。
+  // V14 通过第三个参数传递原文档、差异和校验状态，更新时必须原样交回核心。
+  static cleanData(source = {}, options, state) {
+    const creating = state ? state.creation : !source._id && source.name != null;
+    if (creating && !source.type && !options?.partial) {
+      if (options?.copy) source = { ...source };
+      source.type = "character";
+    }
+    return super.cleanData(source, options, state);
   }
 
   /**

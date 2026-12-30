@@ -89,6 +89,7 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
 //   2. Uncaught (in promise) rejection → unhandledrejection 事件拦截
 // 两种都精确匹配 /ChatMessage "[A-Za-z0-9]+" does not exist!/ 格式，不影响其他错误。
 (function _suppressFoundryChatPurgeNoise() {
+  if (coreGeneration() !== 13) return;
   const _RE = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
 
   // ① 过滤 console.error 直接输出
@@ -376,12 +377,14 @@ Hooks.once("ready", () => {
 
   // ── 过滤 ui.notifications 弹出的聊天清理竞态红色警告 ──────────────────
   // ui.notifications 在 ready 之后才可用，因此在此处 patch
-  const _RE_NOTIFY = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
-  const _origNotifyError = ui.notifications.error.bind(ui.notifications);
-  ui.notifications.error = (msg, ...rest) => {
-    if (typeof msg === "string" && _RE_NOTIFY.test(msg)) return;
-    return _origNotifyError(msg, ...rest);
-  };
+  if (coreGeneration() === 13) {
+    const _RE_NOTIFY = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
+    const _origNotifyError = ui.notifications.error.bind(ui.notifications);
+    ui.notifications.error = (msg, ...rest) => {
+      if (typeof msg === "string" && _RE_NOTIFY.test(msg)) return;
+      return _origNotifyError(msg, ...rest);
+    };
+  }
 
   _installTokenDoubleClickOpenActorSheet();
   // 某些加载时序下 ready 阶段 Token 原型尚未就绪，做一次延迟补丁兜底
