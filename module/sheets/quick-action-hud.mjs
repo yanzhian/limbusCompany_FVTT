@@ -1,3 +1,4 @@
+import { showSystemDialog } from "../helpers/system-dialog.mjs";
 import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * quick-action-hud.mjs — 快捷操作 HUD
@@ -1036,7 +1037,7 @@ export class QuickActionHUD extends Application {
       </div>`;
 
     const actor = this._actor;
-    const dlg   = new Dialog({
+    showSystemDialog({
       title: "添加新的状态BUFF",
       content,
       buttons: {
@@ -1056,13 +1057,11 @@ export class QuickActionHUD extends Application {
         cancel: { label: "取消" },
       },
       default: "add",
+      render: html => {
+        html.find("[name='buffType']").on("change", e => {
+          html.find(".custom-buff-row").toggle(e.target.value === "custom");
+        });
+      },
     });
-
-    dlg.render(true);
-    setTimeout(() => {
-      dlg.element?.find("[name='buffType']").on("change", (e) => {
-        dlg.element.find(".custom-buff-row").toggle(e.target.value === "custom");
-      });
-    }, 50);
   }
 }

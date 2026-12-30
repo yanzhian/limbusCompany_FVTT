@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { LimbusFullscreenSheet } from "./fullscreen-character.mjs";
 import { LimbusFullscreenLootSheet } from "./fullscreen-loot.mjs";
 import { ensureNPCStyles } from "./fullscreen-styles.mjs";
@@ -173,7 +174,7 @@ export class LimbusFullscreenNPCSheet extends LimbusFullscreenSheet {
     container.append(
       action("重置观察", async () => {
         if (
-          !(await Dialog.confirm({
+          !(await confirmAction({
             title: "重置观察",
             content: "<p>恢复观察等级 Ⅰ，隐藏已揭露的抗性、装备和技能？</p>",
           }))
@@ -252,7 +253,7 @@ export class LimbusFullscreenNPCSheet extends LimbusFullscreenSheet {
           return '<option value="' + id + '"' + (id === selected ? " selected" : "") + ">" + r.label + "</option>";
         })
         .join("");
-    new Dialog({
+    showSystemDialog({
       title: "记录受到的伤害",
       content:
         '<div class="form-group"><label>物理类型</label><select name="physical">' +
@@ -276,6 +277,6 @@ export class LimbusFullscreenNPCSheet extends LimbusFullscreenSheet {
           },
         },
       },
-    }).render(true);
+    });
   }
 }

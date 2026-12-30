@@ -29,7 +29,7 @@ const categories = Object.fromEntries(
   ]),
 );
 const ring = embedded('../../module/helpers/token-ring-hud.mjs').replace(
-  /^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm,
+  /^import .* from "\.\/(sanity|actor-types|scene-level)\.mjs";$/gm,
   (_, name) => embedded('../../module/helpers/' + name + '.mjs'),
 );
 // Single-file previews inline the runtime drawing modules in dependency order.

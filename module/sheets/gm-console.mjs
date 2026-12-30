@@ -193,6 +193,20 @@ export class GMConsole extends Application {
     // ── 分配经验 ──────────────────────────────────────────────────
     html.find(".gmc-btn-xp").on("click", this._onAddXP.bind(this));
 
+    html.find(".gmc-btn-check").on("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const { showWorldCheck } = await import("./world-check.mjs");
+        await showWorldCheck();
+      } catch (error) {
+        console.error("limbusCompany_FVTT | 升级检查失败", error);
+        ui.notifications.error("升级检查失败，请查看控制台。");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
     // ── 批量导入物品（CSV / 表格）─────────────────────────────────
     html.find(".gmc-btn-csv-import").on("click", async () => {
       const { CSVImportDialog } = await import("./csv-import-dialog.mjs");

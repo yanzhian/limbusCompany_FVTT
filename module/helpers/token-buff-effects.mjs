@@ -1,3 +1,4 @@
+import { onViewedLevel } from "./scene-level.mjs";
 import { resolveBuffMeta } from "./buff-display.mjs";
 import { loadBuffMedia, releaseBuffMedia, setBuffLoop } from "./buff-media.mjs";
 import { gifSpeed } from "./action-gif.mjs";
@@ -28,7 +29,7 @@ export function currentBuffStacks(buffs, key) {
 const layers = new Map();
 
 function visible(token) {
-  return !token.destroyed && token.visible !== false && token.mesh && !token.mesh.destroyed &&
+  return !token.destroyed && onViewedLevel(token) && token.visible !== false && token.mesh && !token.mesh.destroyed &&
     token.mesh.visible !== false;
 }
 

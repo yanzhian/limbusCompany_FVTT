@@ -1,3 +1,5 @@
+import { confirmAction, showSystemDialog } from "./system-dialog.mjs";
+import { isPrimaryGM } from "./foundry-compat.mjs";
 import { sameLevel } from "./scene-level.mjs";
 /**
  * clash.mjs — 对抗流程管理器
@@ -3053,7 +3055,7 @@ export class ClashManager {
 
         resolve(true);
       }
-      new Dialog({
+      showSystemDialog({
         title: "发起对抗",
         content,
         close: () => { if (!submitted) resolve(false); },
@@ -3070,13 +3072,13 @@ export class ClashManager {
         },
         default: "clash",
         render: (dlg) => {
-          dlg.closest(".dialog").find(".dialog-button.clash").css({
+          dlg.find('.dialog-button.clash, button[data-action="clash"]').css({
             background: "#5F3E22", color: "#E8C9A2", border: "none",
             "font-size": "1rem", "font-weight": "bold",
             padding: "8px 0", width: "100%", cursor: "pointer",
           });
         },
-      }).render(true);
+      }).catch(reject);
     });
   }
 
@@ -3240,7 +3242,7 @@ export class ClashManager {
       </label>`).join("");
 
     return new Promise(resolve => {
-      new Dialog({
+      showSystemDialog({
         title: "【援护防御】触发",
         content: `<div class="limbuscompany">
           <div style="font-size:.85rem;color:#E8C9A2;margin-bottom:6px;">
@@ -3263,7 +3265,7 @@ export class ClashManager {
         },
         default: "ok",
         close: () => resolve(null),
-      }).render(true);
+      });
     });
   }
 
@@ -3486,15 +3488,16 @@ export class ClashManager {
         ${expandedHtml}
       </div>`;
 
-    const dlg = new Dialog({
+    showSystemDialog({
       title: "拼点对抗",
       content,
       buttons: {},
-      render: (dlgHtml) => {
+      render: (dlgHtml, dlg) => {
         // 悬停显示技能 Title 卡（与角色卡/快捷 HUD 同一套卡片）。
         // item-sheet.mjs 静态 import 了本文件，这里改用动态 import 规避循环依赖；
         // 卡片 controller 记录在 dlg 上，关闭弹窗时统一销毁，避免残留。
         import("../sheets/item-sheet.mjs").then(({ attachHoverableTitleCard, buildItemTitleCard }) => {
+          if (!dlgHtml[0]?.isConnected) return;
           dlg._pickCardCtrls = [];
           dlgHtml.find(".clash-pick-slot[data-item-id]").each((_i, el) => {
             const it = actor.items.get(el.dataset.itemId);
@@ -3530,14 +3533,12 @@ export class ClashManager {
           onPick(item, slotIdx);
         });
       },
-      close: () => {
+      close: (_html, dlg) => {
         // 关闭弹窗时摘掉挂在 body 上的 Title 卡，避免残留在屏幕上
         dlg._pickCardCtrls?.forEach(c => c.close?.());
         dlg._pickCardCtrls = [];
       },
     }, { width: 360 });   // 容纳展开区 3 列 × --pick-slot(74px) + 间距
-
-    dlg.render(true);
   }
 
   /* ─── 阶段四：进行对抗弹窗（与发起对抗一致，标题/按钮不同） ─────────── */
@@ -3565,14 +3566,18 @@ export class ClashManager {
         </div>
       </div>`;
 // border:1px solid #C9A84C;
-    return new Promise(resolve => {
-      new Dialog({
+    return new Promise((resolve, reject) => {
+      let submitted = false;
+      showSystemDialog({
         title: "进行对抗",
+        close: () => { if (!submitted) resolve(false); },
         content,
         buttons: {
           perform: {
             label: "进行对抗",
             callback: async (dlg) => {
+              if (submitted) return;
+              submitted = true;
               // ── 防守方使用 EGO 时的前置检查（含恐慌调整）────────────────
               if (isEgo) {
                 const sanityCost       = isCreature(defActor) ? 0 : sys.sanityCost ?? 0;
@@ -3622,13 +3627,13 @@ export class ClashManager {
         },
         default: "perform",
         render: (dlg) => {
-          dlg.closest(".dialog").find(".dialog-button.perform").css({
+          dlg.find('.dialog-button.perform, button[data-action="perform"]').css({
             background: "#5F3E22", color: "#E8C9A2", border: "none",
             "font-size": "1rem", "font-weight": "bold",
             padding: "8px 0", width: "100%", cursor: "pointer",
           });
         },
-      }).render(true);
+      }).catch(reject);
     });
   }
 
@@ -7480,7 +7485,7 @@ export class ClashManager {
           const limitOk = ClashManager._checkLimit(act, item, actor);
           if (!limitOk) continue;
           // 弹出询问框
-          const confirmed = await Dialog.confirm({
+          const confirmed = await confirmAction({
             title: "反应触发",
             content: `<p><strong>${actor.name}</strong> 的 <strong>「${item.name}」</strong> 中的反应 <em>「${act.name}」</em> 可以触发。</p><p>是否使用？</p>`,
             defaultYes: false,
@@ -7890,9 +7895,11 @@ export class ClashManager {
       return;
     }
 
+    // 上面的援护和反应要送达玩家，此后的委托只在主 GM 的客户端执行。
+    if (!isPrimaryGM()) return;
+
     // 玩家无权限时委托 GM 替目标角色更换恐慌卡（要在别人身上建嵌入文档）
     if (msg.type === "gmPanicSwap") {
-      if (!game.user.isGM) return;
       try {
         const actor = msg.actorId ? game.actors.get(msg.actorId) : null;
         const src   = msg.srcUuid ? await fromUuid(msg.srcUuid) : null;
@@ -7905,19 +7912,6 @@ export class ClashManager {
 
     // 玩家无权限时委托 GM 执行文档删除（与 gmDocUpdate 成对）
     if (msg.type === "gmDocDelete") {
-      if (!game.user.isGM) return;
-      try {
-        const doc = msg.uuid ? await fromUuid(msg.uuid) : null;
-        if (doc) await doc.delete();
-      } catch (err) {
-        console.error("[ClashManager] gmDocDelete 失败:", err);
-      }
-      return;
-    }
-
-    // 玩家无权限时委托 GM 删除文档（例：营地仓库里的配方表用完即焚）
-    if (msg.type === "gmDocDelete") {
-      if (!game.user.isGM) return;
       try {
         const doc = msg.uuid ? await fromUuid(msg.uuid) : null;
         if (doc) await doc.delete();
@@ -7929,7 +7923,6 @@ export class ClashManager {
 
     // 玩家无权限时委托 GM 执行任意文档更新（跨所有权 Actor/Item 写入）
     if (msg.type === "gmDocUpdate") {
-      if (!game.user.isGM) return;
       try {
         const doc = msg.uuid ? await fromUuid(msg.uuid) : null;
         if (doc) await doc.update(msg.data, msg.options ?? {});
@@ -7943,7 +7936,6 @@ export class ClashManager {
     // 由快捷 HUD 的"下个回合"按钮发起；GM 侧再次校验确实轮到该玩家控制的角色，
     // 防止其他客户端伪造消息抢跳回合。
     if (msg.type === "gmNextTurn") {
-      if (!game.user.isGM) return;
       const combat = msg.combatId ? game.combats.get(msg.combatId) : game.combat;
       if (!combat?.started) return;
       const sender = msg.userId ? game.users.get(msg.userId) : null;
@@ -7962,7 +7954,6 @@ export class ClashManager {
 
     // 玩家委托GM执行物品 [使用时] Activity（群体目标需GM权限更新其他Actor）
     if (msg.type === "activityActivate") {
-      if (!game.user.isGM) return;
       const actor = game.actors.get(msg.actorId);
       const item  = actor?.items.get(msg.itemId);
       if (!actor || !item) return;
@@ -7974,7 +7965,6 @@ export class ClashManager {
 
     if (msg.type !== "clashResolve") return;
     console.log("[ClashManager] 收到 clashResolve socket 消息 | isGM:", game.user.isGM, "| data:", msg.data);
-    if (!game.user.isGM) return;
     try {
       const { defActorId, defItemId, defRollTotal, defRollData, defFormula, initMsgId, initFlags, slotIdx } = msg.data;
       const defActor = game.actors.get(defActorId);

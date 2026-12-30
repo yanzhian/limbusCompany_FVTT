@@ -1,3 +1,4 @@
+import { showSystemDialog } from "./system-dialog.mjs";
 import { checkPrompt, bindCheckPrompt } from "./check-prompt.mjs";
 import { clampSanity } from "./sanity.mjs";
 /**
@@ -30,7 +31,7 @@ export class AttributeCheckDialog {
     return new Promise((resolve, reject) => {
       let readSettings;
       let submitted = false;
-      new Dialog({
+      showSystemDialog({
         title: `${label}鉴定`,
         content: checkPrompt(COIN_FACE, COIN_TAIL),
         render: html => {
@@ -54,7 +55,7 @@ export class AttributeCheckDialog {
       }, {
         classes: ["dialog", "limbus-check-dialog-window"],
         width: 416,
-      }).render(true);
+      }).catch(reject);
     });
   }
 

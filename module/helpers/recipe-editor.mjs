@@ -1,3 +1,4 @@
+import { showSystemDialog } from "./system-dialog.mjs";
 /**
  * recipe-editor.mjs —— 配方编辑对话框（营地 & 配方表共用）
  *
@@ -47,7 +48,7 @@ export function openRecipeEditor(recipe, onSave, title = null) {
   let pendingOutputItemData = recipe.outputItemData ? foundry.utils.deepClone(recipe.outputItemData) : null;
   let pendingOutputImg      = recipe.outputImg || DEFAULT_IMG;
 
-  new Dialog({
+  showSystemDialog({
     title: title ?? `编辑配方：${recipe.name}`,
     content: `
       <form class="limbuscompany camp-recipe-editor" autocomplete="off">
@@ -139,5 +140,5 @@ export function openRecipeEditor(recipe, onSave, title = null) {
         html.find("#re-output-status").text("✓ 已绑定产出物品：" + itm.name).css("color", "#7CFC00");
       });
     },
-  }).render(true);
+  });
 }

@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 /**
@@ -1083,7 +1084,7 @@ export class LimbusCampSheet extends ActorSheet {
         const item = await fromUuid(uuid).catch(() => null);
         if (!item) { ui.notifications.warn(`找不到物品「${iname}」，可能已被删除。`); return; }
         const maxQty = campQuantity(item);
-        new Dialog({
+        showSystemDialog({
           title: `取出 — ${item.name}`,
           content: `<div class="limbuscompany" style="padding:6px 0">
             <p>将物品移至你的角色背包。</p>
@@ -1104,10 +1105,10 @@ export class LimbusCampSheet extends ActorSheet {
             cancel: { label: "取消" },
           },
           default: "take",
-        }).render(true);
+        });
 
       } else if (action === "delete") {
-        const confirmed = await Dialog.confirm({
+        const confirmed = await confirmAction({
           title: "删除物品",
           content: `<p>确定从仓库删除 <strong>${iname}</strong>？</p>`,
         });
@@ -1326,7 +1327,7 @@ export class LimbusCampSheet extends ActorSheet {
   async _askCraftDestination() {
     const hasChar = !!this._craftCharId();
     return new Promise((resolve) => {
-      new Dialog({
+      showSystemDialog({
         title: "制作",
         content: `<div class="limbuscompany" style="padding:4px 2px">
             <p style="margin:0 0 6px">做好的东西放到哪儿？</p>
@@ -1338,7 +1339,7 @@ export class LimbusCampSheet extends ActorSheet {
         },
         default: "camp",
         close: () => resolve(null),
-      }).render(true);
+      });
     });
   }
 

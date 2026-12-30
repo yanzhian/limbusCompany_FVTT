@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
-import { dragEventData, previewItem } from "../module/helpers/foundry-compat.mjs";
+import { dragEventData, previewItem, isPrimaryGM } from "../module/helpers/foundry-compat.mjs";
 import { isWithinInteractRange } from "../module/helpers/proximity.mjs";
 
 // 装载真实系统入口，只提供命名空间下的面板和模板 API。旧入口由 npc-type.test 覆盖。
-const init = [], hooks = new Map(), actorSheets = [], itemSheets = [], templates = [];
+const init = [], sockets = [], hooks = new Map(), actorSheets = [], itemSheets = [], templates = [];
 const noop = () => {};
 globalThis.Actor = class {};
 globalThis.Item = class {};
@@ -29,7 +29,7 @@ globalThis.Hooks = {
 };
 globalThis.window = { addEventListener: noop };
 globalThis.Handlebars = { registerHelper: noop };
-globalThis.game = { settings: { register: noop, get: noop }, socket: { on: noop }, keybindings: { register: noop }, user: {} };
+globalThis.game = { settings: { register: noop, get: noop }, socket: { on: (_name, fn) => sockets.push(fn) }, keybindings: { register: noop }, user: {} };
 await import("../module/limbusCompany_FVTT.mjs");
 for (const fn of init) await fn();
 const { ClashManager } = await import("../module/helpers/clash.mjs");
@@ -142,6 +142,7 @@ test("对抗、承受和扩散只走各自的入口，玩家和取消确认的 G
   render(root, { type: "clash-resolve", directRedo: {} });
   game.user.isGM = false;
   click(redo);
+  await settle(); // 两个用户各自的点击隔一个事件循环
   assert.deepEqual(calls, []);
   game.user.isGM = true;
   click(redo);
@@ -207,4 +208,115 @@ test("演出广播携带楼层，不在另一楼层移动镜头，旧消息仍�
   ClashVFX.handleSocketMsg(sent);
   ClashVFX.handleSocketMsg({ ...sent, levelId: undefined });
   assert.equal(seen.length, 2);
+});
+
+test("同一结算尚未完成时，双击和重绘都不会再次扣血", async t => {
+  const btn = button(), root = dom({ ".clash-btn-settle": btn });
+  const flags = { type: "clash-resolve", targetActorId: "t", damage: 9 };
+  let count = 0;
+  const gate = Promise.withResolvers();
+  for (const key of ["_beginTakeAgg", "_beginPanicAgg", "_flushTakeAgg", "_flushPanicAgg", "settleBleed", "runExtraDamage"])
+    t.mock.method(ClashManager, key, noop);
+  t.mock.method(ClashManager, "handleApplyDamage", async () => { count++; await gate.promise; });
+  render(root, flags);
+  click(btn);
+  click(btn);
+  await settle();
+  render(root, flags);
+  click(btn);
+  await settle();
+  assert.equal(count, 1);
+  gate.resolve();
+  await settle();
+  render(root, { ...flags, damage: 5 });
+  click(btn);
+  await settle();
+  assert.equal(count, 2);
+});
+
+test("V14 的未链接副本保留独立数值，修改角色或单个 Token 不会批量写入另一方", async t => {
+  const previous = globalThis.game;
+  t.after(() => { globalThis.game = previous; });
+  const writes = [];
+  const base = { type: "npc", id: "base", update: data => writes.push(data),
+    system: { toObject: () => ({ hp: { value: 60 } }) } };
+  const token = { id: "copy", actorId: "base", actorLink: false, actor: {
+    system: { toObject: () => ({ hp: { value: 5 } }) },
+  } };
+  const scene = { tokens: { contents: [token] }, updateEmbeddedDocuments: (_type, data) => writes.push(data) };
+  globalThis.game = { release: { generation: 14 }, user: { isGM: true, isActiveGM: true },
+    actors: new Map([["base", base]]), scenes: { contents: [scene] } };
+  await hooks.get("updateActor")[0](base, { system: { hp: { value: 60 } } });
+  await hooks.get("updateToken")[0](token, { delta: { system: { hp: { value: 5 } } } });
+  assert.deepEqual(writes, []);
+  assert.equal(token.actorLink, false);
+  game.release.generation = 13;
+  await hooks.get("updateToken")[0](token, { delta: { system: {} } });
+  assert.equal(writes.length, 1);
+});
+
+test("联机广播只由主 GM 写入，交接后新主 GM 接管，反应仍送达所有客户端", async t => {
+  const previous = globalThis.game, oldUuid = globalThis.fromUuid;
+  t.after(() => { globalThis.game = previous; globalThis.fromUuid = oldUuid; });
+  const gm1 = { id: "a", isGM: true, active: true }, gm2 = { id: "b", isGM: true, active: true };
+  const player = { id: "c", isGM: false, active: true };
+  const operations = [], reactions = [];
+  const users = [gm1, gm2, player];
+  users.activeGM = gm1;
+  globalThis.game = { users, user: player, actors: new Map(), settings: { get: noop,
+    set: () => operations.push("资源:" + game.user.id) } };
+  globalThis.fromUuid = async () => ({ update: () => operations.push("文档:" + game.user.id) });
+  t.mock.method(ClashManager, "_checkAndOfferReactions", () => reactions.push(game.user.id));
+  assert.equal(sockets.length, 1);
+  for (const user of users) {
+    game.user = user;
+    await sockets[0]({ type: "gmDocUpdate", uuid: "test", data: {} });
+    await sockets[0]({ type: "replaceFieldResources", data: {} });
+    await sockets[0]({ type: "reactionCheck", data: {} });
+  }
+  assert.deepEqual(operations, ["文档:a", "资源:a"]);
+  assert.deepEqual(reactions, ["a", "b", "c"]);
+  users.activeGM = gm2;
+  for (const user of users) {
+    game.user = user;
+    await sockets[0]({ type: "gmDocUpdate", uuid: "test", data: {} });
+  }
+  assert.deepEqual(operations, ["文档:a", "资源:a", "文档:b"]);
+  game.user = { isGM: true, isActiveGM: false, id: "b" };
+  assert.equal(isPrimaryGM(), false);
+});
+
+test("多位 GM 收到同一玩家的结算请求，只有主 GM 计算并清理消息", async t => {
+  const previous = globalThis.game;
+  t.after(() => { globalThis.game = previous; });
+  const gm = { isGM: true, isActiveGM: true }, other = { isGM: true, isActiveGM: false };
+  const actor = { name: "防守方", items: new Map([["skill", {}]]) };
+  globalThis.game = { actors: new Map([["d", actor]]) };
+  let resolved = 0, deleted = 0;
+  t.mock.method(ClashManager, "_sendResponseAndResolve", () => resolved++);
+  const flags = { type: "clashResolveTrigger", defActorId: "d", defItemId: "skill", defRollTotal: 12 };
+  const msg = { flags: { limbusCompany_FVTT: flags }, delete: async () => deleted++ };
+  for (const user of [gm, other, { isGM: false }]) {
+    game.user = user;
+    for (const fn of hooks.get("createChatMessage")) await fn(msg);
+  }
+  assert.equal(resolved, 1);
+  await new Promise(resolve => setTimeout(resolve, 340));
+  assert.equal(deleted, 1);
+});
+
+test("同坐标切到其它楼层时，旧生命环从场景移除", async t => {
+  const { TokenRingHUD } = await import("../module/helpers/token-ring-hud.mjs");
+  const removed = [];
+  const token = { actor: { type: "npc" }, document: { level: "lower" }, _limbusRing: {
+    parent: { removeChild: () => removed.push("detach") }, destroy: () => removed.push("destroy"),
+  } };
+  const enabled = TokenRingHUD._enabled;
+  TokenRingHUD._enabled = true;
+  t.mock.method(TokenRingHUD, "_showsFor", () => true);
+  globalThis.canvas = { level: { id: "upper" } };
+  t.after(() => { TokenRingHUD._enabled = enabled; delete globalThis.canvas; });
+  TokenRingHUD.draw(token);
+  assert.deepEqual(removed, ["detach", "destroy"]);
+  assert.equal(token._limbusRing, undefined);
 });

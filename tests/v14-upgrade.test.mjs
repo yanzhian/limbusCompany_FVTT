@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { confirmAction, showSystemDialog } from "../module/helpers/system-dialog.mjs";
+import { worldSnapshot, checkRows } from "../module/helpers/world-check.mjs";
+
+const config = {
+  Actor: {dataModels: Object.fromEntries(["npc", "character", "camp", "loot", "merchant"].map(key => [key, {}]))},
+  Item: {dataModels: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i, {}]))},
+};
+function world() {
+  const actor = { id: "privateId", name: "privateName", type: "npc", items: new Map([["a", {}]]) };
+  const token = { actorId: actor.id, actorLink: false };
+  return {
+    version: "14.371", user: { isGM: true }, system: { id: "limbusCompany_FVTT", version: "1.0.0" },
+    items: new Map([["worldItem", {}]]),
+    modules: new Map([["dice-so-nice", { active: true, version: "sample" }]]),
+    actors: { contents: [actor], has: id => id === actor.id },
+    scenes: { contents: [{ tokens: { contents: [token] } }] },
+    packs: { get: () => ({ getIndex: async () => ({ size: 2 }) }) },
+  };
+}
+
+test("世界检查只读数量，不包含角色名称、物品 ID，未链接 Token 和角色分开统计", async () => {
+  const sample = world();
+  const before = JSON.stringify(sample);
+  const current = await worldSnapshot(sample, config);
+  assert.equal(JSON.stringify(sample), before);
+  assert.equal(current.counts.embeddedItems, 1);
+  assert.equal(current.counts.worldItems, 1);
+  assert.equal(current.counts.unlinked, 1);
+  assert.equal(current.counts.missingActors, 0);
+  assert.equal(current.counts.pack_npcs, 2);
+  assert.equal(checkRows(current).some(row => row.issue), false);
+  assert.doesNotMatch(JSON.stringify(current), /privateId|privateName|worldItem"/);
+  assert.equal(current.modules["dice-so-nice"].active, true);
+  assert.ok(checkRows(current, current).every(row => !row.issue));
+});
+
+test("世界对照标记丢失物品、无效文档、断链和缺失或无法读取的合集，不把空合集当成缺失", async () => {
+  const sample = world();
+  sample.version = "13.346";
+  const baseline = await worldSnapshot(sample, config);
+  sample.version = "14.371";
+  sample.items.clear();
+  sample.actors.contents[0].items.invalidDocumentIds = new Set(["missing"]);
+  sample.scenes.contents[0].tokens.contents[0].actorId = "orphan";
+  sample.packs.get = key => {
+    if (key.endsWith(".skills")) return null;
+    return { async getIndex() {
+      if (key.endsWith(".npcs")) throw new Error("无法读取");
+      return { size: key.endsWith(".panics") ? 0 : 2 };
+    } };
+  };
+  const current = await worldSnapshot(sample, config);
+  assert.equal(current.counts.pack_panics, 0);
+  assert.equal(current.counts.pack_npcs, null);
+  assert.equal(current.counts.pack_skills, null);
+  assert.equal(current.counts.invalid, 1);
+  assert.equal(current.counts.missingActors, 1);
+  assert.equal(checkRows(current, baseline).filter(row => row.issue).length, 6);
+  assert.equal(checkRows(current).filter(row => row.issue).length, 4);
+  assert.throws(() => checkRows(current, {format: baseline.format, counts: {actors: "<img>"}}));
+  assert.throws(() => checkRows(current, { counts: {} }));
+});
+
+test("非 GM 或不同系统的世界不会开始读取合集", async () => {
+  const sample = world();
+  sample.packs.get = () => assert.fail("不应读取");
+  sample.user.isGM = false;
+  await assert.rejects(worldSnapshot(sample, config), /GM/);
+  sample.user.isGM = true;
+  sample.system.id = "other";
+  await assert.rejects(worldSnapshot(sample, config), /边狱/);
+});
+
+function setupDialogs(t, DialogV2) {
+  globalThis.game = { version: "14.371" };
+  globalThis.foundry = { applications: { api: { DialogV2 } } };
+  globalThis.$ = root => [root];
+  t.after(() => {
+    delete globalThis.game;
+    delete globalThis.foundry;
+    delete globalThis.$;
+  });
+}
+
+test("V14 确认框使用 window.title，反应默认否，关闭或取消都不会确认", async t => {
+  let response, request;
+  setupDialogs(t, { confirm: async options => { request = options; return response; } });
+  for (response of [true, false, null, undefined, "cancel"]) {
+    const result = await confirmAction({ title: "反应", content: "确认？", defaultYes: false });
+    assert.equal(result, response === true);
+    assert.equal(request.window.title, "反应");
+    assert.equal(request.rejectClose, false);
+    assert.equal(request.yes.default, false);
+    assert.equal(request.no.default, true);
+  }
+});
+
+test("V14 表单不嵌套，保留按钮与尺寸，快速点击两次只保存一次，关闭释放原窗口", async t => {
+  let reads = 0, closed = 0;
+  const dialog = { element: {} };
+  setupDialogs(t, { wait: async opts => {
+    assert.equal(opts.position.width, 416);
+    assert.doesNotMatch(opts.content, /<\/?form\b/i);
+    assert.match(opts.content, /class="limbuscompany"/);
+    assert.equal(opts.buttons[0].action, "save");
+    assert.equal(opts.buttons[0].default, true);
+    opts.render({}, dialog);
+    await Promise.all([0, 1].map(() => opts.buttons[0].callback({}, {}, dialog)));
+    opts.close({}, dialog);
+  } });
+  let rendered = 0;
+  await showSystemDialog({
+    title: "商人", content: '<form class="limbuscompany"><input name="price"></form>',
+    render: (html, app) => { assert.equal(html[0], dialog.element); assert.equal(app, dialog); rendered++; },
+    buttons: { save: { label: "保存", callback: html => { assert.equal(html[0], dialog.element); reads++; } } },
+    default: "save",
+    close: (_html, app) => { assert.equal(app, dialog); closed++; },
+  }, {width: 416});
+  assert.deepEqual([rendered, reads, closed], [1, 1, 1]);
+});
+
+test("运行于 V13 时保留原对话框，即使存在 V2 接口也不切换", async t => {
+  setupDialogs(t, { wait: () => assert.fail(), confirm: () => assert.fail() });
+  game.release = { generation: 13 };
+  let count = 0;
+  foundry.appv1 = { api: { Dialog: class {
+    static confirm({ defaultYes }) { return defaultYes; }
+    constructor(data) { this.data = data; }
+    render(force) {
+      assert.equal(force, true);
+      this.data.render([{}]);
+      this.data.close([{}]);
+    }
+  } } };
+  assert.equal(await confirmAction({title:"确认", content:"消息"}), true);
+  await showSystemDialog({title: "旧版", content: "", render: () => count++, close: () => count++});
+  assert.equal(count, 2);
+});

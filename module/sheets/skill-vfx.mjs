@@ -1,3 +1,4 @@
+import { confirmAction } from "../helpers/system-dialog.mjs";
 import { checkVideoPath } from "../helpers/vfx/skill-video.mjs";
 import { editSkillVideo } from "./skill-video-editor.mjs";
 import { AttackVFX } from "../helpers/vfx/attack-vfx.mjs";
@@ -144,7 +145,7 @@ export function bindSkillVfx(sheet, html, category) {
 
   html.find(".vfx-delete").on("click", async event => {
     const id = event.currentTarget.dataset.id;
-    const ok = await Dialog.confirm({ title: "删除特效", content: "<p>确定从当前技能移除此项？清空列表后将使用原版随机招式。</p>" });
+    const ok = await confirmAction({ title: "删除特效", content: "<p>确定从当前技能移除此项？清空列表后将使用原版随机招式。</p>" });
     if (!ok || !editable()) return;
     const projects = item.toObject().system.vfxProjects ?? [];
     await item.update({ "system.vfxProjects": projects.filter(p => p.id !== id), "system.vfxId": "legacy" });

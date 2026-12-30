@@ -1,3 +1,4 @@
+import { onViewedLevel } from "./scene-level.mjs";
 /**
  * chaos-token-label.mjs — 【陷入混乱】token 悬浮字样
  *
@@ -86,7 +87,7 @@ export class ChaosTokenLabel {
 
     const frag = document.createDocumentFragment();
     for (const token of canvas.tokens?.placeables ?? []) {
-      if (!token.visible || token.document?.hidden && !game.user.isGM) continue;
+      if (!token.visible || !onViewedLevel(token) || token.document?.hidden && !game.user.isGM) continue;
       const name = ChaosTokenLabel._chaosName(token);
       if (!name) continue;
 

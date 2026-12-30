@@ -1,3 +1,4 @@
+import { confirmAction } from "./helpers/system-dialog.mjs";
 /**
  * limbusCompany_FVTT.mjs — 系统主入口
  * Foundry VTT v13+ 边狱巴士都市规则
@@ -8,7 +9,7 @@
  *   Hooks.once("ready")    → 系统就绪通知
  */
 
-import { chatClicks, toggleChatSection } from "./helpers/foundry-compat.mjs";
+import { chatClicks, coreGeneration, isPrimaryGM, toggleChatSection } from "./helpers/foundry-compat.mjs";
 import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
@@ -130,13 +131,14 @@ Hooks.once("init", async () => {
   // 注册系统 socket 监听器（在 init 阶段注册，与原 setSins 监听时机一致）
   // 单一监听器统一处理所有消息类型，避免多次 game.socket.on 的冲突风险
   game.socket.on("system.limbusCompany_FVTT", async (msg) => {
-    await SinResourceHUD.handleSocketMsg(msg);
+    const primary = isPrimaryGM();
+    if (primary) await SinResourceHUD.handleSocketMsg(msg);
     await ClashManager.handleSocketMsg(msg);
     await ClashTotalFX.handleSocketMsg(msg);
     ClashVFX.handleSocketMsg(msg);
-    await LimbusMerchantSheet.handleSocketMsg(msg);
+    if (primary) await LimbusMerchantSheet.handleSocketMsg(msg);
     if (msg.type === "campGrid") await LimbusFullscreenCampSheet.handleGridMessage(msg);
-    else await LimbusCampSheet.handleSocketMsg(msg);
+    else if (primary) await LimbusCampSheet.handleSocketMsg(msg);
     await LimbusLootSheet.handleSocketMsg(msg);
   });
 
@@ -385,18 +387,25 @@ Hooks.once("ready", () => {
   // 某些加载时序下 ready 阶段 Token 原型尚未就绪，做一次延迟补丁兜底
   setTimeout(() => _installTokenDoubleClickOpenActorSheet(), 200);
 
-  // GM 在线时执行一次迁移：把所有现有角色及其场景 Token 改为 linked
-  if (game.user.isGM) _migrateTokenLinks();
-
-  // GM 在线时校正一次超标的 BUFF 层数（规矩就是规矩）
-  if (game.user.isGM) _clampBuffStacks();
-
-  // GM 在线时还原一次残留的临时骰面改动（上次对抗中途断线/刷新留下的）
-  if (game.user.isGM) _restoreItemTempMods();
-
-  // GM 在线时把粘连在一起的标签拆开（历史数据修复）
-  if (game.user.isGM) _normalizeItemTags();
+  // V14 的未链接 Token 以 ActorDelta 保留独立数值。重绑会让副本改读世界角色。
+  // 新角色的链接默认值仍由 LimbusActor._preCreate 负责。
+  if (isPrimaryGM()) void _repairOnReady();
 });
+
+// 顺序处理，避免在同一件物品上同时写入标签和临时骰面；单项失败不阻断其他检查。
+async function _repairOnReady() {
+  const steps = [_clampBuffStacks, _restoreItemTempMods, _normalizeItemTags];
+  if (coreGeneration() === 13) steps.unshift(_migrateTokenLinks);
+  for (const repair of steps) {
+    if (!isPrimaryGM()) return;
+    try {
+      await repair();
+    } catch (error) {
+      console.error("limbusCompany_FVTT | 启动修复失败", repair.name, error);
+      ui.notifications.error("启动修复未完成，请检查控制台和世界备份。");
+    }
+  }
+}
 
 /**
  * 加载时修复：把 ["收尾人/黎明事务所"] 这种粘连在一起的标签拆成多个。
@@ -521,7 +530,7 @@ Hooks.on("renderItemDirectory", (app, html) => {
 /* ─── 对抗结算触发：GM 端捕获玩家委托的结算请求 ──────────────────────────── */
 
 Hooks.on("createChatMessage", async (message) => {
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
   const flags = message.flags?.limbusCompany_FVTT;
   if (flags?.type !== "clashResolveTrigger") return;
 
@@ -572,17 +581,17 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
         ui.notifications?.warn("这张技能【无法拼点】，只能承受。");
         return;
       }
-      ClashManager.showRespondDialog(_message.id, flags);
+      return ClashManager.showRespondDialog(_message.id, flags);
     });
     onClick(".clash-btn-take", () => {
-      ClashManager.handleDirectTake(flags);
+      return ClashManager.handleDirectTake(flags);
     });
   }
 
   // ── 容量扩散承受聊天框 ──
   if (flags.type === "clash-weight-spread") {
     onClick(".clash-btn-weight-take", () => {
-      ClashManager.handleWeightTake(_message.id, flags);
+      return ClashManager.handleWeightTake(_message.id, flags);
     });
   }
 
@@ -591,7 +600,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
     // 整局重掷：仅 GM，按钮本身也只渲染给 GM
     onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
-      const ok = await Dialog.confirm({
+      const ok = await confirmAction({
         title:   "重新骰掷",
         content: "<p>把这一场对抗从头再打一遍？</p>"
                + "<p style='color:#B84444;font-size:.85rem;'>上一次已经发生的效果不会回滚"
@@ -665,7 +674,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
     });
     onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
-      const ok = await Dialog.confirm({
+      const ok = await confirmAction({
         title:   "重新骰掷",
         content: "<p>把这一场对抗从头再打一遍？</p>"
                + "<p style='color:#B84444;font-size:.85rem;'>上一次已经发生的效果不会回滚"
@@ -696,11 +705,12 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
 });
 
 
-/* ─── 角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
+/* ─── 仅 V13 旧数据的角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
 
 Hooks.on("updateActor", async (actor, changed, options) => {
   if (!isUnit(actor)) return;
-  if (options?.fromTokenSync) return;
+  // V14 由核心管理未链接副本，禁止把整份 system 写到其他场景或原型。
+  if (coreGeneration() !== 13 || !isPrimaryGM() || actor.isToken || options?.fromTokenSync) return;
 
   const hasActorDataChange =
     ("system" in changed) ||
@@ -732,7 +742,7 @@ Hooks.on("updateActor", async (actor, changed, options) => {
 });
 
 Hooks.on("updateToken", async (token, changed, options) => {
-  if (options?.fromActorSync) return;
+  if (coreGeneration() !== 13 || !isPrimaryGM() || options?.fromActorSync) return;
   if (token.actorLink) return; // 链接 Token 会自动写回 Actor
 
   const baseActor = game.actors?.get(token.actorId);
@@ -845,7 +855,7 @@ Hooks.on("combatStart", (combat) => {
 
 /** 战斗结束（删除 Combat 文档）：重置遭遇战触发次数计数 */
 Hooks.on("deleteCombat", async (combat) => {
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
     if (!actor) continue;
@@ -873,7 +883,7 @@ const _processedRoundKey = new Map();
 Hooks.on("updateCombat", async (combat, changed) => {
   // ── 每轮（round）结束：统一清 BUFF + 燃烧/充能/呼吸衰减（仅 GM 执行） ──
   if (!("round" in changed)) return;
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
 
   // 同一场战斗同一 round 只处理一次（防止批量更新先攻引发二次触发）
   const dedupKey = `${combat.id}:${combat.round}`;
@@ -1407,7 +1417,7 @@ async function _migrateTokenLinks() {
   let tokenFixed = 0;
   for (const scene of game.scenes.contents) {
     const tokenUpdates = scene.tokens.contents
-      .filter(t => t.actorId && !t.actorLink)
+      .filter(t => !t.actorLink && isUnit(game.actors.get(t.actorId)))
       .map(t => ({ _id: t.id, actorLink: true }));
 
     if (tokenUpdates.length > 0) {

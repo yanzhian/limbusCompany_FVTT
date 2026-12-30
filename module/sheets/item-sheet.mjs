@@ -1,3 +1,4 @@
+import { confirmAction } from "../helpers/system-dialog.mjs";
 import { ItemSheet } from "../helpers/sheet-bases.mjs";
 import { previewItem } from "../helpers/foundry-compat.mjs";
 import { ensureItemStyles } from "./fullscreen-styles.mjs";
@@ -279,7 +280,7 @@ export class LimbusItemSheet extends ItemSheet {
     const src = this.item.toObject().system ?? {};
     const cur = src.trainLevel ?? 2;
     if (!src.trainForms?.[`lv${cur}`]?.initialized) return;   // 顶层那一套
-    const ok = await Dialog.confirm({
+    const ok = await confirmAction({
       title: "删除训练等级",
       content: `<p>删除本卡的 <b>${TRAIN_NUMERALS[cur] ?? cur}</b> 阶数值？顶层（基础）那一套不受影响。</p>`,
     });
@@ -1559,7 +1560,7 @@ export class LimbusItemSheet extends ItemSheet {
     if (!this.item.actor) {
       return void ui.notifications.warn("请将技能书放入角色背包后再学习。");
     }
-    const confirmed = await Dialog.confirm({
+    const confirmed = await confirmAction({
       title: "学习技能",
       content: `<p>确定学习技能书「${this.item.name}」中的全部技能？技能书将被消耗。</p>`,
     });
@@ -1590,7 +1591,7 @@ export class LimbusItemSheet extends ItemSheet {
   async _onRecipeBookDelete(event) {
     event.preventDefault(); event.stopPropagation();
     const id = event.currentTarget.dataset.recipeId;
-    const ok = await Dialog.confirm({ title: "删除配方", content: "<p>确定从这张配方表里删掉该配方？</p>" });
+    const ok = await confirmAction({ title: "删除配方", content: "<p>确定从这张配方表里删掉该配方？</p>" });
     if (!ok) return;
     await this.item.update({
       "system.recipes": (this.item.system.recipes ?? []).filter(r => r.id !== id),
@@ -1881,7 +1882,7 @@ export class LimbusItemSheet extends ItemSheet {
         }
 
       } else if (action === "delete") {
-        const confirmed = await Dialog.confirm({
+        const confirmed = await confirmAction({
           title: "删除物品",
           content: `<p>确定从金库删除 <strong>${iname}</strong>？${isVaultItem ? "该物品将永久消失。" : ""}</p>`,
         });

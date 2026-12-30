@@ -196,8 +196,8 @@
 }
 
 /* 共用确认框 */
-.dialog.window-app.limbus-check-dialog-window,
-.dialog.window-app:has([data-loot-prompt]:not([data-loot-prompt=""])) {
+.dialog:is(.window-app, .application).limbus-check-dialog-window,
+.dialog:is(.window-app, .application):has([data-loot-prompt]:not([data-loot-prompt=""])) {
   --ink: #edcca2;
   --size: clamp(16px, min(1.28vw, 2.42vh), 26px);
   box-sizing: border-box;
@@ -237,7 +237,7 @@
     background: #966336;
     clip-path: polygon(0 0, calc(100% - .75em) 0, 100% 100%, 0 100%);
   }
-  .window-header, .window-header .close { color: var(--ink); }
+  .window-header, .window-header [data-action="close"], .window-header .close { color: var(--ink); }
   .window-header .close {
     margin-left: auto;
     font-size: 0;
@@ -257,6 +257,7 @@
     gap: .75em;
     overflow: auto;
   }
+  .dialog-form { display: flex; flex-direction: column; gap: .75em; }
   .dialog-content {
     flex: none;
     background: #21160e;
@@ -312,7 +313,7 @@
     label { flex-wrap: wrap; }
     span { color: #c49360; font-size: .7em; }
   }
-  .dialog-buttons {
+  :is(.dialog-buttons, .form-footer) {
     display: flex;
     flex: none;
     justify-content: space-evenly;
@@ -322,7 +323,7 @@
     font: inherit;
     border: 0;
   }
-  .dialog-buttons button[data-button] {
+  :is(.dialog-buttons, .form-footer) button:is([data-button], [data-action]) {
     flex: 0 0 35%;
     background: #1c1a19;
     border: 2px solid var(--ink);
@@ -335,7 +336,7 @@
     padding: 0;
     i { display: none; }
     &::before { content: var(--confirm-label, "√ 确认"); font: 700 var(--size)/1 sans-serif; }
-    &:is([data-button="cancel"],[data-button="no"]) {
+    &:is([data-button="cancel"],[data-button="no"],[data-action="cancel"],[data-action="no"]) {
       order: -1;
       &::before { content: "× 取消"; }
     }
@@ -343,7 +344,7 @@
   }
 }
 
-.dialog.window-app.limbus-check-dialog-window {
+.dialog:is(.window-app, .application).limbus-check-dialog-window {
   --size: clamp(14px, 4vw, 17px);
   width: min(416px, 96vw) !important;
   .dialog-content { padding: 1.62em .72em .64em; }

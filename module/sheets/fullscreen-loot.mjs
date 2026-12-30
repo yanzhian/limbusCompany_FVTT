@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { isRemains, isLoot } from "../helpers/npc.mjs";
 import { LimbusLootSheet } from "./loot-sheet.mjs";
@@ -425,7 +426,7 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
     );
   }
   _dialog(title, content, save) {
-    new Dialog({
+    showSystemDialog({
       title,
       content,
       buttons: {
@@ -442,10 +443,10 @@ export class LimbusFullscreenLootSheet extends withPlayerPanel(LimbusLootSheet) 
         cancel: { label: "取消" },
       },
       default: "ok",
-    }).render(true);
+    });
   }
   async _delete(uuid) {
-    if (!game.user.isGM || !(await Dialog.confirm({ title: "删除战利品", content: "<p>确定删除这件战利品？</p>" })))
+    if (!game.user.isGM || !(await confirmAction({ title: "删除战利品", content: "<p>确定删除这件战利品？</p>" })))
       return;
     const list = this.actor.system.lootContents;
     if (!list.some((p) => p.uuid === uuid)) return;

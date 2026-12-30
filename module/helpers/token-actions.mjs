@@ -191,6 +191,7 @@ function animate(token, duration, sample) {
         token.destroyed ||
         mesh.destroyed ||
         token.mesh !== mesh ||
+        !onViewedLevel(token) ||
         token.visible === false ||
         mesh.visible === false
       )

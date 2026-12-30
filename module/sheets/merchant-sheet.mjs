@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { hideMissingBuffIcons } from "../helpers/buff-display.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
@@ -720,7 +721,7 @@ export class LimbusMerchantSheet extends ActorSheet {
       </div>`;
 
     return new Promise(resolve => {
-      const dlg = new Dialog({
+      showSystemDialog({
         title: `${title}：${item.name}`,
         content,
         buttons: {
@@ -738,14 +739,12 @@ export class LimbusMerchantSheet extends ActorSheet {
             html.find(".mc-after").html(LimbusMerchantSheet.eyeHtml(purse - total));
             const bad = total > purse;
             html.find(".mc-total").css("color", bad ? "#E94745" : "");
-            // Foundry 的 Dialog 按钮带 data-button，别按 class 找
-            $(html).closest(".app").find('[data-button="ok"]').prop("disabled", bad);
+            html.closest(".app, .application").find('[data-button="ok"], button[data-action="ok"]').prop("disabled", bad);
           };
           html.find("[name=qty]").on("input", upd);
           upd();
         },
       });
-      dlg.render(true);
     });
   }
 
@@ -781,7 +780,7 @@ export class LimbusMerchantSheet extends ActorSheet {
         <span>${i.doc.name}${i.qty > 1 ? ` ×${i.qty}` : ""}</span>
         <b style="color:${color}">${i.unit * i.qty}</b></div>`).join("");
 
-    const ok = await Dialog.confirm({
+    const ok = await confirmAction({
       title: "一键买卖",
       content: `<div class="limbuscompany" style="font-size:.85rem;">
         ${buys.length  ? `<div style="color:#C9A84C;">买入</div>${rows(buys,  "#E5BA25")}` : ""}
@@ -821,7 +820,7 @@ export class LimbusMerchantSheet extends ActorSheet {
       <div class="form-group"><label>数量</label>
         <input type="number" name="qty" min="1" value="${item.system?.quantity ?? 1}"></div>` : "";
 
-    new Dialog({
+    showSystemDialog({
       title: `GM · ${item.name}`,
       content: `<form class="limbuscompany">
         <div class="form-group"><label>原价（眼）</label>
@@ -850,7 +849,7 @@ export class LimbusMerchantSheet extends ActorSheet {
         },
       },
       default: "save",
-    }).render(true);
+    });
   }
 
   /* ─── socket：玩家端只发消息，GM 端权威执行 ─────────────────────────── */

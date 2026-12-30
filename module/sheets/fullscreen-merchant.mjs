@@ -1,3 +1,4 @@
+import { showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { inventoryMenu, bindInventoryBox } from "./inventory-ui.mjs";
 import { LimbusMerchantSheet, hasQty } from "./merchant-sheet.mjs";
@@ -789,14 +790,14 @@ export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchan
             `<p>${esc(line.charName)} · ${line.kind === "buy" ? "买入" : "卖出"} ${esc(line.name)} ×${fmt(line.qty)}　${fmt(line.price * line.qty)} 眼</p>`,
         ),
     );
-    new Dialog({
+    showSystemDialog({
       title: "交易记录",
       content: entries.join("") || "<p>暂无交易记录</p>",
       buttons: { close: { label: "关闭" } },
-    }).render(true);
+    });
   }
   _dialog(title, content, save, remove) {
-    new Dialog({
+    showSystemDialog({
       title,
       content: '<form class="limbuscompany">' + content + "</form>",
       buttons: {
@@ -811,7 +812,7 @@ export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchan
         cancel: { label: "取消" },
       },
       default: "save",
-    }).render(true);
+    });
   }
   _manage(task, stockOnly = true) {
     if (!game.user.isGM || (stockOnly && !this._view.restocking)) return;

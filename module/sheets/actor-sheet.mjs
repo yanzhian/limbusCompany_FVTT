@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { dragEventData } from "../helpers/foundry-compat.mjs";
 import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
@@ -764,7 +765,7 @@ export class LimbusActorSheet extends ActorSheet {
       const id   = this.actor.system.panicSlots?.[slot] ?? "";
       if (!id) return;
       const item = this.actor.items.get(id);
-      const confirmed = await Dialog.confirm({
+      const confirmed = await confirmAction({
         title:   "移除恐慌卡",
         content: `<p>确定移除【${item?.name ?? "恐慌卡"}】？（将从角色身上删除）</p>`,
       });
@@ -1277,7 +1278,7 @@ export class LimbusActorSheet extends ActorSheet {
       {
         name: "删除", icon: "<i class='fas fa-trash'></i>",
         callback: async () => {
-          const confirmed = await Dialog.confirm({
+          const confirmed = await confirmAction({
             title:   "移除背景",
             content: "<p>确定要移除当前角色的背景吗？此操作不会删除背景物品本身，也不会撤销已获得的属性点/物品，仅解除角色与该背景的关联。</p>",
           });
@@ -2049,7 +2050,7 @@ export class LimbusActorSheet extends ActorSheet {
         </div>
       </div>`;
 
-    const dlg = new Dialog({
+    showSystemDialog({
       title: "添加新的状态BUFF",
       content,
       buttons: {
@@ -2073,8 +2074,6 @@ export class LimbusActorSheet extends ActorSheet {
       },
       default: "add",
     });
-
-    dlg.render(true);
   }
 
   async _onBuffTrigger(event) {
@@ -2365,7 +2364,7 @@ export class LimbusActorSheet extends ActorSheet {
     const itemId = event.currentTarget.dataset.itemId ?? "";
     const book   = this.actor.items.get(itemId);
     if (!book || book.type !== "skillbook") return;
-    const confirmed = await Dialog.confirm({
+    const confirmed = await confirmAction({
       title:   "学习技能",
       content: `<p>确定学习技能书「${book.name}」中的全部技能？技能书将被消耗。</p>`,
     });

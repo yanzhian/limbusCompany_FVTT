@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(path, import.meta.url));
 const source = read("../../module/helpers/token-ring-hud.mjs").toString()
-  .replace(/^import .* from "\.\/(sanity|actor-types)\.mjs";$/gm, (_, name) =>
+  .replace(/^import .* from "\.\/(sanity|actor-types|scene-level)\.mjs";$/gm, (_, name) =>
     read(`../../module/helpers/${name}.mjs`).toString());
 // 离线嵌入正式投影函数。不会调用 init / ready 或加载 Foundry。
 const html = read("template.html")

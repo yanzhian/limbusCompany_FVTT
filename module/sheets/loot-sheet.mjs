@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { ActorSheet } from "../helpers/sheet-bases.mjs";
 import { isLoot, isRemains } from "../helpers/npc.mjs";
 import { campGrid } from "../helpers/camp-inventory.mjs";
@@ -388,7 +389,7 @@ export class LimbusLootSheet extends ActorSheet {
     if (!myChar) { ui.notifications.warn("找不到你的角色，无法拾取。"); return; }
 
     const qty = item.system?.quantity ?? 1;
-    const confirmed = await Dialog.confirm({
+    const confirmed = await confirmAction({
       title:   "拾取战利品",
       content: `<p>将 <strong>${item.name}</strong>${qty > 1 ? ` ×${qty}` : ""} 放入 <strong>${myChar.name}</strong> 的背包？</p>`,
     });
@@ -573,7 +574,7 @@ export class LimbusLootSheet extends ActorSheet {
     }
 
     const sheet = this;
-    new Dialog({
+    showSystemDialog({
       title: "补充战利品",
       content: `<div class="limbuscompany" style="padding:6px 0">
         <label style="display:flex;align-items:center;gap:8px">
@@ -593,7 +594,7 @@ export class LimbusLootSheet extends ActorSheet {
         cancel: { label: "取消" },
       },
       default: "roll",
-    }).render(true);
+    });
   }
 
   async _executeRefill(entries, count) {
@@ -786,7 +787,7 @@ export class LimbusLootSheet extends ActorSheet {
         if (maxQty === 1) {
           await sheet._executeItemTake(sheet.actor.id, uuid, idx, 1);
         } else {
-          new Dialog({
+          showSystemDialog({
             title: `取出 — ${item.name}`,
             content: `<div class="limbuscompany" style="padding:6px 0">
               <p>将物品移至你的角色背包。</p>
@@ -807,11 +808,11 @@ export class LimbusLootSheet extends ActorSheet {
               cancel: { label: "取消" },
             },
             default: "take",
-          }).render(true);
+          });
         }
 
       } else if (action === "delete") {
-        const confirmed = await Dialog.confirm({
+        const confirmed = await confirmAction({
           title: "删除物品",
           content: `<p>确定从战利品中删除 <strong>${iname}</strong>？</p>`,
         });
@@ -861,7 +862,7 @@ export class LimbusLootSheet extends ActorSheet {
     if (total <= 0) { ui.notifications.warn("战利品中没有眼可以拿走。"); return; }
 
     const sheet = this;
-    new Dialog({
+    showSystemDialog({
       title: "拿走眼",
       content: `<div class="limbuscompany" data-loot-prompt="${this.options.classes.includes("lc-loot-window") ? "take" : ""}" style="padding:6px 0">
         <label style="display:flex;align-items:center;gap:8px">
@@ -895,7 +896,7 @@ export class LimbusLootSheet extends ActorSheet {
         cancel: { label: "取消" },
       },
       default: "take",
-    }).render(true);
+    });
   }
 
   /* ─── 一键平分 ─────────────────────────────────────────────────────────── */
@@ -917,7 +918,7 @@ export class LimbusLootSheet extends ActorSheet {
     const each      = Math.floor(total / team1Actors.length);
     const remainder = total % team1Actors.length;
 
-    const confirmed = await Dialog.confirm({
+    const confirmed = await confirmAction({
       title: "一键平分眼",
       content: `<div class="limbuscompany" data-loot-prompt="${this.options.classes.includes("lc-loot-window") ? "share" : ""}" style="padding:4px 0">
         <p>将 <strong>${total}</strong> 眼平分给队伍1的 <strong>${team1Actors.length}</strong> 位成员？</p>
@@ -945,7 +946,7 @@ export class LimbusLootSheet extends ActorSheet {
   _onFillCurrency() {
     const cur   = this.actor.system.currency ?? 0;
     const sheet = this;
-    new Dialog({
+    showSystemDialog({
       title: "填充战利品 眼",
       content: `<div class="limbuscompany" style="padding:6px 0">
         <p style="margin:0 0 6px;font-size:.85rem;color:#7a6a58">当前：${cur} 眼</p>
@@ -965,7 +966,7 @@ export class LimbusLootSheet extends ActorSheet {
         cancel: { label: "取消" },
       },
       default: "set",
-    }).render(true);
+    });
   }
 
   /* ─── 静态 GM 执行方法 ─────────────────────────────────────────────────── */

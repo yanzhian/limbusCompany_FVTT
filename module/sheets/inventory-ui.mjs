@@ -1,3 +1,4 @@
+import { showSystemDialog } from "../helpers/system-dialog.mjs";
 import { renderContextMenu } from "./item-menu.mjs";
 export { renderContextMenu };
 import { campGrid, canSplit, splitStack, inventoryAction } from "../helpers/camp-inventory.mjs";
@@ -9,7 +10,7 @@ import { canContainerAccept } from "../helpers/container-rules.mjs";
 const warn = (error) => ui.notifications.warn(error.message);
 function promptSplit(item, run) {
   const max = item.system.quantity - 1;
-  new Dialog({
+  showSystemDialog({
     title: "拆分物品",
     content: `<label>拆出数量（1–${max}）<input type="number" name="split" min="1" max="${max}" step="1" value="1" required></label>`,
     buttons: {
@@ -28,7 +29,7 @@ function promptSplit(item, run) {
       cancel: { label: "取消" },
     },
     default: "ok",
-  }).render(true);
+  });
 }
 
 function splitOwned(item, key, n) {

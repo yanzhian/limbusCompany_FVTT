@@ -1,3 +1,4 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
 import { inventoryMenu } from "./inventory-ui.mjs";
 import { LimbusCampSheet } from "./camp-sheet.mjs";
 import { campOpening } from "./camp-opening.mjs";
@@ -492,7 +493,7 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
         await this._onAddRecipe();
         return this._switch({ recipe: this.actor.system.recipes.at(-1)?.id });
       case "deleteRecipe":
-        if (await Dialog.confirm({ title: "删除配方", content: "<p>从此营地删除所选配方？</p>" }))
+        if (await confirmAction({ title: "删除配方", content: "<p>从此营地删除所选配方？</p>" }))
           return this._onDeleteRecipe({ currentTarget: btn, stopPropagation() {} });
         return;
       case "defaultSize": el.cols.value = el.rows.value = 12; return;
@@ -646,12 +647,12 @@ export class LimbusFullscreenCampSheet extends LimbusCampSheet {
           const send = quantity => this._send({ ...base, action: "move", to, quantity });
           if (!item.system.stackable || item.system.quantity <= 1) return send(null);
           const max = item.system.quantity;
-          new Dialog({
+          showSystemDialog({
             title: "转移物品",
             content: `<label>转移数量<input type="number" name="qty" min="1" max="${max}" value="${max}" required></label>`,
             buttons: { ok: { label: "转移", callback: html => send(Number(html.find("input").val())) },
               cancel: { label: "取消" } }, default: "ok",
-          }).render(true);
+          });
         };
         if (key !== "wh") extra.push(["存入仓库", "warehouse", () => transfer("wh")]);
         if (key !== "bag" && this._view.charId) extra.push(["取到背包", "bag-shopping", () => transfer("bag")]);

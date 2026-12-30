@@ -1,3 +1,4 @@
+import { onViewedLevel } from "./scene-level.mjs";
 import { isUnit } from "./actor-types.mjs";
 import { SANITY, clampSanity, sanityColors } from "./sanity.mjs";
 /**
@@ -226,7 +227,7 @@ export class TokenRingHUD {
   static draw(token) {
     if (!token || token.destroyed) return;
     const actor = token.actor;
-    if (!TokenRingHUD._enabled || !TokenRingHUD._showsFor(token) || !isUnit(actor)) {
+    if (!TokenRingHUD._enabled || !onViewedLevel(token) || !TokenRingHUD._showsFor(token) || !isUnit(actor)) {
       TokenRingHUD._destroy(token);
       return;
     }

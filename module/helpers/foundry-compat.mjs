@@ -17,6 +17,7 @@ export function previewItem(data) {
 // 聊天记录、弹出的聊天窗口和消息重绘均可能触发渲染。按 DOM 根节点
 // 取消上一次绑定，无需给消息写入标志，也不移除第三方模组的监听器。
 const chatListeners = new WeakMap();
+const pendingClicks = new WeakSet();
 export function chatClicks(element) {
   const root = element?.querySelectorAll ? element : element?.[0];
   if (!root) return null;
@@ -25,7 +26,17 @@ export function chatClicks(element) {
   chatListeners.set(root, controller);
   return (selector, handler) => {
     for (const node of root.querySelectorAll(selector)) {
-      node.addEventListener("click", handler, { signal: controller.signal });
+      node.addEventListener("click", async event => {
+        // 同一按钮仍在等待 GM / 数据库时，双击不能开启第二次扣血或重掷。
+        if (pendingClicks.has(node)) return;
+        pendingClicks.add(node);
+        try {
+          const result = handler(event);
+          if (result?.then) await result;
+        } finally {
+          pendingClicks.delete(node);
+        }
+      }, { signal: controller.signal });
     }
   };
 }
@@ -37,4 +48,19 @@ export function toggleChatSection(row, kind) {
   section.style.display = open ? "" : "none";
   const label = row.querySelector(".limbus-" + kind + "-toggle");
   if (label) label.textContent = (open ? "▲" : "▼") + label.textContent.slice(1);
+}
+
+// generation 在 V13 和 V14 均可用。仅在缺少 release 的环境才看版本字符串。
+export function coreGeneration() {
+  return Number(globalThis.game?.release?.generation) || parseInt(globalThis.game?.version, 10) || 0;
+}
+
+// 广播由每名在线用户收到，只有 Foundry 选定的主 GM 可以代写世界文档。
+// 每次重新取值，GM 断线后由核心选择下一位，不缓存用户 ID。
+export function isPrimaryGM() {
+  const user = globalThis.game?.user;
+  if (!user?.isGM) return false;
+  if (typeof user.isActiveGM === "boolean") return user.isActiveGM;
+  const gm = game.users?.activeGM ?? game.users?.find?.(u => u.isGM && u.active);
+  return gm ? gm.id === user.id : !game.users;
 }

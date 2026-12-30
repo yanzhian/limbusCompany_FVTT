@@ -1,3 +1,4 @@
+import { confirmAction } from "../helpers/system-dialog.mjs";
 import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * csv-import-dialog.mjs — 物品批量导入对话框（CSV / TSV / Excel 复制粘贴）
@@ -286,7 +287,7 @@ export class CSVImportDialog extends Application {
     const lines = [];
     if (toCreate.length) lines.push(`新建 <b>${toCreate.length}</b> 个`);
     if (updates.length)  lines.push(`覆盖 <b>${updates.length}</b> 个已有物品`);
-    const ok = await Dialog.confirm({
+    const ok = await confirmAction({
       title:   "确认批量导入",
       content: `<p>目标：<b>${targetLabel}</b></p><p>${lines.join("，")}。</p>`
              + (refCount
