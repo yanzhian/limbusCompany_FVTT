@@ -17,15 +17,15 @@ img,button svg{pointer-events:none;-webkit-user-drag:none;display:block}
 #base>*{position:absolute}
 .frame{inset:0;width:100%;height:172px;pointer-events:none;clip-path:inset(0);transition:clip-path .24s ease-out}
 .short-edge{opacity:0;transition:opacity .18s}
-#rank{inset:0 auto auto 0;width:234px;height:100%}
+#rank{inset:0 auto auto 0;width:248px;height:100%}
 #rank span{position:absolute;font-size:25px;color:#a16531;top:39px;left:42px}
-#level{position:absolute;left:63px;top:31px;width:134px;text-align:center;letter-spacing:-7px;color:#edcba1;font:900 115px/117px Arial,sans-serif}
+#level{position:absolute;left:78px;top:31px;width:134px;display:flex;justify-content:center;letter-spacing:-7px;color:#edcba1;font:900 115px/117px Arial,sans-serif}
 #refresh{position:absolute;left:37px;top:94px;background:var(--sand);border-radius:5px;width:34px;height:34px;display:grid;place-items:center}
 #refresh img{width:21px;height:21px;filter:brightness(0)}
 #refresh:hover{background:#ffca56;box-shadow:0 0 14px #feb33477}
 #refresh.spin img{animation:spin .4s ease-out}
 @keyframes spin{to{transform:rotate(360deg)}}
-#xp{position:absolute;left:205px;top:30px;width:18px;height:103px;border:3px solid var(--sand)}
+#xp{position:absolute;left:225px;top:30px;width:18px;height:103px;border:3px solid var(--sand)}
 #xp i{position:absolute;bottom:0;left:-1px;right:-1px;height:54%;background:var(--sand)}
 #skills{left:265px;top:29px;display:flex;gap:4px;align-items:center}
 .skill{width:110px;height:116px;position:relative;transition:transform .16s,filter .16s;touch-action:none;isolation:isolate}
@@ -215,7 +215,9 @@ nav button:is(:hover,[aria-expanded=true]){color:#f3b919;text-shadow:0 1px 10px 
 #pane .empty{background:#100b07e8;padding:16px;text-align:center}
 #coins{flex-wrap:wrap;max-width:680px}
 
-#face img{position:absolute;inset:14% 15%;width:70%;height:72%;object-fit:cover}
+#avatar{position:absolute;inset:14% 15%;width:70%;height:72%;object-fit:cover}
+#face[aria-pressed=true] #avatar{filter:brightness(.32) saturate(.6)}
+#defense{position:absolute;inset:26% 27%;width:46%;height:46%;object-fit:contain;filter:drop-shadow(0 3px 3px #080403) drop-shadow(0 0 5px #ffcf8070)}
 .qa-skill-slot--casting,.qa-skill-slot--breaking{animation:cast .35s forwards}
 .qa-skill-slot--shifting,.qa-skill-slot--entering{animation:slide .35s ease-out}
 @keyframes cast{to{transform:translateY(-70px);opacity:0}}
@@ -237,8 +239,8 @@ nav svg{transition-delay:.08s,.08s,0s}
 .compact .short-edge{opacity:1}
 .compact :is(#skills,.counter,#refresh,#pin,nav svg){opacity:0;visibility:hidden;pointer-events:none}
 .compact #rank span{transform:translate(0,-4px)}
-.compact #level{left:30px;top:-14px;font-size:60px;letter-spacing:-3px}
-.compact #xp{transform:translate(-15px,-30px) rotate(90deg)}
+.compact #level{left:46px;top:-14px;font-size:60px;letter-spacing:-3px}
+.compact #xp{transform:translate(-22px,-30px) rotate(90deg)}
 .compact #portrait{transform:translateY(6px) scale(.62)}
 .compact nav{transform:translate(-8px,-76px);pointer-events:none}
 .compact nav button{clip-path:inset(55px 0 0);pointer-events:auto}
