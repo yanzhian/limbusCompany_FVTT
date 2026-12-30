@@ -121,6 +121,38 @@ test("V14 表单不嵌套，保留按钮与尺寸，快速点击两次只保存�
   assert.deepEqual([rendered, reads, closed], [1, 1, 1]);
 });
 
+test("V14 鉴定保留专用标题栏，关闭和取消不投骰，双击确认只提交一次", async t => {
+  const { AttributeCheckDialog } = await import("../module/helpers/dice.mjs");
+  const roll = t.mock.method(AttributeCheckDialog, "_executeRoll", async () => {});
+  const bonus = { valueAsNumber: -2 };
+  const level = { dataset: { level: "6" } };
+  const dialog = { element: {
+    querySelector: selector => selector === '[name="bonus"]' ? bonus : level,
+    querySelectorAll: () => [],
+  } };
+  let options;
+  setupDialogs(t, { wait(opts) { options = opts; opts.render({}, dialog); } });
+  const actor = { name: "测试角色" };
+  const open = () => AttributeCheckDialog.show(actor, "str", 4, "力量");
+  const click = action => options.buttons.find(b => b.action === action).callback({}, {}, dialog);
+  const dismissed = open();
+  assert.equal(options.window.title, "力量鉴定");
+  assert.ok(options.classes.includes("limbus-check-dialog-window"));
+  options.close({}, dialog);
+  await dismissed;
+  const cancelled = open();
+  await click("cancel");
+  options.close({}, dialog);
+  await cancelled;
+  assert.equal(roll.mock.callCount(), 0);
+  const submitted = open();
+  await Promise.all([click("roll"), click("roll")]);
+  options.close({}, dialog);
+  await submitted;
+  assert.equal(roll.mock.callCount(), 1);
+  assert.deepEqual(roll.mock.calls[0].arguments, [actor, "力量", 4, 6, -2, null]);
+});
+
 test("运行于 V13 时保留原对话框，即使存在 V2 接口也不切换", async t => {
   setupDialogs(t, { wait: () => assert.fail(), confirm: () => assert.fail() });
   game.release = { generation: 13 };

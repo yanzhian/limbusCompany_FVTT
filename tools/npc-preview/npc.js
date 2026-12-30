@@ -43,7 +43,7 @@ function modal(title, body, confirm, apply = () => {}) {
     <div class="window-content"><div class="dialog-content">${body}</div>
     <div class="dialog-buttons"><button type="button" data-button="cancel">取消</button>
       <button data-button="ok" type="submit">${esc(confirm)}</button></div></div></div>`;
-  form.style.setProperty('--action-text', JSON.stringify('√ ' + confirm));
+  form.style.setProperty('--action-text', JSON.stringify('✓ ' + confirm));
   form
     .querySelectorAll('button[type=button]:is(.close,[data-button])')
     .forEach((b) => (b.onclick = () => panel.close()));

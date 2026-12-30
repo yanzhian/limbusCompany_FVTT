@@ -214,8 +214,13 @@
   .window-header {
     position: absolute;
     inset: 0 0 auto;
+    /* 标题是绝对定位，无法撑开 V14 的菜单和关闭键。让原生控件整体靠右。 */
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0;
     height: 1.42em;
-    padding: 0;
+    padding: 0 .18em;
     border: 0;
     background: none;
     font: inherit;
@@ -239,7 +244,6 @@
   }
   .window-header, .window-header [data-action="close"], .window-header .close { color: var(--ink); }
   .window-header .close {
-    margin-left: auto;
     font-size: 0;
     width: calc(1.6 * var(--size));
     text-align: center;
@@ -335,7 +339,7 @@
     margin: 0;
     padding: 0;
     i { display: none; }
-    &::before { content: var(--confirm-label, "√ 确认"); font: 700 var(--size)/1 sans-serif; }
+    &::before { content: var(--confirm-label, "✓ 确认"); font: 700 var(--size)/1 sans-serif; }
     &:is([data-button="cancel"],[data-button="no"],[data-action="cancel"],[data-action="no"]) {
       order: -1;
       &::before { content: "× 取消"; }
@@ -348,7 +352,26 @@
   --size: clamp(14px, 4vw, 17px);
   width: min(416px, 96vw) !important;
   .dialog-content { padding: 1.62em .72em .64em; }
-  --confirm-label: "√ 鉴定";
+  --confirm-label: "✓ 鉴定";
+  .window-header > :is(button, .header-control, .header-button, .close) {
+    flex: none;
+    width: calc(1.55 * var(--size));
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--ink);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    opacity: .14;
+    transition: opacity .12s;
+    &:is(:hover, :focus-visible, [aria-expanded="true"]) {
+      opacity: 1;
+      color: #fff1ca;
+    }
+  }
   .check-levels {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
