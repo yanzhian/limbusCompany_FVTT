@@ -386,11 +386,12 @@
     overscroll-behavior:contain;
     padding-top:3.1vh;
     clip-path:polygon(0 1.6vh,96% 1.6vh,96% 0,100% 0,100% 100%,0 100%);
-    scrollbar-color:#996334 transparent;
+    scrollbar-color:#996334 #51341b;
   }
   .lc-pages > section:focus-visible { outline:1px dashed #b99e6c; outline-offset:-1px; }
   @supports selector(::-webkit-scrollbar) {
-    .lc-pages > section { scrollbar-color:auto; }
+    /* Chromium 的标准滚动条属性优先于伪元素，需同时重置全局的 thin 和颜色。 */
+    .lc-pages > section { scrollbar-width:auto; scrollbar-color:auto; }
     .lc-pages > section::-webkit-scrollbar { width:1.72cqw; }
     .lc-pages > section::-webkit-scrollbar-track { background:#51341b; border-radius:.26vmin; }
     .lc-pages > section::-webkit-scrollbar-thumb { background:#996334; border-radius:.26vmin; }

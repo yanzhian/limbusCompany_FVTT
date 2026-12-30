@@ -59,6 +59,15 @@ test("CSS 下载失败不保留坏链接，下一次开卡可以重试", async (
   await retry;
 });
 
+test("全屏分页使用自定义滚动条时同时重置标准宽度和颜色", () => {
+  const source = readFileSync(css, "utf8");
+  const custom = source.split("@supports selector(::-webkit-scrollbar)")[1];
+  assert.ok(custom);
+  const reset = custom.match(/\.lc-pages\s*>\s*section\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(reset, /scrollbar-width\s*:\s*auto\b/);
+  assert.match(reset, /scrollbar-color\s*:\s*auto\b/);
+});
+
 test("全屏卡的 SVG 都有默认尺寸，避免未加载样式时按整个窗口放大", () => {
   const hbs = readFileSync(new URL("../templates/actor/fullscreen-character.hbs", import.meta.url), "utf8");
   const svgs = hbs.match(/<svg\b[^>]*>/g);
