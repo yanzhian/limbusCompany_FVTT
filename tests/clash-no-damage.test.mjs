@@ -240,3 +240,35 @@ test('无子弹时可正常发动攻击时与拼点胜利效果，跳过装备�
   assert.deepEqual(a.system.buffs.map(b => b.type), ['charge', 'shield']);
   assert.deepEqual(d.system.buffs, []);
 });
+
+// 在真实首击流程中模拟击退，检查聊天卡仍保存击退前的轴线和这次命中的骰点。
+for (const defense of ['direct', 'slash', 'dodge', 'block', 'counter', 'clashCounter']) {
+  test('定向扩散固定首击位置与骰点，出手不贴近 — ' + defense, async t => {
+    const counterWin = defense === 'clashCounter';
+    const { a, d, run } = battle(t, { bullets: 1, defense, defTotal: counterWin ? 12 : 4 });
+    if (counterWin) d.system.ap.value = 1; // 避免「无币 -3」让 12 点输给 10 点。
+    Object.assign(a.item.system, {spreadMode:'line', spreadRange:3});
+    Object.assign(d.item.system, {spreadMode:'cone', spreadRange:4, type:'defense', counterType:'slash'});
+    game.settings.get = (_,key) => key === 'knockbackMode';
+    const tokens = [a,d].map((actor,i)=>({actor,id:actor.id,center:{x:200*i,y:5},document:{level:'1'}}));
+    Object.assign(canvas,{ready:true, grid:{size:100}, tokens:{placeables:tokens}, scene:{id:'scene'}});
+    const approach = t.mock.method(ClashKnockback, 'approach', () => {});
+    ClashKnockback.repel.mock.mockImplementation(({loser,stationary}) => {
+      assert.equal(stationary, true);
+      tokens.find(t=>t.actor===loser).center.x += 100;
+    });
+    const card = await run();
+    assert.equal(approach.mock.callCount(), 0);
+    const shot = defense === 'counter' ? card.spreadToDef : card.weightSpread;
+    assert.equal(shot?.spreadMode, counterWin ? 'cone' : 'line');
+    assert.equal(shot.rollTotal, counterWin ? 12 : 10);
+    assert.equal(shot.spreadAim.x, counterWin ? 0 : 200);
+    assert.equal(shot.spreadAim.ux, counterWin ? -1 : 1);
+    assert.equal(shot.spreadAim.sceneId, 'scene');
+    if (defense === 'counter') {
+      assert.equal(card.spreadToAtk.spreadMode, 'cone');
+      assert.equal(card.spreadToAtk.rollTotal, 4);
+      assert.equal(card.spreadToAtk.spreadAim.ux, -1);
+    }
+  });
+}

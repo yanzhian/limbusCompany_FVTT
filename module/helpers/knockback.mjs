@@ -227,12 +227,13 @@ export class ClashKnockback {
    * @param {Actor}   opts.winner    本次交锋的胜方
    * @param {Actor}   opts.loser     本次交锋的败方
    * @param {number}  opts.winScore  胜方点数（决定震退几格）
+   * @param {boolean} opts.stationary 原地攻击，禁用胜方贴近、反冲与追击
    * @param {boolean} opts.chase     胜方是否追击（【伤害计算】那一下传 false）
    * @param {boolean} opts.approachFirst 不贴身时先扑过去再打（反击用）
    * @param {Function} opts.onWallHit 撞墙回调：(actor) => Promise，用来触发【震颤引爆】
    */
   static async repel({ winner, loser, winScore = 0, chase = true,
-                       approachFirst = false, onWallHit = null } = {}) {
+                       approachFirst = false, stationary = false, onWallHit = null } = {}) {
     if (!this.active || !canvas?.ready) return;
 
     const winTok  = this._tokenOf(winner);
@@ -247,7 +248,7 @@ export class ClashKnockback {
 
     // 近战胜方 vs 远程败方：不贴身就先瞬移到它面前，再做最后结算
     // （反击的 approachFirst 也走这条路）
-    if (!facing && (approachFirst || (!winRanged && loseRanged))) {
+    if (!stationary && !facing && (approachFirst || (!winRanged && loseRanged))) {
       await this._wait(this.DELAY_CHASE * currentTempo());
       if (await this.approach(winTok, loseTok)) facing = this._facing(winTok, loseTok);
     }
@@ -278,7 +279,7 @@ export class ClashKnockback {
 
     // 可选：胜方也被反冲后退（默认关闭）
     let winRecoil = { hitWall: false };
-    if (this.RECOIL_WINNER) winRecoil = await this._push(winTok, -facing.dx, -facing.dy, cells);
+    if (!stationary && this.RECOIL_WINNER) winRecoil = await this._push(winTok, -facing.dx, -facing.dy, cells);
 
     // ② 撞墙 → 【震颤引爆】
     for (const [actor, hit] of [[loser, pushed.hitWall], [winner, winRecoil.hitWall]]) {
@@ -287,7 +288,7 @@ export class ClashKnockback {
 
     // ③ 胜方平移追上去，重新贴身（【伤害计算】那一下不追）
     // 远程胜方不追——把人推远正是它想要的
-    if (!chase || winRanged) return;
+    if (stationary || !chase || winRanged) return;
     await this._wait((TokenActions.enabled ? 34 : this.DELAY_CHASE) * currentTempo());
     const gs = canvas.grid.size;
     // 用推算出来的坐标，而不是 token.center——委托 GM 移动时本地未必已经刷新

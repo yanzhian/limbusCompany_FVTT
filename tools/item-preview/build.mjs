@@ -1,6 +1,7 @@
 // node tools/item-preview/build.mjs [Item-Buttons.html]  (handlebars 4)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { SPREAD_MODES } from '../../module/helpers/weight-spread.mjs';
 import { LIMBUSCOMPANY as config } from '../../module/config.mjs';
 const require = createRequire(import.meta.url);
 const hbs = require('handlebars');
@@ -61,6 +62,7 @@ const script = [
   'Handlebars.registerPartial("' + partial + '",' + precompile('partials/activity-editor') + ');',
   'const previewActivities = Handlebars.template(' + hbs.precompile(read('activities.hbs')) + ');',
   'const templates = {' + templates + '};',
+  'const spreadModes = ' + JSON.stringify(SPREAD_MODES) + ';',
   'const config = ' + embed(JSON.stringify(cfg)) + ';',
   embed(read('data.js')),
   read('../../module/sheets/item-buttons.mjs').replace(/^export function /gm, 'function ').replace(/^export \{.*?\};/gm, ''),

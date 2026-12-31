@@ -105,10 +105,13 @@ function render(scroll = 'keep') {
   if (type === 'panic') data.panicTypeLabel = data.panicTypes[system.panicType] || '未指定类型';
   if (type === 'skill') {
     data.sinColor = config.SIN_COLORS[system.sinType];
-    data.showSpread = form.weight >= 2;
+    data.spreadModes = spreadModes;
+    data.formSpreadMode ??= 'chain';
+    data.formSpreadRange ??= 1;
+    data.spreadMode = spreadModes[data.formSpreadMode];
+    data.showSpread = form.weight >= 2 || data.formSpreadMode !== 'chain' || data.formSpreadRange > 1 || data.isEgo;
     data.weightSquares = Array.from({ length: Math.min(form.weight, 8) }, () => 1);
-    data.spreadFt = data.formSpreadRange * 5 + ' ft';
-    data.spreadModeLabel = data.formSpreadMode === 'chain' ? '链式扩散' : '广域乱射';
+    data.spreadFt = data.formSpreadRange * 5 + 2.5 + 'ft';
   }
   if (!variants[type]) $('#variants strong').textContent = data.item.name;
   Object.assign(data, {
@@ -508,10 +511,16 @@ $('#spread').oninput = (e) => {
     const mode = t.matches('.spread-mode-sel');
     data[mode ? 'formSpreadMode' : 'formSpreadRange'] = t.value;
     for (const el of $$(mode ? '.spread-mode-sel' : '.spread-range-input')) el.value = t.value;
+    if (mode) {
+      for (const el of $$('.spread-shape')) el.textContent = spreadModes[t.value].shape || '';
+      for (const el of $$('.spread-mode-sel')) el.title = spreadModes[t.value].hint;
+    } else {
+      for (const el of $$('.spread-ft')) el.textContent = t.value * 5 + 2.5 + 'ft';
+    }
     return;
   }
   if (t.matches(".weight-input[name='system.weight']"))
-    for (const el of $$('.spread-box')) el.classList.toggle('on', Number(t.value) >= 2);
+    for (const el of $$('.spread-box')) el.classList.toggle('on', Number(t.value) >= 2 || data.isEgo || data.formSpreadMode !== 'chain' || data.formSpreadRange > 1);
   if (!t.name) return;
   for (const input of $$('[name]', $('#spread')))
     if (input.name === t.name && input !== t) {

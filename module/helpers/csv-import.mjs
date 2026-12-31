@@ -17,6 +17,7 @@
  *       await Item.createDocuments(items);
  */
 
+import { SPREAD_MODES } from "./weight-spread.mjs";
 import { PENDING_REFS } from "./item-lookup.mjs";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -604,15 +605,20 @@ function parseSinCost(text) {
   return { "system.sinCost": list };
 }
 
+const spreadNames = new Map(Object.entries(SPREAD_MODES).map(([key, mode]) => [mode.label, key]));
+spreadNames.set("链式", "chain");
+spreadNames.set("乱射", "spray");
+const spreadPattern = new RegExp(`(${[...spreadNames.keys()].join("|")})\\s*(\\d+)?`);
+
 /**
- * 【容量扩散】列："[链式扩散3]" / "广域乱射2" / "链式扩散 3"
+ * 【容量扩散】列："[链式扩散3]" / "广域乱射2" / "直线穿透 3" / "扇形扩散4"
  * 方括号、空格可有可无；数字是扩散范围（格），省略时按 1 格算。
  */
 function parseSpread(text) {
   if (isBlank(text)) return {};
-  const m = /(链式扩散|链式|广域乱射|乱射)\s*(\d+)?/.exec(String(text));
-  if (!m) return { __error: `容量扩散「${text}」无法解析（应形如 [链式扩散3] 或 广域乱射2）` };
-  const mode  = m[1].includes("乱射") ? "spray" : "chain";
+  const m = spreadPattern.exec(String(text));
+  if (!m) return { __error: `容量扩散「${text}」无法解析（请填写 链式扩散3、广域乱射2、直线穿透3 或 扇形扩散2）` };
+  const mode = spreadNames.get(m[1]);
   const range = Math.min(6, Math.max(1, Number(m[2] ?? 1)));
   return { "system.spreadMode": mode, "system.spreadRange": range };
 }
@@ -1356,7 +1362,7 @@ const COLUMN_NOTES = {
   "简介":     "仅背景：背景卡正文（富文本）",
   "罪孽资源消耗": "形如 暴怒2，怠惰2，傲慢4（分隔符可省）",
   "抗性修改": "形如 暴怒x0.5傲慢x0.5怠惰x2.0（分隔符可省）",
-  "容量扩散": "攻击容量≥2 时生效，形如 [链式扩散3] / 广域乱射2，数字为范围格数（留空=链式1格）",
+  "容量扩散": "攻击容量≥2 时生效，例：链式扩散3、广域乱射2、直线穿透3、扇形扩散2。数字为范围格数（1～6），后两种从首个目标向后延伸，直线宽 1 格，扇形为 60°。",
   "无法装备": "填 是/否、TRUE/FALSE",
   "援护防御": "填 是/否、TRUE/FALSE；标记为【援护防御】专属技能",
   "价格":     "物品的「眼」价——卡面上显示、商人也按它报价（写入 system.cost）",

@@ -18,6 +18,7 @@ import { inventoryMenu } from "./inventory-ui.mjs";
 
 import { effectOptions } from "../helpers/vfx/lab-library.mjs";
 import { bindSkillVfx } from "./skill-vfx.mjs";
+import { SPREAD_MODES, spreadKey } from "../helpers/weight-spread.mjs";
 import { ClashManager } from "../helpers/clash.mjs";
 import { SKILLBOOK_MAX_SLOTS, buildDiceFormula } from "../documents/item.mjs";
 import { bindActivityImport, openActivityEditor } from "../activity-editor/host.mjs";
@@ -424,16 +425,17 @@ export class LimbusItemSheet extends ItemSheet {
 
       // 攻击容量 >= 2 时才给扩散方式 / 范围（1 格 = 5ft，半径 N → N×5+2.5 ft）。
       // 基础容量只有 1、靠效果临时增容的技能也可能需要指定方式，因此只要已经
-      // 设过非默认值（广域乱射 / 范围 >1），这一栏就一直显示出来可编辑。
+      // 设过非默认值（非链式 / 范围 >1），这一栏就一直显示出来可编辑。
       // 扩散方式/范围与其它字段一样分形态：侵蚀填了就用侵蚀的，没填沿用觉醒的
-      context.formSpreadMode  = pick("spreadMode")  ?? "chain";
+      context.spreadModes = SPREAD_MODES;
+      context.formSpreadMode  = spreadKey(pick("spreadMode"));
       context.formSpreadRange = pick("spreadRange") ?? 1;
-      const spreadSet = context.formSpreadMode === "spray" || context.formSpreadRange > 1;
+      const spreadSet = context.formSpreadMode !== "chain" || context.formSpreadRange > 1;
       // E.G.O 一律显示：两套形态各有各的扩散方式，而侵蚀常常是"容量 1 + 链式"
       // ——只按 weight>=2 || 非默认值 判断的话，一旦把侵蚀设成【链式扩散】(默认值)
       // 这一栏就消失了，再也改不回来。
       context.showSpread      = (context.form.weight ?? 0) >= 2 || spreadSet || context.isEgo;
-      context.spreadModeLabel = context.formSpreadMode === "spray" ? "广域乱射" : "链式扩散";
+      context.spreadMode = SPREAD_MODES[context.formSpreadMode];
       context.spreadFt        = `${(context.formSpreadRange * 5 + 2.5).toFixed(1)}ft`;
 
       // 图标边框：与 HUD / 技能槽同一套（罪孽+等级空心框，EGO 为圆环）
@@ -748,9 +750,9 @@ export class LimbusItemSheet extends ItemSheet {
 
     html.find(".weight-input[name$='weight']").on("input", (ev) => {
       const n = parseInt(ev.currentTarget.value) || 0;
-      const set = _curSpread("spreadMode", "chain") === "spray"
+      const set = _curSpread("spreadMode", "chain") !== "chain"
                || _curSpread("spreadRange", 1) > 1;
-      html.find(".spread-box").toggleClass("on", n >= 2 || set);
+      html.find(".spread-box").toggleClass("on", n >= 2 || set || this.item.system.type === "ego");
     });
     // 扩散方式 / 范围：不走表单提交，直接写回物品（避免与其它提交逻辑互相覆盖）
     // render:false —— 让这次写库不要触发重渲染。
@@ -759,7 +761,9 @@ export class LimbusItemSheet extends ItemSheet {
     // DOM 这边我们自己同步，值本来就已经是用户选的那个了。
     html.find(".spread-mode-sel").on("change", async (ev) => {
       ev.stopPropagation();
-      const v = ev.currentTarget.value === "spray" ? "spray" : "chain";
+      const v = spreadKey(ev.currentTarget.value);
+      ev.currentTarget.title = SPREAD_MODES[v].hint;
+      html.find(".spread-shape").text(SPREAD_MODES[v].shape ?? "");
       ev.currentTarget.value = v;
       await this.item.update({ [_spreadPath("spreadMode")]: v }, { render: false });
     });
@@ -2277,7 +2281,7 @@ const sinColor    = cfg.SIN_COLORS?.[sys.sinType] ?? "#5F3E21";
 
   // 容量扩散：攻击容量 ≥2 才有意义
   const spreadLabel = (weightCount >= 2 && sys.spreadMode)
-    ? `${sys.spreadMode === "spray" ? "广域乱射" : "链式扩散"} ${sys.spreadRange ?? 1} 格` : "";
+    ? `${SPREAD_MODES[spreadKey(sys.spreadMode)].label} ${sys.spreadRange ?? 1} 格` : "";
 
   // 标记（布尔）：只列为真的
   const flags = [];

@@ -172,21 +172,23 @@
               <span class="spread-box{{#if showSpread}} on{{/if}}">
                 {{!-- 这两个控件不参与表单提交（不写 name），改由 JS 直接 update，
                       免得和骰数公式那套重写逻辑抢同一次提交 --}}
-                <select class="equip-subtype-sel spread-mode-sel">
-                  <option value="chain" {{#eq formSpreadMode "chain"}}selected{{/eq}}>链式扩散</option>
-                  <option value="spray" {{#eq formSpreadMode "spray"}}selected{{/eq}}>广域乱射</option>
+                <select class="equip-subtype-sel spread-mode-sel" aria-label="容量扩散方式" title="{{spreadMode.hint}}">
+                  {{#each spreadModes}}
+                  <option value="{{@key}}" title="{{hint}}" {{#eq ../formSpreadMode @key}}selected{{/eq}}>{{label}}</option>
+                  {{/each}}
                 </select>
                 <input type="number" value="{{formSpreadRange}}"
                        class="weight-input spread-range-input" min="1" max="6" style="width:38px"
                        title="扩散范围（格）"/>
                 <span class="spread-ft">{{spreadFt}}</span>
+                <span class="spread-shape">{{spreadMode.shape}}</span>
               </span>
             {{else}}
               {{#each weightSquares}}
                 <span class="weight-sq" title="攻击容量"></span>
               {{/each}}
               {{#if showSpread}}
-                <span class="spread-badge">{{spreadModeLabel}} · {{spreadFt}}</span>
+                <span class="spread-badge" title="{{spreadMode.hint}}">{{spreadMode.label}} · {{spreadFt}}{{#if spreadMode.shape}} · {{spreadMode.shape}}{{/if}}</span>
               {{/if}}
             {{/if}}
           </div>

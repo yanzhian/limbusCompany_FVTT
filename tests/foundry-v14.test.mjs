@@ -121,13 +121,19 @@ test("重绘后只执行最新一组结算，流血、双方伤害、追加伤�
   t.mock.method(ClashManager, "handleApplyDamage", (actor, damage) => calls.push([actor, damage]));
   const btn = button();
   const root = dom({ ".clash-btn-settle": btn, ".clash-btn-apply-damage": btn });
+  const spread = t.mock.method(ClashManager, "startWeightSpread", noop);
   for (const type of ["clash-resolve", "clash-block", "clash-counter"]) {
     const flags = { type, targetActorId: "d", damage: 9, defActorId: "d", atkActorId: "a",
-      damageToDefActor: 9, damageToAtkActor: 6, skillLaunches: [{}], reactionCheck: {} };
+      damageToDefActor: 9, damageToAtkActor: 6, skillLaunches: [{}], reactionCheck: {},
+      weightSpread: {spreadMode:"line"}, spreadToDef: {spreadMode:"line"}, spreadToAtk: {spreadMode:"cone"} };
     render(root, { ...flags, damage: 99 });
     render(root, flags);
     click(btn);
     await settle();
+    assert.deepEqual(spread.mock.calls.map(c => c.arguments), [
+      [{spreadMode:"line"}, "d", 9], ...(type === "clash-counter" ? [[{spreadMode:"cone"}, "a", 6]] : []),
+    ]);
+    spread.mock.resetCalls();
     assert.deepEqual(calls.splice(0), [
       "settleBleed", ["d", 9], ...(type === "clash-counter" ? [["a", 6]] : []),
       "runExtraDamage", "runSkillLaunches", "runReactionCheck",

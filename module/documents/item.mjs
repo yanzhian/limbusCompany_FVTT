@@ -1,3 +1,5 @@
+import { SPREAD_MODES } from "../helpers/weight-spread.mjs";
+
 /**
  * item.mjs — 边狱巴士都市规则 Item 文档类
  *
@@ -279,7 +281,7 @@ export class SkillData extends foundry.abstract.TypeDataModel {
         // 侵蚀形态可以单独开【无差别攻击】（null = 沿用觉醒形态的设置）
         indiscriminate: new fields.BooleanField({ required: false, nullable: true, initial: null }),
         // 侵蚀形态可以单独设扩散方式 / 范围（null = 沿用觉醒形态的设置）
-        // 不给 choices：这里合法值是 null / "chain" / "spray"，而 choices 数组里混 null
+        // 不给 choices：这里合法值是 null 或扩散方式，而 choices 数组里混 null
         // 会让校验把 null 判成非法，整条 corrode 更新被丢掉（症状：怎么改都存不进去）
         spreadMode:  new fields.StringField({ required: false, nullable: true, initial: null }),
         spreadRange: new fields.NumberField({ required: false, nullable: true, integer: true,
@@ -312,9 +314,9 @@ export class SkillData extends foundry.abstract.TypeDataModel {
       // 攻击容量：命中后还能往外扩散几个目标（守备技能同样可用）
       weight: new fields.NumberField({ required: true, integer: true, min: 0, initial: 1 }),
 
-      // 攻击容量 > 2 时的扩散方式与范围（范围以格为半径：1 → 7.5ft，2 → 12.5ft）
+      // 攻击容量 ≥ 2 时的扩散方式与范围（范围以格为半径：1 → 7.5ft，2 → 12.5ft）
       spreadMode:  new fields.StringField({ required: false, initial: "chain",
-        choices: ["chain", "spray"] }),
+        choices: Object.keys(SPREAD_MODES) }),
       spreadRange: new fields.NumberField({ required: false, integer: true, min: 1, max: 6, initial: 1 }),
 
       // 【无差别攻击】：容量扩散时敌我不分，范围内的友方（含队友）同样会被打到。

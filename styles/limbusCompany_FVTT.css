@@ -8436,7 +8436,8 @@ canvas.limbus-clash-overlay {
 /* ── 技能卡：攻击容量 ≥ 2 时的扩散设置 ───────────────────────────── */
 .limbuscompany .spread-box { display: none; align-items: center; gap: 4px; margin-left: 6px; }
 .limbuscompany .spread-box.on { display: inline-flex; }
-.limbuscompany .spread-ft { font-size: .65rem; color: var(--text-sub); }
+.limbuscompany .spread-shape:empty { display: none; }
+.limbuscompany .spread-shape, .limbuscompany .spread-ft { font-size: .65rem; color: var(--text-sub); }
 .limbuscompany .spread-badge {
   margin-left: 6px; font-size: .62rem; padding: 1px 5px; border-radius: 2px;
   background: #33291A; color: #E8C9A2; border: 1px solid var(--border-gold);

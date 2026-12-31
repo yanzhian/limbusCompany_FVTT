@@ -645,14 +645,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       // 反应检查：延后到伤害落地之后，前置条件读到的才是结算后的数值
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
       // 容量扩散：打出伤害的一方攻击容量 >=2 时，在扣血后发出扩散承受卡
-      const ws = flags.weightSpread;
-      if (ws && (ws.weight ?? 1) >= 2) {
-        const atkActor = game.actors.get(ws.attackerId);
-        const tgt      = game.actors.get(targetActorId);
-        await ClashManager._sendWeightSpreadCard(ws, atkActor, tgt ? {
-          actorId: tgt.id, name: tgt.name, dmg: damage, note: "拼点命中",
-        } : null);
-      }
+      await ClashManager.startWeightSpread(flags.weightSpread, targetActorId, damage);
     });
     // 理智变化折叠行
     onClick(".limbus-sanity-toggle-row", event => toggleChatSection(event.currentTarget, "sanity"));
@@ -676,6 +669,8 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
+      await ClashManager.startWeightSpread(flags.spreadToDef, flags.defActorId, flags.damageToDefActor);
+      await ClashManager.startWeightSpread(flags.spreadToAtk, flags.atkActorId, flags.damageToAtkActor);
     });
     onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
@@ -705,6 +700,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
+      await ClashManager.startWeightSpread(flags.weightSpread, targetActorId, damage);
     });
   }
 });
