@@ -35,7 +35,6 @@ export class SquadHUD {
     for (const [setting, name, value, range] of [
       ["squadScale", "队伍栏缩放（%）", 100, { min: 70, max: 140, step: 5 }],
       ["squadPitch", "队伍栏每行高度", 76, { min: 70, max: 94, step: 1 }],
-      ["squadStep", "队伍栏底部错位", 38, { min: 0, max: 58, step: 1 }],
       ["squadNames", "队伍栏显示玩家名", true],
       ["squadBuffs", "队伍栏显示状态图标", true],
     ]) {
@@ -110,6 +109,7 @@ export class SquadHUD {
     for (const name of [
       "renderPlayerList",
       "renderPlayers",
+      "renderSceneControls",
       "userConnected",
       "updateUser",
       "createUser",
@@ -122,7 +122,7 @@ export class SquadHUD {
       this.hooks.push([name, Hooks.on(name, () => this.schedule())]);
     }
     const q = this.q;
-    q("corner").onclick = q("collapse").onclick = () => this.toggle(1);
+    q("collapse").onclick = () => this.toggle(1);
     q("close-two").onclick = () => this.toggle(2);
     q("show-users").onclick = () => this.showPanel("players");
     if (q("manage")) q("manage").onclick = () => this.showPanel("manage");
@@ -278,12 +278,9 @@ export class SquadHUD {
       list = q("roster");
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     const get = (key) => game.settings.get(SYSTEM, key);
-    const step = get("squadStep") ?? 38,
-      width = 342 + step * 2;
+    const width = 324;
     const pitch = (this.pitch = get("squadPitch") || 76);
-    const scale = Math.min((get("squadScale") || 100) / 100, (innerWidth - 24) / width);
-    dock.classList.toggle("flat", step < 14);
-    dock.style.setProperty("--step", step + "px");
+    const scale = Math.min((get("squadScale") || 100) / 100, (innerWidth - 12) / width);
     dock.style.setProperty("--pitch", pitch + "px");
     for (const area of [dock, this.box(2)]) {
       area.classList.toggle("no-names", get("squadNames") === false);
@@ -298,21 +295,21 @@ export class SquadHUD {
       if (base) this.observer.observe(base);
       if (hotbar) this.observer.observe(hotbar);
     }
-    let bottom = 13;
+    let bottom = 6;
     for (const bar of [base, hotbar]) {
       const rect = bar?.getBoundingClientRect();
-      if (rect?.height && rect.top > innerHeight / 2 && rect.left < 12 + width * scale)
+      if (rect?.height && rect.top > innerHeight / 2 && rect.left < 6 + width * scale)
         bottom = Math.max(bottom, innerHeight - rect.top + 7);
     }
-    const controls = document.querySelector("#scene-controls, #controls")?.getBoundingClientRect();
-    const offset =
-      controls?.width && controls.width < 190 && controls.bottom > innerHeight - bottom - 480 * scale
-        ? controls.right + 6
-        : 12;
-    dock.style.setProperty("--offset", Math.min(offset, Math.max(6, innerWidth - width * scale)) + "px");
     dock.style.setProperty("--dock", bottom + "px");
     dock.style.setProperty("--zoom", scale);
-    const room = (innerHeight - bottom - 12) / scale - 62;
+    // 左栏的容器可能占满整屏高度。仅为实际显示的场景工具预留纵向空间。
+    let top = 12;
+    for (const tool of document.querySelectorAll("#scene-controls button, #controls .scene-control, #controls .control-tool")) {
+      const rect = tool.getBoundingClientRect();
+      if (rect.height && rect.right > 0 && rect.left < 6 + width * scale) top = Math.max(top, rect.bottom + 6);
+    }
+    const room = (innerHeight - bottom - top) / scale - 62;
     const count = Math.max(1, Math.floor((this.order.length * pitch > room ? room - 30 : room) / pitch));
     dock.style.setProperty("--room", count * pitch + 17 + "px");
     this.host.style.setProperty("--secondary-zoom", Math.max(0.5, (innerWidth - 70) / 315));
@@ -331,7 +328,6 @@ export class SquadHUD {
     const list = this.q("roster");
     const end = list.scrollHeight - list.clientHeight;
     list.classList.toggle("overflow", end > 1);
-    list.classList.toggle("at-bottom", list.scrollTop >= end - 2);
     const top = list.scrollTop + 10,
       bottom = list.scrollTop + list.clientHeight - 7;
     for (const row of this.list(1).querySelectorAll(".member")) {

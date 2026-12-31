@@ -42,5 +42,4 @@ input[type=checkbox] { width:17px; height:17px }
   .tools button span { display:none }
   .tools button { min-width: 31px; padding:0 6px }
   #options, #squad-two { top:65px; right:12px }
-  #players { left:6px }
 }

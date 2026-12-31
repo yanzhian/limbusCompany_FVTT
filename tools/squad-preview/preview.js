@@ -129,7 +129,6 @@ function scrollState() {
   more.hidden = roster.hidden || end < 2;
   const above = Math.round(roster.scrollTop / Number(el('pitch').value));
   more.textContent = above ? '▲　上方还有 ' + above + ' 人' : '▼　回到队尾';
-  roster.classList.toggle('at-bottom', roster.scrollTop >= end - 2);
   refreshMotion();
 }
 roster.onscroll = scrollState;
@@ -140,14 +139,11 @@ more.onclick = () => {
 function layout() {
   const style = root.style;
   const bottom = roster.scrollTop + roster.clientHeight >= roster.scrollHeight - 2;
-  const step = Number(el('step').value);
   const showBuffs = el('show-buffs').checked;
-  el('players').classList.toggle('flat', step < 14);
-  const available = innerWidth - (innerWidth > 650 ? 28 : 14);
-  const width = 342 + step * 2;
+  const available = innerWidth - 12;
+  const width = 324;
   style.setProperty('--secondary-zoom', Math.max(0.5, (innerWidth - 70) / 315));
   const scale = Math.min(el('scale').value / 100, available / width);
-  style.setProperty('--step', step + 'px');
   style.setProperty('--pitch', el('pitch').value + 'px');
   style.setProperty('--zoom', scale);
   // Reserve space for the footer, padding and the jump control. Never cut a portrait in half at rest.
@@ -158,7 +154,7 @@ function layout() {
   style.setProperty('--room', rows * pitch + 17 + 'px');
   document.body.classList.toggle('no-names', !el('show-names').checked);
   document.body.classList.toggle('no-buffs', !showBuffs);
-  for (const id of ['scale', 'pitch', 'step']) {
+  for (const id of ['scale', 'pitch']) {
     el(id).nextElementSibling.value = id === 'scale' ? Math.round(scale * 100) + '%' : el(id).value + ' px';
   }
   if (bottom) roster.scrollTop = roster.scrollHeight;
@@ -306,7 +302,7 @@ function toggleSecond() {
   if (openPanel === 'detail' && selected >= users.length) closePanel();
   slidePanel(el('squad-two'), 'toggle-two', otherMotion);
 }
-el('corner').onclick = el('collapse').onclick = collapse;
+el('collapse').onclick = collapse;
 el('toggle-two').onclick = el('close-two').onclick = toggleSecond;
 el('map').onclick = () => el('map').setAttribute('aria-pressed', document.body.classList.toggle('grid'));
 el('options').oninput = layout;

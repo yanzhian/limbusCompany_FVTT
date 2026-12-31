@@ -9,7 +9,6 @@
   --selected: #f3b919;
   --pitch: 76px;
   color: var(--sand);
-  --step: 38px;
   --zoom: 1;
   --room: 100vh;
 }
@@ -24,7 +23,6 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px }
 button:hover { color: var(--selected) }
 button:disabled { opacity: .4; cursor: default }
 button svg:not(.portrait) { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round }
-button svg path.arrow { stroke: none }
 .panel {
   background: var(--ink);
   border: 1px solid var(--edge);
@@ -33,40 +31,29 @@ button svg path.arrow { stroke: none }
 footer button:is(:hover,:focus-visible,[aria-expanded=true]) { color: var(--selected) }
 /* #players 只是定位层，任何背景都跟随各自的条目，避免底部出现窄黑框。 */
 #players {
-  position: fixed; left: 12px; bottom: 13px; background: transparent; border: none; box-shadow: none;
+  position: fixed; left: 6px; bottom: var(--dock, 6px); background: transparent; border: none; box-shadow: none;
   transform-origin: left bottom; transform: scale(var(--zoom)); pointer-events: none;
 }
 #roster {
   overflow-y: auto; overflow-x: hidden; max-height: var(--room);
   scroll-snap-type: y mandatory; scroll-padding: 10px 0 7px;
   scrollbar-width: thin; scrollbar-color: #ab7d3f transparent;
-  overscroll-behavior: contain; direction: rtl; outline: 0; padding: 0 0 0 6px;
+  overscroll-behavior: contain; outline: 0;
 }
-#members { display: flex; flex-direction: column-reverse; align-items: flex-start; direction: ltr; padding: 10px 18px 7px 10px }
+#members { display: flex; flex-direction: column-reverse; align-items: flex-start; padding: 10px 18px 7px 0 }
 #roster.overflow { pointer-events: auto }
 #roster.overflow .member { scroll-snap-align: start }
 #roster .outside { opacity: 0; pointer-events: none }
 #more {
-  position: absolute; left: 24px; bottom: 100%; padding: 4px 20px 4px 14px;
+  position: absolute; left: 0; bottom: 100%; padding: 4px 20px 4px 14px;
   background: linear-gradient(95deg,#120e0af7 70%,transparent);
   font-size: 13px; color: #efca8e; pointer-events: auto; border-left: 2px solid var(--edge);
 }
 #more:hover { color:#fff1b1 }
-.corner {
-  position: absolute; left: 0; bottom: 47px; width: calc(var(--step) * 2 + 3px);
-  height: calc(var(--pitch) * 1.24); pointer-events: auto; color: var(--edge);
-  clip-path: polygon(0 0,100% 100%,10px 100%,0 calc(100% - 10px));
-}
-#corner svg { display: block; width: 100%; height: 100%; stroke: none }
-#corner:is(:hover,:focus-visible) { color: var(--selected); outline: none }
-#players:has(#roster[hidden],.empty,.overflow:not(.at-bottom)) .corner,
-#players.flat .corner { display: none }
 .member {
   position: relative; height: var(--pitch); display: flex; align-items: center; pointer-events: auto;
-  color: var(--sand); margin-left: calc(var(--indent, 0) * var(--step)); isolation: isolate;
+  color: var(--sand); isolation: isolate;
 }
-.member:first-child { --indent: 2 }
-.member:nth-child(2) { --indent: 1 }
 .member:focus-visible { outline: none }
 .member:is(:focus-visible,:hover,[aria-pressed=true]) {
   color: var(--selected); --edge: var(--selected);
@@ -75,19 +62,13 @@ footer button:is(:hover,:focus-visible,[aria-expanded=true]) { color: var(--sele
   position: relative; width: 296px; height: 68px; flex-shrink: 0;
   filter: drop-shadow(1px 2px 2px #080405bb);
 }
-.back, .back::before, .back::after {
-  position: absolute;
-  clip-path: polygon(10px 0,100% 0,100% 100%,10px 100%,0 calc(100% - 10px),0 10px);
+/* 外框和内描边共用切角，只切右上和左下。 */
+.back, .back::before, .back::after, footer, footer::before, footer::after {
+  clip-path: polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));
 }
-.back {
-  inset: 0 18px 0 0; background: var(--ink);
-  mask-image: linear-gradient(90deg,#000 88%,transparent);
-}
-.back::before, .back::after { content: ""; inset: 4px; background: var(--edge) }
-.back::after {
-  inset: 5px; background: var(--ink);
-  clip-path: polygon(9.5px 0,100% 0,100% 100%,9.5px 100%,0 calc(100% - 9.5px),0 9.5px);
-}
+.back { position: absolute; inset: 0; background: var(--ink) }
+.back::before, .back::after { content: ""; position: absolute; inset: 4px; background: var(--edge) }
+.back::after { inset: 5px; background: var(--ink) }
 .identity {
   position: absolute; display: flex; align-items: center; left: 23px; width: 201px; top: 5px;
   gap: 7px; height: 20px; white-space: nowrap;
@@ -148,24 +129,22 @@ footer button:is(:hover,:focus-visible,[aria-expanded=true]) { color: var(--sele
 .effects .effect img { width: 19px; height: 19px; object-fit: contain }
 .effects .effect b { bottom: -2px; right: -2px; color: var(--sand); -webkit-text-stroke: 2px var(--ink) }
 .no-names .identity small, .no-buffs .effects { display: none }
-footer, footer::before, footer::after {
-  clip-path: polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
-}
 footer {
-  position: relative; display:flex; align-items:center; height: 45px; gap: 1px; width:max-content;
+  position: relative; display:flex; align-items:center; height: 45px; gap: 1px; width:296px;
   background: var(--ink); padding: 0 8px; pointer-events:auto; isolation: isolate;
 }
 footer::before,footer::after {
   content: ""; position:absolute; inset: 4px; background: var(--edge); z-index: -2;
 }
 footer::after { inset: 5.4px; background: var(--ink); z-index: -1 }
-footer button, .gm { display:flex; align-items:center; justify-content:center; gap: 8px; padding: 0 11px; height: 33px }
+footer button, .gm { flex: 1 0 auto; display:flex; align-items:center; justify-content:center; gap: 8px; padding: 0 8px; height: 33px }
 #collapse { font-size: 16px; font-weight: 900 }
-#collapse svg { height: 18px; width: 18px }
-#collapse[aria-expanded=false] .arrow { transform: rotate(180deg); transform-origin: center }
+#collapse::before { content: "−"; font: 700 18px/1 Arial, sans-serif }
+#collapse[aria-expanded=false]::before { content: "+" }
 #show-users { font-weight: 800; position: relative; font-size:14px }
 #show-users::before, #show-users::after { content:""; height:16px; position:absolute; left:0; border-left: 1px solid #a18b7780 }
 #show-users::after { left:auto; right:0 }
+#show-users:last-child::after { display: none }
 #show-users b { font: 800 15px Arial, sans-serif }
 .gm { font: bold 13px Arial,sans-serif; gap: 7px }
 .empty { color: #e6cba2; font-size: 14px; background: linear-gradient(90deg,#1c140ffc 60%,transparent); padding: 12px 63px 12px 14px }
@@ -195,7 +174,6 @@ header button:hover { background:#793320 }
 
 /* Foundry 的头像和控制按钮 */
 :host .panel { pointer-events: auto; max-height: calc(100dvh - 32px) }
-:host #players { bottom: var(--dock, 13px); left: var(--offset, 12px) }
 :host .portrait { width: 67px; height: 69px; right: -1px; top: 0; overflow: clip }
 :host .portrait::before, .squad-avatar {
   position: absolute; clip-path: polygon(23% 1%,75% 1%,100% 32%,92% 80%,51% 100%,9% 80%,0 32%);
