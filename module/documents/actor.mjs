@@ -1713,6 +1713,7 @@ export class LimbusActor extends Actor {
 
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this }),
+      flags: { limbusCompany_FVTT: { speedInitiative: { total: finalTotal, range: `${speedMin}–${speedMax}` } } },
       content: `
         <div class="limbus-initiative-card">
           <div class="ic-header">

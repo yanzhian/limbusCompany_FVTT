@@ -115,6 +115,40 @@ test("只有可见的原生先攻标为速度，普通同公式骰、盲骰和�
   assert.deepEqual(message.rolls, [{ formula: "1d6 + 3", total: 4 }]);
 });
 
+test("角色卡先攻传递 BUFF 修正后的速度，整轮汇总不另发单人消息", async t => {
+  const previous = { game, Roll:globalThis.Roll, ChatMessage:globalThis.ChatMessage };
+  t.after(() => Object.assign(globalThis, previous));
+  let initiative;
+  const messages = [];
+  const combat = {id:"c",round:3,scene:{id:"s"},combatants:[
+    {actorId:"a",update:data => { initiative = data.initiative; }},
+  ]};
+  globalThis.game = {combat};
+  globalThis.Roll = class {
+    constructor(formula, {mod}) { this.total = mod + 6; }
+    async evaluate() {}
+  };
+  globalThis.ChatMessage = {
+    getSpeaker: () => ({ actor:"a", scene:"s" }),
+    create(msg) {
+      const doc = { ...msg, updateSource: data => Object.entries(data).forEach(([key,v]) =>
+        { doc.flags.limbusCompany_FVTT[key.split(".").at(-1)] = v; }) };
+      for (const hook of hooks.get("preCreateChatMessage")) hook(doc);
+      messages.push(doc);
+    },
+  };
+  const actor = {id:"a", name:"甲", system:{attributes:{agi:3},buffs:[{type:"defensiveStance",stacks:1}]}};
+  const roll = CONFIG.Actor.documentClass.prototype.rollSpeedInitiative.bind(actor);
+  const result = await roll();
+  assert.equal(result.total,9);
+  assert.equal(initiative,4);
+  const flags = messages[0].flags.limbusCompany_FVTT;
+  assert.deepEqual(flags.speedInitiative, {total:initiative, range:"4–9"});
+  assert.deepEqual(flags.initiativeContext, {scene:"s",combat:"c",round:3});
+  await roll({chatMessage:false,updateCombatant:false});
+  assert.equal(messages.length,1);
+});
+
 test("只注册 HTML 钩子，无 flags 的先攻折叠可展开，旧包装与原生重复渲染只响应一次", () => {
   assert.equal(hooks.get("renderChatMessageHTML").length, 1);
   assert.ok(!hooks.has("renderChatMessage"));
