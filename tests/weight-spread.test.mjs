@@ -9,6 +9,7 @@ globalThis.foundry = {
   data: { fields: {} },
   utils: {
     deepClone: structuredClone,
+    randomID: () => crypto.randomUUID(),
     escapeHTML: s => s,
     setProperty(obj, key, value) {
       const path = key.split(".");
@@ -73,7 +74,8 @@ test("容量扩散列支持四种中文模式、旧别名和 1～6 格限制", (
     [["line",3], ["cone",4], ["chain",2], ["spray",6], ["cone",1]]);
 });
 
-function arena(t, mode, ranged) {
+function arena(t, mode, ranged, { settle = false } = {}) {
+  globalThis.CONFIG ??= {};
   const src = token("攻", -3, 0, 1), first = token("首", 0, 0);
   const dead = token("倒地",1,0);
   dead.actor.system.hp.value = 0;
@@ -96,9 +98,14 @@ function arena(t, mode, ranged) {
   t.mock.method(K, "weaponRangeOf", () => ({ranged}));
   t.mock.method(K, "approach", () => {});
   t.mock.method(C, "_safeChatCreate", card => cards.push(structuredClone(card)));
-  t.mock.method(C, "_safeDocUpdate", (_, patch) => cards.push(structuredClone(patch)));
-  t.mock.method(C, "_applyActivitiesAndEquip", (_,event,ctx) => hits.push([event,ctx.other.id]));
-  t.mock.method(C, "_applyAndSendTake", () => ({}));
+  t.mock.method(C, "_safeDocUpdate", (doc, patch) => {
+    if (doc === game.messages.get("m")) return cards.push(structuredClone(patch));
+    for (const [key, value] of Object.entries(patch)) foundry.utils.setProperty(doc, key, value);
+  });
+  if (!settle) {
+    t.mock.method(C, "_applyActivitiesAndEquip", (_,event,ctx) => hits.push([event,ctx.other.id]));
+    t.mock.method(C, "_applyAndSendTake", () => ({}));
+  }
   t.mock.method(C, "_spreadDamage", (_,target,{rollTotal}) => {
     rolls.push(rollTotal);
     return {finalDamage:rollTotal,calcNotes:[]};
@@ -111,7 +118,7 @@ function arena(t, mode, ranged) {
     assert.ok(cards.at(-1).content.includes(SPREAD_MODES[mode].label));
     return flags();
   };
-  return {src,first,item,start,hits,rolls,ticks,flags,warnings};
+  return {src,first,item,start,hits,rolls,ticks,flags,warnings,cards};
 }
 
 for (const mode of ["line", "cone"]) {
@@ -183,4 +190,105 @@ test("定向近战不因目标持远程武器而贴身，击退相邻敌人后�
   src.center.x = -100;
   await K.repel(opts);
   assert.deepEqual(pushed,["首"]);
+});
+
+test("广域乱射重复命中时，迎接黎明与沉沦逐发并入同一张扩散卡", async t => {
+  const {src,first,start,flags,ticks,cards} = arena(t, "spray", true, {settle:true});
+  t.mock.method(Math, "random", () => 0);
+  src.actor.system.buffs = [{type:"greetTheDawn", stacks:1}];
+  first.actor.system.hp = {value:86, max:86};
+  first.actor.system.buffs = [{id:"sink", type:"sinking", stacks:1, intensity:2}];
+  const values = [6,2,5,3];
+  globalThis.Roll = class { async evaluate() { this.total = values.shift(); } };
+  const card = await start();
+  card.remainingUses = 2;
+  await C.handleWeightTake("m", card);
+
+  assert.equal(C._safeChatCreate.mock.callCount(), 1, "只创建容量扩散卡");
+  assert.deepEqual(flags().hits.slice(1).map(h => [h.oldHp,h.newHp,h.dmg]), [[86,78,8],[78,70,8]]);
+  assert.deepEqual(ticks, [18,26]);
+  assert.deepEqual(ClashVFX.broadcastPlus.mock.calls.map(c => c.arguments[1]), [8,8]);
+  assert.equal(first.actor.system.hp.value, 70);
+  assert.equal(first.actor.system.sanity.value, -2);
+  assert.equal(C._getBuff(first.actor, "burn").stacks, 2);
+  assert.equal(flags().actMsgs.length, 2);
+  assert.equal(flags().remainingUses, 0);
+  const html = cards.at(-1).content;
+  assert.match(html, /追加伤害·迎接黎明.*承受 <b>2<\/b> 点.*沉沦触发/);
+  assert.match(html, /追加伤害·迎接黎明.*承受 <b>3<\/b> 点/);
+  assert.equal(html.match(/沉沦触发/g).length, 1);
+  assert.match(html, /26<\/span> · 命中 3 次/);
+});
+
+const extra = (name, value, trigger = "命中时", target = "target") =>
+  ({name, trigger, effects:[{type:"extraDamage", target, value}]});
+
+test("同一发的技能、装备、暴击追加伤害按顺序结算，护盾和破裂只记录一次", async t => {
+  const {src,item,start,flags,ticks} = arena(t, "spray", true, {settle:true});
+  t.mock.method(Math, "random", () => 0);
+  item.system.activities = [extra("增伤", 2), extra("暴击追击", 4, "暴击命中时")];
+  src.actor.system.buffs = [{id:"crit", type:"breathing", stacks:1, intensity:20}];
+  src.actor.system.equipment = {slot0:"eq"};
+  src.actor.items.set("eq", {id:"eq", name:"护手", system:{activities:[extra("刃击", 3)]}});
+  const card = await start();
+  card.remainingUses = 1;
+  const target = game.actors.get("首");
+  target.system.buffs = [{id:"shield", type:"shield", stacks:2},
+    {id:"rupture", type:"rupture", stacks:1, intensity:5}];
+  await C.handleWeightTake("m", card);
+  const hit = flags().hits[1];
+  assert.deepEqual([hit.oldHp,hit.shield,hit.newHp,hit.dmg], [90,2,71,16]);
+  assert.equal(target.system.hp.value, 71);
+  assert.deepEqual(hit.trg.map(r=>r.k), ["追加伤害·增伤","破裂触发","效果","追加伤害·刃击","追加伤害·暴击追击"]);
+  assert.match(hit.trg[2].v, /护盾.*吸收/);
+  assert.equal(C._safeChatCreate.mock.callCount(), 1);
+  assert.deepEqual(ticks, [26]);
+  assert.equal(C._getBuff(src.actor,"breathing"), null);
+});
+
+test("普通对抗仍延后追加伤害，扩散不会占用它的队列或将其他角色的伤害算入当前目标", async t => {
+  const {src,first,item,start,flags} = arena(t, "spray", true, {settle:true});
+  t.mock.method(Math, "random", () => 0);
+  item.system.activities = [extra("追伤", 2)];
+  C._beginExtraDmgQueue();
+  t.after(() => C._takeExtraDmg());
+  await C._applyActivitiesAndEquip(item, "命中时", {owner:src.actor,other:first.actor,_actMsgs:[]});
+  assert.equal(first.actor.system.hp.value, 90);
+  const card = await start();
+  card.remainingUses = 1;
+  await C.handleWeightTake("m", card);
+  assert.equal(first.actor.system.hp.value, 81);
+  const queue = C._takeExtraDmg();
+  assert.deepEqual(queue.map(e=>[e.source,e.dmg]), [["追伤",2]]);
+  await C.runExtraDamage(queue);
+  assert.equal(first.actor.system.hp.value, 79);
+  assert.equal(C._safeChatCreate.mock.callCount(), 2);
+
+  item.system.activities = [extra("反噬", 4, "命中时", "self")];
+  const next = await start();
+  next.remainingUses = 1;
+  await C.handleWeightTake("m", next);
+  assert.equal(src.actor.system.hp.value, 86);
+  assert.equal(first.actor.system.hp.value, 72);
+  assert.equal(flags().hits[1].dmg, 7);
+  assert.deepEqual(flags().hits[1].trg, []);
+  assert.match(C._safeChatCreate.mock.calls.at(-1).arguments[0].content, /追加伤害·反噬/);
+});
+
+test("扩散首击沿用承受结算的血条，旧卡缺少血量时只列出已有记录", async t => {
+  const {src,first,item,flags,cards,start} = arena(t, "spray", true, {settle:true});
+  first.actor.system.hp = {value:46,max:60};
+  first.actor.system.buffs = [{id:"shield",type:"shield",stacks:3}];
+  C._beginTakeAgg();
+  await C.handleApplyDamage(first.actor.id, 10, [], src.actor.id);
+  const takes = await C._flushTakeAgg();
+  const shot = {attackerId:src.actor.id,itemId:item.id,weight:2};
+  await C.startWeightSpread(shot, first.actor.id, 10, takes.get(first.actor.id));
+  const h = flags().hits[0];
+  assert.deepEqual([h.oldHp,h.shield,h.newHp,h.maxHp], [46,3,39,60]);
+  assert.equal(first.actor.system.hp.value, 39);
+  assert.equal(h.actor, undefined);
+  await start();
+  assert.match(cards.at(-1).content,/首击命中 · 伤害 10/);
+  assert.doesNotMatch(cards.at(-1).content,/lc-hp-num/);
 });

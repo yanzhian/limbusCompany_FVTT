@@ -802,14 +802,9 @@ export class ClashManager {
               ? ClashManager._parseResistance(targetActor.system?.egoResistances?.[sinType] ?? "x1.0")
               : 1.0;
             const dmg = Math.max(0, Math.round(roll.total * physMult * sinMult));
-            // 与 ④效果的 [追加伤害] 同路：对抗结算中先排队，等【结算结果】
-            // 一起落进承受结算卡，不在按钮之前自己冒一张
-            const src = handler.label ?? buff.name ?? buff.type ?? "";
-            if (!ClashManager.queueExtraDamage(targetActor, dmg,
-                  { attacker: owner, category, sinType, item, source: src })) {
-              await ClashManager._applyAndSendTake(targetActor, dmg,
-                { attacker: owner, takeLabel: ClashManager.extraDmgLabel(src), category, sinType, item });
-            }
+            await ClashManager._dealExtraDamage(ctx, targetActor, dmg, {
+              attacker: owner, category, sinType, item, source: handler.label ?? buff.name ?? buff.type ?? "",
+            });
             return dmg;
           },
         });
@@ -2309,18 +2304,13 @@ export class ClashManager {
             const dmg = Math.max(0, Math.round(scaled * physMult * sinMult));
             const catLabel = eff.dmgCategory ? `【${ClashManager._catLabel(eff.dmgCategory)}】` : "";
             const sinLabel = eff.dmgSinType   ? `【${ClashManager._sinLabel(eff.dmgSinType)}】`   : "";
-            descStr = `对【${effTgt.name}】造成 ${dmg} 点${catLabel}${sinLabel}追加伤害（结算详情见承受结算消息）`;
+            descStr = `对【${effTgt.name}】造成 ${dmg} 点${catLabel}${sinLabel}追加伤害`;
+            if (!ctx._spreadTakes) descStr += "（结算详情见承受结算消息）";
             if (dmg > 0) {
-              // 对抗结算中：排队等【结算结果】，不在按钮之前就把血扣了
-              const _src = (act?.name ?? "").trim() || item?.name || "";
-              const queued = ClashManager.queueExtraDamage(effTgt, dmg, {
+              await ClashManager._dealExtraDamage(ctx, effTgt, dmg, {
                 attacker: owner, category: eff.dmgCategory ?? "", sinType: eff.dmgSinType ?? "",
-                item, source: _src });
-              if (!queued) {
-                await ClashManager._applyAndSendTake(effTgt, dmg,
-                  { attacker: owner, takeLabel: ClashManager.extraDmgLabel(_src),
-                    category: eff.dmgCategory ?? "", sinType: eff.dmgSinType ?? "", item });
-              }
+                item, source: (act?.name ?? "").trim() || item?.name || "",
+              });
             }
             break;
           }
@@ -5615,9 +5605,13 @@ export class ClashManager {
     const log = hits.length
       ? hits.map(h => {
           const tgt = game.actors.get(h.actorId);
+          // 旧版首击未保存前后血量，无法从当前角色反推。
+          if (h.oldHp == null || h.newHp == null) {
+            return `<div class="lc-hp-blk sm">${tgt?.name ?? h.name} · ${h.note} · 伤害 ${h.dmg ?? 0}</div>`;
+          }
           return ClashManager._hpBlock({
             actor:  tgt ?? { name: h.name, img: "icons/svg/mystery-man.svg" },
-            oldHp:  h.oldHp ?? 0, newHp: h.newHp ?? 0, maxHp: h.maxHp ?? 1,
+            oldHp:  h.oldHp ?? 0, newHp: h.newHp ?? 0, maxHp: h.maxHp ?? 1, shield: h.shield ?? 0,
             triggers: [
               ...(h.note ? [{ k: "命中", v: h.note }] : []),
               ...(h.trg ?? []),
@@ -5678,12 +5672,14 @@ export class ClashManager {
   }
 
   /** 首击扣血后，共用同一入口发出额外容量卡。 */
-  static async startWeightSpread(shot, targetId, damage) {
+  static async startWeightSpread(shot, targetId, damage, firstTake = null) {
     if (!shot || (shot.weight ?? 1) < 2) return;
     const attacker = game.actors.get(shot.attackerId);
     const target = game.actors.get(targetId);
     await ClashManager._sendWeightSpreadCard(shot, attacker, target ? {
       actorId: target.id, name: target.name, dmg: damage, note: "首击命中",
+      ...(firstTake ? { oldHp: firstTake.oldHp, newHp: firstTake.newHp,
+        maxHp: firstTake.maxHp, shield: firstTake.shield } : {}),
     } : null);
   }
 
@@ -5932,7 +5928,7 @@ export class ClashManager {
     let   started     = false;
     // 扩散全程共用一份触发计数与消息表：次数限制按整次扩散算，消息最后统一发
     const fireCounts  = {};
-    const actMsgs     = [];
+    const actMsgs     = [...(flags.actMsgs ?? [])];
     const hitActorIds = new Set(hits.map(h => h.actorId));
     if (directed) hitActorIds.add(flags.anchorId);
     let anchorId = flags.anchorId || hits[0]?.actorId || "";
@@ -5987,7 +5983,7 @@ export class ClashManager {
         if (fml) { const r = new Roll(fml); await r.evaluate(); roll = r.total; }
       }
       // 【呼吸法】暴击：判定必须在伤害计算之前，×1.5 才进得去
-      // （[暴击命中时] 仍在下面 ④ 和 [命中时] 一起跑，触发顺序不变）
+      // （[暴击命中时] 仍在下面 ③ 和 [命中时] 一起跑，触发顺序不变）
       const _breathe = ClashManager._getBuff(atkActor, "breathing");
       const _crit    = !!_breathe && (_breathe.stacks ?? 0) > 0
                     && Math.random() < (_breathe.intensity ?? 1) * 0.05;
@@ -5998,20 +5994,13 @@ export class ClashManager {
           critMult: _crit ? 1.5 : 1.0,
         });
 
-      // ③ TOTAL 累加 + 目标处 +N
-      ClashVFX.broadcastPlus({ ...tgtTok.center }, finalDamage);
-      ClashVFX.broadcastBurst({ ...tgtTok.center });
-      await ClashTotalFX.spreadTick({
-        from: total, to: total + finalDamage, ms: ClashManager.SPREAD_TOTAL_MS,
-        combo: `${hits.length + 1} 连击`,
-      });
-      total += finalDamage;
-
-      // ④ 本骰的 [命中时] / [暴击命中时]：每一发扩散都算一次命中
+      // ③ 每一发单独收集命中效果。追加伤害仍按触发顺序先于主伤害结算。
+      const extraTakes = [];
       if (atkItem) {
         const hitCtx = {
           atkActor, defActor: tgtActor, owner: atkActor, other: tgtActor,
           _fireCounts: fireCounts, _actMsgs: actMsgs, _currentItemId: atkItem.id,
+          _spreadTakes: extraTakes,
         };
         await ClashManager._applyActivitiesAndEquip(atkItem, "命中时", hitCtx);
         // 【呼吸法】暴击已在伤害计算前判定，这里只负责消耗层数与衍生触发
@@ -6021,25 +6010,29 @@ export class ClashManager {
         }
       }
 
-      // ⑤ 落账（静默：不发独立承受卡，结果记在扩散卡上）
+      // ④ TOTAL 和卡面沿用抗性结算后的伤害值，追加伤害不另占容量或连击。
+      const hitDamage = extraTakes.reduce((sum, e) => sum + e.amount, finalDamage);
+      ClashVFX.broadcastPlus({ ...tgtTok.center }, hitDamage);
+      ClashVFX.broadcastBurst({ ...tgtTok.center });
+      await ClashTotalFX.spreadTick({
+        from: total, to: total + hitDamage, ms: ClashManager.SPREAD_TOTAL_MS,
+        combo: `${hits.length + 1} 连击`,
+      });
+      total += hitDamage;
+
+      // ⑤ 一次命中只画一根血条，从该发最早一次承伤前到主伤害落地后。
       const take = await ClashManager._applyAndSendTake(tgtActor, finalDamage, {
-        calcNotes, attacker: atkActor, takeLabel: "容量扩散-承受", silent: true,
+        calcNotes, attacker: atkActor, takeLabel: "", silent: true, hookMsgs: [],
         category: flags.category, sinType: flags.sinType, item: atkItem,
       });
-      // 触发行：与承受结算卡同一套写法
-      const trg = [];
-      if (take?.ruptureDmg)      trg.push({ k: "破裂触发", v: `附加 <b>${take.ruptureDmg}</b> 点固定伤害` });
-      trg.push(...ClashManager._sinkingRows(take));
-      if (take?.tremorTriggered) {
-        const lines = take.tremorMsgs?.length ? take.tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
-        for (const l of lines) trg.push({ k: "震颤引爆", v: l });
-      }
+      const first = extraTakes[0] ?? take;
       hits.push({
-        actorId: tgtActor.id, name: tgtActor.name, dmg: finalDamage,
-        // 血条所需：结算前后生命值与上限
-        oldHp: take?.oldHp ?? 0, newHp: take?.finalHp ?? 0, maxHp: take?.maxHp ?? 1,
-        trg,
-        note: [mode === "spray" ? `骰 ${roll}` : "", resNote].filter(Boolean).join(" · "),
+        actorId: tgtActor.id, name: tgtActor.name, dmg: hitDamage,
+        oldHp: first.oldHp ?? 0, newHp: take.finalHp ?? 0, maxHp: take.maxHp ?? 1,
+        shield: first.shieldBefore ?? 0,
+        trg: [...extraTakes.flatMap(e => e.triggers ?? []), ...(take.triggers ?? [])],
+        note: [mode === "spray" ? `骰 ${roll}` : "", resNote,
+          extraTakes.length ? `主伤害 ${finalDamage}` : ""].filter(Boolean).join(" · "),
       });
       hitActorIds.add(tgtActor.id);
       if (mode === "chain") anchorId = tgtActor.id;     // 链式：锚点前移
@@ -6315,6 +6308,7 @@ export class ClashManager {
         flags: { limbusCompany_FVTT: { type: "clash-take" } },
       });
     }
+    return agg; // 容量扩散复用首击血量，避免再次读取已经变化的角色数据
   }
 
   /** 把一次承受记进聚合表 */
@@ -6333,15 +6327,21 @@ export class ClashManager {
     // 主伤害（takeLabel 就是默认的「承受结算」）那一行叫「承受」；
     // 其余带来源的（追加伤害·XXX、容量扩散-承受…）原样用它自己的名字
     const label = takeLabel && takeLabel !== "承受结算" ? takeLabel : "承受";
-    if (res.damage > 0) rec.triggers.push({ k: label, v: `承受 <b>${res.damage}</b> 点` });
-    if (res.ruptureDmg)      rec.triggers.push({ k: "破裂触发", v: `附加 <b>${res.ruptureDmg}</b> 点固定伤害` });
-    rec.triggers.push(...ClashManager._sinkingRows(res));
+    rec.triggers.push(...ClashManager._takeRows(res, res.damage > 0 ? label : "", hookMsgs, extraRows));
+  }
+
+  /** 承受卡和容量扩散按同一顺序列出每段伤害及其触发。 */
+  static _takeRows(res, label, hookMsgs, extraRows) {
+    const rows = [];
+    if (label) rows.push({ k: label, v: `承受 <b>${res.damage}</b> 点` });
+    if (res.ruptureDmg) rows.push({ k: "破裂触发", v: `附加 <b>${res.ruptureDmg}</b> 点固定伤害` });
+    rows.push(...ClashManager._sinkingRows(res));
     if (res.tremorTriggered) {
       const lines = res.tremorMsgs?.length ? res.tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
-      for (const l of lines) rec.triggers.push({ k: "震颤引爆", v: l });
+      for (const l of lines) rows.push({ k: "震颤引爆", v: l });
     }
-    for (const m of (hookMsgs ?? [])) rec.triggers.push({ k: "效果", v: m });
-    for (const r of (extraRows ?? [])) rec.triggers.push(r);
+    for (const m of (hookMsgs ?? [])) rows.push({ k: "效果", v: m });
+    return rows.concat(extraRows ?? []);
   }
 
   static async _applyAndSendTake(actor, damage, { isSeismic = false, calcNotes = [], attacker = null, hookMsgs = null, takeLabel = "承受结算", category = "", sinType = "", item = null, silent = false, takeEffects = [] } = {}) {
@@ -6484,16 +6484,18 @@ export class ClashManager {
                    ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs };
 
     // silent：不发独立的承受卡，把结果交回调用方自己记账（容量扩散用）
-    if (!silent) {
-      if (ClashManager._takeAgg) {
-        // 聚合中：只记账，最后合并成一张卡
-        ClashManager._recordTake(actor, _res, { takeLabel, shieldBefore, hookMsgs,
-          extraRows: _chaosRows });
-      } else {
-        await ClashManager._sendTakeMsg(actor, damage, oldHp, finalHp, maxHp, chaosTriggered,
-          { ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs, chaosName, calcNotes, takeLabel,
-            shieldBefore, hookMsgs, takeEffects: [...takeEffects, ..._chaosRows] });
-      }
+    if (silent) {
+      return { ..._res, shieldBefore,
+        triggers: ClashManager._takeRows(_res, takeLabel, hookMsgs, [...takeEffects, ..._chaosRows]) };
+    }
+    if (ClashManager._takeAgg) {
+      // 聚合中：只记账，最后合并成一张卡
+      ClashManager._recordTake(actor, _res, { takeLabel, shieldBefore, hookMsgs,
+        extraRows: _chaosRows });
+    } else {
+      await ClashManager._sendTakeMsg(actor, damage, oldHp, finalHp, maxHp, chaosTriggered,
+        { ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs, chaosName, calcNotes, takeLabel,
+          shieldBefore, hookMsgs, takeEffects: [...takeEffects, ..._chaosRows] });
     }
     return _res;
   }
@@ -6511,25 +6513,10 @@ export class ClashManager {
         chaosName = "陷入混乱", calcNotes = [], takeLabel = "承受结算",
         shieldBefore = 0, hookMsgs = null, takeEffects = [] } = {}) {
 
-    const triggers = [];
-    if (ruptureDmg > 0) {
-      triggers.push({ k: "破裂触发", v: `附加 <b>${ruptureDmg}</b> 点固定伤害` });
-    }
-    triggers.push(...ClashManager._sinkingRows({ sanityDmg, sinkingGloomDmg }));
-    if (tremorTriggered) {
-      const lines = tremorMsgs?.length ? tremorMsgs : ["消耗 1 层【震颤】，混乱阈值前移"];
-      for (const l of lines) triggers.push({ k: "震颤引爆", v: l });
-    }
-    // 追加伤害走的是独立的一次承受结算，takeLabel 会带「追加伤害」——
-    // 连来源一起（追加伤害·本国剑术），一屏几条时才分得清是哪一条
-    if (takeLabel.includes("追加伤害")) {
-      triggers.unshift({ k: takeLabel, v: `承受 <b>${damage}</b> 点` });
-    }
-    // BUFF 钩子（护盾吸收、onTakeDamage 等）。烧伤这类也可能由技能效果在此刻触发，
-    // 所以不写死类型，来什么列什么。
-    for (const m of (hookMsgs ?? [])) triggers.push({ k: "效果", v: m });
-    // [受到伤害时] 的效果由结算卡的 flags 带过来
-    for (const r of (takeEffects ?? [])) triggers.push(r);
+    const triggers = ClashManager._takeRows(
+      { damage, ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs },
+      takeLabel.includes("追加伤害") ? takeLabel : "", hookMsgs, takeEffects,
+    );
 
     const content = `
       <div class="limbus-clash-card limbus-take-card"
@@ -7194,6 +7181,18 @@ export class ClashManager {
   static _pendingExtraDmg = null;
 
   static _beginExtraDmgQueue() { ClashManager._pendingExtraDmg = []; }
+
+  /** 技能、装备与 BUFF 共用。只合并当前扩散目标的承伤，避免串入其他人的结算。 */
+  static async _dealExtraDamage(ctx, target, dmg, options) {
+    const takes = ctx._spreadTakes;
+    const inSpread = takes && (target === ctx.other || (target.uuid && target.uuid === ctx.other?.uuid));
+    if (!inSpread && ClashManager.queueExtraDamage(target, dmg, options)) return;
+    const take = await ClashManager._applyAndSendTake(target, dmg, {
+      ...options, takeLabel: ClashManager.extraDmgLabel(options.source),
+      silent: !!inSpread, hookMsgs: inSpread ? [] : null,
+    });
+    if (inSpread) takes.push({ ...take, amount: dmg });
+  }
 
   /** 效果侧调用：排得进队列返回 true（已延后），否则调用方当场结算 */
   static queueExtraDamage(target, dmg, { attacker = null, category = "", sinType = "", item = null, source = "" } = {}) {

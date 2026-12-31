@@ -114,7 +114,9 @@ test("只注册 HTML 钩子，无 flags 的先攻折叠可展开，旧包装与�
 
 test("重绘后只执行最新一组结算，流血、双方伤害、追加伤害、反应顺序不变", async t => {
   const calls = [];
-  for (const method of ["_beginTakeAgg", "_beginPanicAgg", "_flushTakeAgg", "_flushPanicAgg"]) t.mock.method(ClashManager, method, noop);
+  const def = {oldHp:50, newHp:41, maxHp:50}, atk = {oldHp:30, newHp:24, maxHp:40};
+  t.mock.method(ClashManager, "_flushTakeAgg", () => new Map([["a",atk],["d",def]]));
+  for (const method of ["_beginTakeAgg", "_beginPanicAgg", "_flushPanicAgg"]) t.mock.method(ClashManager, method, noop);
   for (const method of ["settleBleed", "runExtraDamage", "runSkillLaunches", "runReactionCheck"]) {
     t.mock.method(ClashManager, method, () => calls.push(method));
   }
@@ -131,7 +133,7 @@ test("重绘后只执行最新一组结算，流血、双方伤害、追加伤�
     click(btn);
     await settle();
     assert.deepEqual(spread.mock.calls.map(c => c.arguments), [
-      [{spreadMode:"line"}, "d", 9], ...(type === "clash-counter" ? [[{spreadMode:"cone"}, "a", 6]] : []),
+      [{spreadMode:"line"}, "d", 9, def], ...(type === "clash-counter" ? [[{spreadMode:"cone"}, "a", 6, atk]] : []),
     ]);
     spread.mock.resetCalls();
     assert.deepEqual(calls.splice(0), [
