@@ -20,12 +20,23 @@ const code = [
   'const TokenRingHUD = { CFG: ' + JSON.stringify(TokenRingHUD.CFG) + ' };',
   read('../../module/helpers/sanity.mjs').replace(/^export /gm, ''),
   source.slice(start).replace(/^export /gm, ''),
-  read('vitals.js'),
+  read('../../module/helpers/squad-vitals.mjs')
+    .replace(/^import [^;]+;$/gm, '')
+    .replace(/^export /gm, ''),
+  read('../../module/helpers/squad-motion.mjs').replace(/^export /gm, ''),
+  'const refreshMotion = squadFlow(document).refresh;',
   read('portraits.js'),
   read('station.js'),
   read('preview.js'),
 ].join('\n');
 const html = read('template.html')
-  .replace('/* styles */', () => read('style.css'))
+  .replace(
+    '/* styles */',
+    () =>
+      read('../../styles/squad-hud.css')
+        .replace(':host {', ':root {')
+        .replace(/  all: initial;.*\n/, '')
+        .replace('.panel {', '.tools, .panel {') + read('style.css'),
+  )
   .replace('/* preview */', () => code);
 writeFileSync(process.argv[2] ?? new URL('Squad.html', import.meta.url), html);

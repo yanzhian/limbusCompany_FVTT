@@ -165,6 +165,9 @@ function layout() {
   scrollState();
   placePanel();
 }
+const mainMotion = new SquadTransition(),
+  otherMotion = new SquadTransition();
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function render() {
   const team = party();
   const current = new Map([...members.querySelectorAll('.member')].map((b) => [Number(b.dataset.actor), b]));
@@ -188,6 +191,12 @@ function render() {
   layout();
   roster.scrollTop = roster.scrollHeight;
   scrollState();
+  if (el('collapse').getAttribute('aria-expanded') === 'true') {
+    const added = [...members.querySelectorAll('.member:not(.outside)')].filter(
+      (r) => !current.has(Number(r.dataset.actor)),
+    );
+    if (added.length) mainMotion.play(added, true, null, reduced());
+  }
 }
 function connect(id) {
   if (selected === id) closePanel();
@@ -267,20 +276,35 @@ function showDetail(actor, button) {
   };
   placePanel();
 }
+function slidePanel(box, trigger, motion) {
+  const opening = el(trigger).getAttribute('aria-expanded') !== 'true';
+  motion.cancel();
+  pressed(trigger, opening);
+  box.hidden = false;
+  box.classList.toggle('leaving', !opening);
+  if (box === roster) {
+    el('collapse').title = (opening ? '收起' : '展开') + '队伍 1 (Z)';
+    if (opening) roster.scrollTop = roster.scrollHeight;
+  }
+  layout();
+  const rows = box.querySelectorAll('.member:not(.outside)');
+  motion.play(
+    rows,
+    opening,
+    () => {
+      box.hidden = !opening;
+      layout();
+    },
+    reduced(),
+  );
+}
 function collapse() {
   if (openPanel === 'detail' && selected < users.length) closePanel();
-  roster.hidden = !roster.hidden;
-  pressed('collapse', !roster.hidden);
-  el('collapse').title = (roster.hidden ? '展开' : '收起') + '队伍 1 (Z)';
-  if (!roster.hidden) roster.scrollTop = roster.scrollHeight;
-  layout();
+  slidePanel(roster, 'collapse', mainMotion);
 }
 function toggleSecond() {
   if (openPanel === 'detail' && selected >= users.length) closePanel();
-  const panel = el('squad-two');
-  panel.hidden = !panel.hidden;
-  pressed('toggle-two', !panel.hidden);
-  refreshMotion();
+  slidePanel(el('squad-two'), 'toggle-two', otherMotion);
 }
 el('corner').onclick = el('collapse').onclick = collapse;
 el('toggle-two').onclick = el('close-two').onclick = toggleSecond;
@@ -315,8 +339,15 @@ function reset() {
   online = new Set(bound.slice(0, 5).map((a) => a.id));
   document.body.classList.remove('grid');
   el('map').setAttribute('aria-pressed', false);
-  if (roster.hidden) collapse();
-  if (!two.hidden) toggleSecond();
+  mainMotion.cancel();
+  otherMotion.cancel();
+  roster.hidden = false;
+  two.hidden = true;
+  roster.classList.remove('leaving');
+  two.classList.remove('leaving');
+  pressed('collapse', true);
+  pressed('toggle-two', false);
+  el('collapse').title = '收起队伍 1 (Z)';
   two.removeAttribute('style');
   el('options')
     .querySelectorAll('input')

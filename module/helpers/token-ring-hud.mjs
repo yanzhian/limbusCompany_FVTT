@@ -402,7 +402,7 @@ function bloodStrip(outline, a, b, side) {
 
 // 暗红底纹缓慢起伏，细亮纹向另一侧滑动。每张图横向重复两次，取其中连续的一半。
 let bloodTiles;
-function bloodLayers() {
+export function bloodLayers() {
   if (bloodTiles) return bloodTiles;
   const width = 512, height = 48;
   bloodTiles = [8400, -4700].map((period, fine) => {
@@ -441,17 +441,17 @@ function bloodLayers() {
   return bloodTiles;
 }
 
-function bloodShift({ period }, ms) {
+export function bloodShift({ period }, ms) {
   const cycles = ms / period;
   return cycles - Math.floor(cycles);
 }
 
-function isSanityLimit(value) {
+export function isSanityLimit(value) {
   return value === SANITY.min || value === SANITY.max;
 }
 
 // 负端短促红闪，正端较慢蓝闪。扩散后留一段暗场，数字始终可读。
-function sanityPulseFrame(value, ms) {
+export function sanityPulseFrame(value, ms) {
   const red = value < 0;
   const t = (ms / (red ? 600 : 1100)) % 1;
   const peak = red ? 0.1 : 0.22;
@@ -460,7 +460,7 @@ function sanityPulseFrame(value, ms) {
   return { alpha, scale: 0.94 + 0.52 * t, rotation: t * Math.PI * 0.8 };
 }
 
-function paintSanityPulse(g, value, unit) {
+export function paintSanityPulse(g, value, unit) {
   const red = value < 0;
   const hue = red ? "#ff1016" : "#319dff";
   const radius = TokenRingHUD.CFG.sanSize / 2 + 1;
@@ -502,8 +502,8 @@ export function digitPaths() {
 }
 
 // 预览和实机共用同一套矢量路径与纹理，坐标始终相对于 100px 基准格。
-function ringPainter(g, unit) {
-  const H = TokenRingHUD, c = H.CFG;
+export function ringPainter(g, unit, c = TokenRingHUD.CFG) {
+  const H = TokenRingHUD;
   function path(points, close = true) {
     g.beginPath();
     points.forEach(({ x, y }, i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));

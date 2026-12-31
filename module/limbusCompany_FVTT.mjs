@@ -271,7 +271,7 @@ Hooks.once("init", async () => {
     name: "小队 HUD — 队伍1",
     editable: [{ key: "KeyZ" }],
     onDown: () => { SquadHUD.toggle(1); return true; },
-    restricted: true,
+    restricted: false,
   });
 
   game.keybindings.register("limbusCompany_FVTT", "toggleSquadTeam2", {
@@ -307,7 +307,8 @@ Hooks.once("setup", () => {
 /* ─── Hooks.once("ready") ────────────────────────────────────────────────── */
 
 Hooks.once("ready", () => {
-  void loadCustomBuffIcons();
+  void loadCustomBuffIcons().finally(() => SquadHUD.instance?.schedule());
+  void SquadHUD.ready();
   // 回合开始横幅（黑条 → 钟表 → TURN + 回合数）
   registerTurnBanner();
 
