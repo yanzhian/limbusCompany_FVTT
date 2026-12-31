@@ -11,8 +11,8 @@
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="brass" x2=".15" y2="1">
-        <stop stop-color="#fff1ad"/><stop offset=".28" stop-color="#a76724"/>
-        <stop offset=".53" stop-color="#ffdc85"/><stop offset="1" stop-color="#8e541a"/>
+        <stop stop-color="#edcda3"/><stop offset=".28" stop-color="#a18b77"/>
+        <stop offset=".53" stop-color="#edcda3"/><stop offset="1" stop-color="#8d735c"/>
       </linearGradient>
       <linearGradient id="plaque" x2=".85" y2=".4">
         <stop stop-color="#211309"/><stop offset=".5" stop-color="#0c0a0a"/><stop offset="1" stop-color="#17110c"/>
@@ -46,17 +46,19 @@
   </nav>
 
   <main id="players" aria-label="队伍与玩家">
-    <div class="corner" aria-hidden="true"></div>
+    <button type="button" id="corner" class="corner" aria-label="收起队伍 1" aria-controls="roster" title="收起队伍 1 (Z)">
+      <svg viewBox="0 0 80 94" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="var(--ink)" d="M0 0L80 94H10L0 84Z"/>
+        <path fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke" d="M5 14V82L12 89H69Z"/>
+      </svg>
+    </button>
     <button id="more" aria-controls="roster" hidden></button>
     <div id="roster" tabindex="-1" aria-label="队伍 1 在线角色">
       <div id="members"></div>
     </div>
     <footer>
       <button id="collapse" aria-expanded="true" aria-controls="roster" title="收起队伍 1 (Z)">
-        <svg viewBox="0 0 36 36" aria-hidden="true">
-          <path d="M2 8l6-6h20l6 6v20l-6 6H8l-6-6Z" stroke="url(#brass)" fill="#231708"/>
-          <path class="arrow" d="M9 13h18l-9 13z" fill="url(#brass)"/>
-        </svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M2 6h20L12 19Z" fill="currentColor"/></svg>
         队伍 1
       </button>
       <button id="show-users" aria-controls="user-panel" aria-expanded="false" title="玩家列表 · 模拟上下线">
@@ -74,10 +76,10 @@
   <aside id="options" class="panel" hidden aria-label="预览设置">
     <header>预览设置<button data-close aria-label="关闭预览设置">×</button></header>
     <label>整体缩放 <input id="scale" type="range" min="70" max="140" step="5" value="100"><output for="scale"></output></label>
-    <label>每行高度 <input id="pitch" type="range" min="66" max="94" value="72"><output for="pitch"></output></label>
+    <label>每行高度 <input id="pitch" type="range" min="70" max="94" value="76"><output for="pitch"></output></label>
     <label>底部错位 <input id="step" type="range" min="0" max="58" value="38"><output for="step"></output></label>
     <label>显示玩家名 <input id="show-names" type="checkbox" checked></label>
-    <label>显示状态图标 <input id="show-buffs" type="checkbox" checked></label>
+    <label>显示状态栏 <input id="show-buffs" type="checkbox" checked></label>
     <p class="footnote">点角色可试调属性。按 Z 折叠队伍 1，按 X 切换队伍 2。角色超出屏幕时，在队伍上滚轮翻看。</p>
     <button class="reset" id="reset">恢复示例</button>
   </aside>

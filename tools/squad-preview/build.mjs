@@ -1,6 +1,6 @@
 // node tools/squad-preview/build.mjs [output.html]
 import { readFileSync, writeFileSync } from 'node:fs';
-import { digitPaths } from '../../module/helpers/token-ring-hud.mjs';
+import { TokenRingHUD } from '../../module/helpers/token-ring-hud.mjs';
 
 const file = (path) => readFileSync(new URL(path, import.meta.url));
 const read = (path) => file(path).toString();
@@ -10,12 +10,17 @@ const icons = Object.fromEntries(
     'data:image/webp;base64,' + file('../../assets/icons/Buff_icon/' + name + '.webp').toString('base64'),
   ]),
 );
-// The prototype reuses the in-game HP glyphs and sanity scale, without loading Foundry.
+
+// 只嵌入生命环的绘图函数和配置，不加载 Foundry 的钩子或 PIXI。
+const source = read('../../module/helpers/token-ring-hud.mjs');
+const start = source.indexOf('function bloodStrip(');
+if (start < 0 || !source.slice(start).includes('function ringPainter(')) throw Error('请核对生命环绘图函数');
 const code = [
   'const icons = ' + JSON.stringify(icons) + ';',
-  'let glyphs;',
-  digitPaths.toString(),
+  'const TokenRingHUD = { CFG: ' + JSON.stringify(TokenRingHUD.CFG) + ' };',
   read('../../module/helpers/sanity.mjs').replace(/^export /gm, ''),
+  source.slice(start).replace(/^export /gm, ''),
+  read('vitals.js'),
   read('portraits.js'),
   read('station.js'),
   read('preview.js'),

@@ -14,6 +14,13 @@ const users = [
     [
       ['守护', 6],
       ['充能', 10],
+      ['呼吸法', 4],
+      ['迅捷', 2],
+      ['忍耐', 1],
+      ['强壮', 2],
+      ['流血', 3],
+      ['烧伤', 5],
+      ['震颤', 7],
     ],
     '#69c6e0',
   ],
@@ -69,41 +76,18 @@ const bound = users.filter((u) => u.name);
 const party = () => [...online].map((id) => actors[id]).filter((a) => a.name);
 const pressed = (id, value) => el(id).setAttribute('aria-expanded', value);
 
-// Use the same slanted, angular numerals as the token's HP ring.
-function drawHP(canvas, hp) {
-  const g = canvas.getContext('2d');
-  const text = String(hp);
-  const size = Math.min(1.78, 43 / (8 * text.length - 1));
-  g.scale(3, 3);
-  g.translate(49 - size * (text.length * 8 - 1), 2);
-  g.scale(size, 1.75);
-  const red = g.createLinearGradient(0, 0, 0, 16);
-  red.addColorStop(0, '#ff735b');
-  red.addColorStop(0.17, '#ff3221');
-  red.addColorStop(0.73, '#e82d13');
-  red.addColorStop(1, '#bf2011');
-  g.fillStyle = hp ? red : '#b3a69e';
-  g.lineJoin = 'round';
-  g.strokeStyle = '#160802';
-  g.lineWidth = 2.2;
-  for (let pass = 0; pass < 2; pass++) {
-    g.save();
-    for (const digit of text) {
-      const d = digitPaths()[Number(digit)];
-      if (pass) g.fill(d, 'evenodd');
-      else g.stroke(d);
-      g.translate(8, 0);
-    }
-    g.restore();
-  }
-}
 function effect([name, value]) {
   return `<span class="effect" title="${name} × ${value}"><img alt="${name}" src="${icons[name]}"><b>${value}</b></span>`;
 }
 function row(actor, button = document.createElement('button')) {
   const { id, name, user, hp, max, san, ap, buffs, color } = actor;
-  const hpPct = Math.max(0, Math.min(100, (hp * 100) / max));
-  const negative = san < 0 ? 'negative' : '';
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, max)));
+  const markers = [60, 30]
+    .map(
+      (pct) =>
+        `<i class="marker ${ratio * 100 <= pct ? 'spent' : ''}" style="left:${pct}%" title="混乱阈值 ${pct}%"></i>`,
+    )
+    .join('');
   const coins = Array.from({ length: 3 }, (_, i) => `<i class="${ap > i ? 'active' : ''}"></i>`).join('');
   button.dataset.actor = id;
   button.className = 'member' + (hp === 0 ? ' down' : '');
@@ -116,13 +100,19 @@ function row(actor, button = document.createElement('button')) {
       <strong>${name}</strong>${user !== name ? `<small>${user}</small>` : ''}
       <span class="coins" title="行动值 ${ap}">${coins}${ap > 3 ? '+' + (ap - 3) : ''}</span>
     </span>
-    <canvas class="life" width="168" height="99" title="体力 ${hp} / ${max}"></canvas>
-    <span class="track health" title="体力 ${hp} / ${max}"><i style="width:${hpPct}%"></i></span>
-    <span class="track mind ${negative}" title="理智 ${san}"><i style="width:${sanityPercent(san)}%"></i></span>
+    <span class="health" title="体力 ${hp} / ${max}">
+      <span class="fill" style="width:${ratio * 100}%">
+        ${ratio > 0 ? `<canvas class="${ratio <= cfg.lowAt ? 'low' : ''}" width="564" height="39"></canvas>` : ''}
+      </span>${markers}
+    </span>
+    <span class="effects">${buffs.slice(0, 8).map(effect).join('')}</span>
     ${portrait(id === users.length || id === users.length + 1 ? 5 : id)}
-    <span class="dial ${negative}" title="理智 ${san}">${san}</span>
-    </span>${buffs.length ? `<span class="effects">${buffs.map(effect).join('')}</span>` : ''}`;
-  drawHP(button.querySelector('canvas'), hp);
+    <canvas class="vitals" width="936" height="240" aria-hidden="true"></canvas>
+    <span class="dial" title="理智 ${san}">
+      ${isSanityLimit(san) ? `<canvas class="pulse" data-san="${san}" width="144" height="144"></canvas>` : ''}
+    </span>
+    </span>`;
+  drawVitals(button, actor);
   button.onclick = () => showDetail(actor, button);
   return button;
 }
@@ -140,6 +130,7 @@ function scrollState() {
   const above = Math.round(roster.scrollTop / Number(el('pitch').value));
   more.textContent = above ? '▲　上方还有 ' + above + ' 人' : '▼　回到队尾';
   roster.classList.toggle('at-bottom', roster.scrollTop >= end - 2);
+  refreshMotion();
 }
 roster.onscroll = scrollState;
 more.onclick = () => {
@@ -151,8 +142,10 @@ function layout() {
   const bottom = roster.scrollTop + roster.clientHeight >= roster.scrollHeight - 2;
   const step = Number(el('step').value);
   const showBuffs = el('show-buffs').checked;
+  el('players').classList.toggle('flat', step < 14);
   const available = innerWidth - (innerWidth > 650 ? 28 : 14);
-  const width = 319 + step * 2 + (showBuffs ? 76 : 0);
+  const width = 342 + step * 2;
+  style.setProperty('--secondary-zoom', Math.max(0.5, (innerWidth - 70) / 315));
   const scale = Math.min(el('scale').value / 100, available / width);
   style.setProperty('--step', step + 'px');
   style.setProperty('--pitch', el('pitch').value + 'px');
@@ -261,6 +254,7 @@ function showDetail(actor, button) {
       actor[key] = Number(slider.value);
       slider.nextElementSibling.value = slider.value + (key === 'hp' ? '/' + actor.max : '');
       row(actor, button);
+      refreshMotion();
     };
     slider.value = actor[key];
     slider.nextElementSibling.value = actor[key] + (key === 'hp' ? '/' + actor.max : '');
@@ -286,8 +280,9 @@ function toggleSecond() {
   const panel = el('squad-two');
   panel.hidden = !panel.hidden;
   pressed('toggle-two', !panel.hidden);
+  refreshMotion();
 }
-el('collapse').onclick = collapse;
+el('corner').onclick = el('collapse').onclick = collapse;
 el('toggle-two').onclick = el('close-two').onclick = toggleSecond;
 el('map').onclick = () => el('map').setAttribute('aria-pressed', document.body.classList.toggle('grid'));
 el('options').oninput = layout;
