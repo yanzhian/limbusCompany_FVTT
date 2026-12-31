@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>队伍 1 与玩家列表 · 离线预览</title>
+  <style>/* styles */</style>
+</head>
+<body>
+  <canvas id="station" aria-hidden="true"></canvas>
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="brass" x2=".15" y2="1">
+        <stop stop-color="#fff1ad"/><stop offset=".28" stop-color="#a76724"/>
+        <stop offset=".53" stop-color="#ffdc85"/><stop offset="1" stop-color="#8e541a"/>
+      </linearGradient>
+      <linearGradient id="plaque" x2=".85" y2=".4">
+        <stop stop-color="#211309"/><stop offset=".5" stop-color="#0c0a0a"/><stop offset="1" stop-color="#17110c"/>
+      </linearGradient>
+      <symbol id="people" viewBox="0 0 24 24">
+        <path d="M2 20v-2c0-5 12-5 12 0v2zm15-6q5 0 5 4v2h-5m-3-15a3.5 3.5 0 1 1 0 6"/>
+        <circle cx="8" cy="8" r="3.75"/>
+      </symbol>
+      <symbol id="gear" viewBox="0 0 24 24">
+        <path d="M3 7h10m5 0h3M3 17h3m5 0h10"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>
+      </symbol>
+      <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 12h18M12 3v18"/></symbol>
+      <symbol id="shields" viewBox="0 0 24 24">
+        <path d="M7 6l3-3h10v10l-3 3M3 7h13v8l-6.5 6L3 15zM7 12h5m-2.5-2.5v5"/>
+      </symbol>
+    </defs>
+  </svg>
+  <nav class="tools" aria-label="离线预览工具">
+    <div class="counter" aria-label="模拟队伍 1 人数">
+      <button id="minus" aria-label="减少一名角色" title="模拟一名队员下线">−</button>
+      <output id="number" aria-live="polite"></output>
+      <button id="plus" aria-label="增加一名角色" title="模拟一名队员上线">＋</button>
+    </div>
+    <button id="map" aria-pressed="false" title="切换灰色网格和场景"><svg><use href="#grid"/></svg><span>网格</span></button>
+    <button id="toggle-two" aria-expanded="false" aria-controls="squad-two" title="队伍 2 (X)">
+      <svg><use href="#shields"/></svg><span>队伍 2</span>
+    </button>
+    <button id="settings" aria-expanded="false" aria-controls="options" title="预览设置">
+      <svg><use href="#gear"/></svg><span>预览设置</span>
+    </button>
+  </nav>
+
+  <main id="players" aria-label="队伍与玩家">
+    <div class="corner" aria-hidden="true"></div>
+    <button id="more" aria-controls="roster" hidden></button>
+    <div id="roster" tabindex="-1" aria-label="队伍 1 在线角色">
+      <div id="members"></div>
+    </div>
+    <footer>
+      <button id="collapse" aria-expanded="true" aria-controls="roster" title="收起队伍 1 (Z)">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <path d="M2 8l6-6h20l6 6v20l-6 6H8l-6-6Z" stroke="url(#brass)" fill="#231708"/>
+          <path class="arrow" d="M9 13h18l-9 13z" fill="url(#brass)"/>
+        </svg>
+        队伍 1
+      </button>
+      <button id="show-users" aria-controls="user-panel" aria-expanded="false" title="玩家列表 · 模拟上下线">
+        <svg><use href="#people"/></svg>玩家 <b id="online"></b>
+      </button>
+      <span class="gm"><i class="dot"></i>GM</span>
+    </footer>
+  </main>
+  <aside id="user-panel" class="panel" hidden aria-label="玩家列表">
+    <header>玩家列表<button data-close aria-label="关闭玩家列表">×</button></header>
+    <div id="users"></div>
+    <div class="footnote">点击在线状态，模拟玩家上下线。</div>
+    <div class="network">Gamemaster <b>GM</b><span>延迟 1 ms　FPS 60</span></div>
+  </aside>
+  <aside id="options" class="panel" hidden aria-label="预览设置">
+    <header>预览设置<button data-close aria-label="关闭预览设置">×</button></header>
+    <label>整体缩放 <input id="scale" type="range" min="70" max="140" step="5" value="100"><output for="scale"></output></label>
+    <label>每行高度 <input id="pitch" type="range" min="66" max="94" value="72"><output for="pitch"></output></label>
+    <label>底部错位 <input id="step" type="range" min="0" max="58" value="38"><output for="step"></output></label>
+    <label>显示玩家名 <input id="show-names" type="checkbox" checked></label>
+    <label>显示状态图标 <input id="show-buffs" type="checkbox" checked></label>
+    <p class="footnote">点角色可试调属性。按 Z 折叠队伍 1，按 X 切换队伍 2。角色超出屏幕时，在队伍上滚轮翻看。</p>
+    <button class="reset" id="reset">恢复示例</button>
+  </aside>
+  <aside id="detail" class="panel" hidden aria-label="模拟角色属性">
+    <header><span id="actor-name"></span><button data-close aria-label="关闭角色属性">×</button></header>
+    <div id="owner"></div>
+    <label>体力 <input type="range" id="hp" min="0"><output for="hp"></output></label>
+    <label>理智 <input type="range" id="san" min="-45" max="45"><output for="san"></output></label>
+    <label>行动值 <input type="range" id="ap" min="0" max="12"><output for="ap"></output></label>
+    <div id="statuses"></div>
+    <button class="reset" id="restore">重置角色属性</button>
+  </aside>
+  <aside id="squad-two" class="panel" hidden aria-label="队伍 2">
+    <header>队伍 2<button id="close-two" aria-label="关闭队伍 2">×</button></header>
+    <div id="others"></div>
+  </aside>
+  <script>
+  'use strict';
+  /* preview */
+  </script>
+</body>
+</html>
