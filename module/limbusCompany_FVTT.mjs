@@ -569,7 +569,11 @@ Hooks.on("createChatMessage", async (message) => {
 
 // V13 和 V14 都提供原生 HTML 钩子，只注册一次，避免同一点击重复结算。
 Hooks.on("renderChatMessageHTML", (_message, html) => {
-  const onClick = chatClicks(html);
+  // 战斗追踪器和普通 /roll 可能掷出相同的公式，只按核心标记区分速度。
+  const root = html?.[0] ?? html;
+  const speed = _message.flags?.core?.initiativeRoll === true && _message.isContentVisible !== false;
+  root?.classList?.toggle("lc-speed-roll", speed);
+  const onClick = chatClicks(root);
   if (!onClick) return;
   // 「▼ 详细信息」等折叠：拼点对抗 / 单方面攻击 / 容量扩散 / 先攻骰掷都有。
   // 必须绑在 flags 守卫**之前**——先攻骰掷那张卡是纯 content、没有 flags，

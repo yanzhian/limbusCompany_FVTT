@@ -1560,47 +1560,186 @@ select#chat-whisper-to {
 .dice-total.success { color: var(--gold-active); }
 .dice-total.failure { color: var(--red-danger); }
 
-/* ── v13 默认骰子卡可读性增强（公式条/骰面明细/总计框） ────────── */
-
-/* 公式条（顶部 "1d4"、"1d6 + 5"） */
-.chat-message .dice-roll .dice-formula {
-  background:    var(--bg-panel);
-  border:        1px solid var(--border-gold);
-  border-radius: 3px;
-  color:         var(--text-main);
-  text-shadow:   none;
+/* 聊天里的原生掷骰。只排列核心已经渲染的公式和结果，明细展开、盲骰遮罩由核心管理。 */
+.chat-message:has(.dice-roll) :is(.flavor-text, .dice-flavor) {
+  color: #d0ac7c;
+  font: 500 .8rem/1.45 var(--font-main);
+  text-shadow: none;
+  overflow-wrap: anywhere;
 }
 
-/* 骰面明细：部件公式（左上角 "1d4"）与部件小计 */
-.chat-message .dice-roll .dice-tooltip .part-formula {
-  color:       var(--text-sub);
-  background:  transparent;
+.chat-message .dice-roll {
+  --roll-cut: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  position: relative;
+  isolation: isolate;
+  margin: 4px 0 0;
+  padding: 1px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-main);
+}
+
+/* 切角只画在底板上，避免裁掉骰子插件附加的内容。 */
+.chat-message .dice-roll::before,
+.chat-message .dice-roll::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  clip-path: var(--roll-cut);
+  background: #876037;
+}
+.chat-message .dice-roll::after {
+  inset: 1px;
+  background: linear-gradient(105deg, #24190f, #100c09 65%);
+}
+.chat-message .dice-roll:is(:hover, :focus-within)::before { background: #e7b86d; }
+.chat-message .dice-roll .dice-flavor { padding: 4px 10px 0; }
+
+/* 兼容带 .dice-result 容器和直接渲染在 .dice-roll 下的两种排列。 */
+.chat-message :is(.dice-roll, .dice-roll .dice-result):not([hidden]):has(> .dice-formula):has(> .dice-total) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(46%);
+  align-items: stretch;
+  gap: 0;
+}
+.chat-message .dice-roll :is(.dice-formula, .dice-total) {
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   text-shadow: none;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.chat-message .dice-roll .dice-formula {
+  grid-area: 1 / 1;
+  position: relative;
+  align-content: center;
+  padding: 6px 16px 6px 2.375rem;
+  color: #edcda3;
+  font: 700 .98rem/1.35 var(--font-main);
+  text-align: left;
+}
+.chat-message .dice-roll .dice-formula::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: .55rem;
+  transform: translateY(-50%);
+  width: 1.32rem;
+  height: 1.5rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 26'%3E%3Cpath fill='%2338220f' stroke='%23edbd73' stroke-width='1.6' stroke-linejoin='round' d='M12 1 23 7v12l-11 6-11-6V7Z'/%3E%3Cpath fill='%239a6025' d='M12 1 9 6 1 7ZM23 7 19 18 9 6Z'/%3E%3Cpath stroke='%23edbd73' stroke-width='1.2' stroke-linejoin='round' fill='none' d='M1 7 9 6 23 7 19 18 23 19M12 1 9 6 4 18 1 7M1 19 4 18H19L9 6M4 18 12 25 19 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.chat-message .dice-roll:has(.dice-tooltip) .dice-formula::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border: solid #c39a62;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.chat-message .dice-roll:is(.expanded, [open], :has(.dice-result.expanded, .dice-tooltip.expanded)) .dice-formula::after {
+  transform: translateY(3px) rotate(225deg);
+}
+.chat-message .dice-roll .dice-total {
+  grid-area: 1 / 2;
+  align-content: center;
+  min-width: 4.65rem;
+  padding: 4px .65rem 4px 1.3rem;
+  background: linear-gradient(108deg, transparent 12px, #996733 12px 14px,
+    transparent 14px 17px, #493018 17px, #27190d);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  color: #ffc337;
+  font: 900 1.65rem/1.1 var(--font-main);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.chat-message .dice-roll .dice-total.failure { color: #ff7564; }
+
+/* 战斗追踪器的先攻与系统速度卡共用速度图标、浅绿色点数。 */
+.chat-message.lc-speed-roll .dice-roll::before { background: #597736; }
+.chat-message.lc-speed-roll .dice-roll::after { background: linear-gradient(105deg, #1a1e12, #0c0f09 65%); }
+.chat-message.lc-speed-roll .dice-roll:is(:hover, :focus-within)::before { background: #b0d860; }
+.chat-message.lc-speed-roll .dice-roll .dice-formula::before {
+  background-image: url("../assets/icons/Base_icon/Speed.webp");
+  filter: sepia(1) hue-rotate(32deg) saturate(1.5) brightness(1.55);
+}
+.chat-message.lc-speed-roll .dice-roll .dice-formula::after { border-color: #93ae65; }
+.chat-message.lc-speed-roll .dice-roll .dice-total {
+  min-width: 5.5rem;
+  color: #b0d860;
+  background: linear-gradient(108deg, transparent 12px, #65863e 12px 14px,
+    transparent 14px 17px, #2c4119 17px, #18250e);
+}
+.chat-message.lc-speed-roll .dice-roll .dice-total::before {
+  content: "速度";
+  margin-right: .36rem;
+  color: #b4c991;
+  font: 600 .72rem/1.1 var(--font-main);
+  vertical-align: .18rem;
+}
+.chat-message.lc-speed-roll .dice-roll .dice-tooltip .part-total { color: #b0d860; }
+
+/* 不覆盖 .dice-tooltip 的 display、折叠高度和动画。 */
+.chat-message .dice-roll :is(.dice-tooltip, .dice-flavor) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.chat-message .dice-roll .dice-tooltip .part-header {
+  color: #edcda3;
+  background: #100c09;
+  border-block: 1px solid #563a21;
+  font: 600 .78rem/1.4 var(--font-main);
+}
+.chat-message .dice-roll .dice-tooltip :is(.part-formula, .part-total) {
+  color: inherit;
+  background: none;
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
+  overflow-wrap: anywhere;
 }
 .chat-message .dice-roll .dice-tooltip .part-total {
-  color:       var(--gold-active);
-  background:  var(--bg-panel);
-  border:      1px solid var(--border-gold);
+  margin-left: auto;
+  color: #ffc357;
+}
+.chat-message .dice-roll .dice-tooltip .dice-rolls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 7px 9px;
+}
+.chat-message .dice-roll .dice-tooltip .dice-rolls .roll {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 1.6rem;
+  height: auto;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid #795432;
+  background: #322113;
+  color: #ffdfb0;
+  font: 700 .85rem/1.6rem var(--font-main);
+  text-align: center;
   text-shadow: none;
 }
-
-/* 单个骰子图标与点数：黑色骰面在暗底上不可见 → 提亮为金铜色 */
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll {
-  color:       var(--text-main);
-  text-shadow: 0 0 2px rgba(0, 0, 0, .8);
-  filter:      invert(0.82) sepia(0.35) saturate(2.2) hue-rotate(-18deg) brightness(1.05);
-}
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll.max { filter: invert(0.82) sepia(0.6) saturate(3) hue-rotate(-25deg) brightness(1.25); }
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll.min { filter: invert(0.5) sepia(0.8) saturate(4) hue-rotate(-50deg) brightness(0.9); }
-
-/* 总计框（底部大数字）：核心样式黑底黑字 → 面板底 + 金字 */
-.chat-message .dice-roll .dice-total {
-  background:    var(--bg-panel);
-  border:        1px solid var(--border-gold);
-  border-radius: 3px;
-  color:         var(--gold-active);
-  text-shadow:   none;
-}
+.chat-message .dice-roll .dice-tooltip .roll.max { border-color: #d49d44; color: #ffd061; }
+.chat-message .dice-roll .dice-tooltip .roll.min { border-color: #a44b3a; color: #ff8773; }
+.chat-message .dice-roll .dice-tooltip .roll.discarded { opacity: .55; text-decoration: line-through; }
 
 /* ─── §2-F  对话框（.dialog） ──────────────────────────────── */
 

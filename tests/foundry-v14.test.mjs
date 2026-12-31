@@ -96,6 +96,25 @@ const button = () => Object.assign(new EventTarget(), { dataset: {} });
 const click = node => node.dispatchEvent(new Event("click"));
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test("只有可见的原生先攻标为速度，普通同公式骰、盲骰和重绘不沿用绿色", () => {
+  const classes = new Set();
+  const root = { ...dom({}), classList: {
+    toggle(key, on) { if (on) classes.add(key); else classes.delete(key); },
+  } };
+  const message = { flags: { core: { initiativeRoll: true } }, isContentVisible: true,
+    flavor: "小李 掷先攻！", rolls: [{ formula: "1d6 + 3", total: 4 }] };
+  const draw = (msg, element = root) => {
+    for (const fn of hooks.get("renderChatMessageHTML")) fn(msg, element);
+    return classes.has("lc-speed-roll");
+  };
+  assert.equal(draw(message), true);
+  assert.equal(draw({ ...message, flags: {} }), false);
+  assert.equal(draw({ ...message, flavor: "" }, [root]), true);
+  assert.equal(draw({ ...message, isContentVisible: false }), false);
+  assert.equal(draw({ flavor: "D20 - Persistent Dice" }), false);
+  assert.deepEqual(message.rolls, [{ formula: "1d6 + 3", total: 4 }]);
+});
+
 test("只注册 HTML 钩子，无 flags 的先攻折叠可展开，旧包装与原生重复渲染只响应一次", () => {
   assert.equal(hooks.get("renderChatMessageHTML").length, 1);
   assert.ok(!hooks.has("renderChatMessage"));
