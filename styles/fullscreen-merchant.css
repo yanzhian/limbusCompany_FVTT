@@ -98,9 +98,41 @@
   .action:hover:not(:disabled){color:#351900}
   .action:disabled{color:#dbbf98;letter-spacing:2px;font-size:19px;opacity:.64;filter:saturate(.45)}
   .action:disabled:before{background:#35281b}
-  /* 交易确认浮层独立于商人舞台，与其他二级窗口等大。 */
+  /* 商人样式可能单独补载到系统层外。确认框与本页的重置规则同层，避免标题、内边距和按钮被覆盖。 */
   [data-ui="veil"] {
     position:absolute;inset:0;background:#080503aa;display:grid;place-items:center;z-index:50;
+    .merchant-quote {
+      --side:clamp(19px,7vw,32px);
+      position:relative;isolation:isolate;display:flex;flex-direction:column;gap:14px;
+      width:min(432px,96vw);min-width:0;max-height:96vh;padding:28px var(--side) 26px;
+      background:#0b0909;color:#edcca2;font:700 clamp(14px,4.15vw,17px)/1.3 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+      &, &::before, &::after {
+        --cut:12px;
+        clip-path:polygon(0 var(--cut),var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),
+          100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)));
+      }
+      &::before, &::after {content:"";position:absolute;inset:8px;z-index:-1;background:#a38f7d;pointer-events:none}
+      &::after {--cut:11px;inset:10px;background:#0b0909}
+      .quote-close {
+        position:absolute;right:20px;top:6px;width:24px;height:22px;opacity:.14;
+        &:is(:hover,:focus-visible) {opacity:1}
+      }
+      > h2 {
+        position:absolute;z-index:1;top:16px;left:calc(var(--side) + 10px);
+        display:block;min-width:7.7em;padding:.09em 1.2em .09em .4em;font:inherit;letter-spacing:normal;
+        color:inherit;background:#966336;clip-path:polygon(0 0,calc(100% - .75em) 0,100% 100%,0 100%);
+      }
+      [data-ui="form"] {
+        min-height:0;overflow:auto;overflow-wrap:anywhere;padding:1.35em .8em 1.05em;
+        background:#21160e;border:1px solid #786750;
+      }
+      .actions {display:flex;flex:none;justify-content:space-evenly;gap:6px}
+      .actions > button {
+        flex:0 1 35%;min-height:1.96em;padding:.1em .25em;background:#1c1a19;border:2px solid currentColor;
+        &:is(:hover,:focus-visible):enabled {background:#50361e;color:#ffe6b2}
+        &:active:enabled {transform:translateY(1px)}
+      }
+    }
     .detail {display:flex;gap:.85em;align-items:center;margin-bottom:.85em}
     .detail > div {min-width:0;overflow-wrap:anywhere}
     .thumb {width:5em;height:4.7em;background:#392513}

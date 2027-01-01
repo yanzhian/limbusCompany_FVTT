@@ -143,10 +143,10 @@
   </div>
   {{#if quote}}
   <div data-ui="veil">
-    <section class="lc-secondary" role="dialog" aria-modal="true" aria-label="确认{{quote.action}}">
-      <button type="button" class="quote-close lc-dismiss" data-act="dismiss" aria-label="关闭弹窗">✕</button>
-      <h2 class="lc-ribbon">确认{{quote.action}}</h2>
-      <div class="lc-panel-body" data-ui="form">
+    <section class="merchant-quote" role="dialog" aria-modal="true" aria-label="确认{{quote.action}}">
+      <button type="button" class="quote-close" data-act="dismiss" aria-label="关闭弹窗">✕</button>
+      <h2>确认{{quote.action}}</h2>
+      <div data-ui="form">
         <div class="detail">
           <span class="thumb"><img src="{{quote.img}}" alt=""></span>
           <div>
@@ -170,7 +170,7 @@
         {{#if quote.worn}}<small class="warn">成交后将自动卸下这件装备。</small>{{/if}}
         <small data-ui="reason" class="warn" role="status" hidden></small>
       </div>
-      <div class="actions lc-panel-actions">
+      <div class="actions">
         <button type="button" data-act="dismiss">× 取消</button>
         <button type="button" data-ui="confirm">✓ 确认</button>
       </div>
