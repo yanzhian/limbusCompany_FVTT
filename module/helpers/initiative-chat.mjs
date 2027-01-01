@@ -1,3 +1,5 @@
+import { escapeReportText as escape, reportCard, reportHeading, reportPortrait } from "./chat-report.mjs";
+
 // 先攻只在聊天栏里合并显示。原消息仍归各自的发送者所有，掷骰与战斗排序交给 Foundry。
 const SYSTEM = "limbusCompany_FVTT";
 const WINDOW_MS = 30_000;
@@ -88,28 +90,22 @@ function speedRange(formula) {
   return `${1+mod}–${Number(m[1])+mod}`;
 }
 
-const escape = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;")
-  .replaceAll(">","&gt;").replaceAll('"',"&quot;");
-
 function leaderboard(rows, round) {
-  const label = round > 0 ? `<span class="lc-speed-round">第 ${Number(round)} 回合</span>` : "";
-  const lines = rows.map(({ name, img, formula = "", value }, i) => {
-    const avatar = img ? `<img src="${escape(img)}" alt="">` : `<span class="lc-speed-face">${escape(Array.from(name)[0] || "?")}</span>`;
+  const lines = rows.map((row, i) => {
+    const { name, formula = "", value } = row;
     return `<div class="lc-speed-row">
-      <span class="lc-speed-rank">${i+1}</span>${avatar}
+      ${reportPortrait("speed", i + 1, row)}
       <b title="${escape(name)}">${escape(name)}</b>
       <span class="lc-speed-range" title="${escape(formula)}">${escape(speedRange(formula))}</span>
       <strong>${escape(value)}</strong>
     </div>`;
   }).join("");
-  return `<div class="lc-speed-heading"><b>先攻速度</b>
-    <span>${rows.length ? rows.length + " 人" : "等待先攻"}</span>${label}</div>${lines}`;
+  return reportHeading("speed", "先攻速度", rows.length, round) + lines;
 }
 
 // 首回合只在各客户端并入可见的公开骰，绝不把 GM 看到的私骰或隐藏参战者写入公共报告。
 export function initiativeReport(round, rows, endFold = "", startFold = "") {
-  const details = endFold || startFold ? `<div class="lc-speed-effects">${endFold}${startFold}</div>` : "";
-  return `<div class="lc-speed-card"><div class="lc-speed-board">${leaderboard(rows, round)}</div>${details}</div>`;
+  return reportCard("speed", leaderboard(rows, round), endFold + startFold);
 }
 
 export function openingContext(combat) {

@@ -909,7 +909,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
   const _prevAmbient = ClashManager._ambientActMsgs;
   ClashManager._ambientActMsgs = endMsgs;
   // 全体角色的恐慌/坚定鉴定合并成一张【恐慌鉴定】卡（结构比照【先攻骰掷】）
-  ClashManager._beginPanicAgg();
+  ClashManager._beginPanicAgg(changed.round);
 
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;

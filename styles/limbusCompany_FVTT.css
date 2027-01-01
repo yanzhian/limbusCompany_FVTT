@@ -1704,59 +1704,93 @@ select#chat-whisper-to {
   grid-column: 1 / -1;
   width: 100%;
 }
-.chat-message .message-content:has(.lc-speed-card) { padding: 0; }
+/* 先攻与恐慌共用切角外框、头像、行分隔线和折叠区。旧版先攻战报也使用此布局。 */
+.chat-message .message-content:has(.lc-speed-card, .lc-panic-card) { padding: 0; }
 .chat-message .lc-speed-card {
-  --speed-cut: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-  background: #597736;
-  padding: 1px;
-  clip-path: var(--speed-cut);
+  --report-edge: #597736;
+  --report-banner: linear-gradient(105deg, #273619, #151e0e);
+  --report-title: #b0d860;
+  --report-muted: #a9ba8e;
+  --report-rank: #a1af81;
+  --report-avatar-bg: #202916;
+  --report-footer-rule: #465730;
+  --report-rule: #394525;
+  --report-row: linear-gradient(105deg, #1a1e12, #0c0f09 65%);
+  --report-avatar: #698843;
+  --report-footer: #101309;
+  --report-source: #a5987a;
   color: #edcda3;
+}
+.chat-message .lc-panic-card {
+  --report-edge: #28577a;
+  --report-banner: linear-gradient(105deg, #1a344b, #0d1b28);
+  --report-title: #a2c9e8;
+  --report-muted: #91afc6;
+  --report-rule: #203b51;
+  --report-row: linear-gradient(105deg, #121a24, #090c11 65%);
+  --report-avatar: #3b739e;
+  --report-footer: #0b121b;
+  --report-source: #859eb2;
+  color: #a1cae8;
+}
+.chat-message :is(.lc-speed-card, .lc-panic-card) {
+  background: var(--report-edge);
+  padding: 1px;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
   font: 600 .87rem/1.35 var(--font-main);
   font-variant-numeric: tabular-nums;
   container-type: inline-size;
 }
-.chat-message .lc-speed-heading {
+.chat-message :is(.lc-speed-heading, .lc-panic-heading) {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  background: linear-gradient(105deg, #273619, #151e0e);
+  background: var(--report-banner);
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
   font-size: .72rem;
-  color: #a9ba8e;
+  color: var(--report-muted);
 }
-.chat-message .lc-speed-heading::before {
+.chat-message :is(.lc-speed-heading, .lc-panic-heading)::before {
   content: "";
   width: 19px;
   height: 20px;
-  background: url("../assets/icons/Base_icon/Speed.webp") center / contain no-repeat;
+  background: center / contain no-repeat;
+}
+.chat-message .lc-speed-heading::before {
+  background-image: url("../assets/icons/Base_icon/Speed.webp");
   filter: sepia(1) hue-rotate(32deg) saturate(1.5) brightness(1.55);
 }
-.chat-message .lc-speed-heading b { color: #b0d860; font-size: .92rem; }
-.chat-message .lc-speed-round { margin-left: auto; color: #edcda3; font-size: .8rem; }
-.chat-message .lc-speed-row {
+.chat-message .lc-panic-heading::before {
+  background-image: url("../assets/icons/Base_icon/Sanity.webp");
+  filter: sepia(1) hue-rotate(155deg) saturate(1.32) brightness(1.46);
+}
+.chat-message :is(.lc-speed-heading, .lc-panic-heading) b { color: var(--report-title); font-size: .92rem; }
+.chat-message :is(.lc-speed-round, .lc-panic-round) { margin-left: auto; color: #edcda3; font-size: .8rem; }
+.chat-message :is(.lc-speed-row, .lc-panic-row) {
   display: grid;
-  grid-template-columns: 1.15em 27px minmax(0, 1fr) minmax(0, 26%) minmax(3.1rem, auto);
   gap: 6px;
   align-items: center;
   padding-left: 5px;
-  border-top: 1px solid #394525;
-  background: linear-gradient(105deg, #1a1e12, #0c0f09 65%);
+  border-top: 1px solid var(--report-rule);
+  background: var(--report-row);
 }
-.chat-message .lc-speed-rank { color: #a1af81; font-size: .74rem; text-align: center; }
-.chat-message .lc-speed-row :is(img,.lc-speed-face) {
+.chat-message .lc-speed-row { grid-template-columns: 1.15em 27px minmax(0, 1fr) minmax(0, 26%) minmax(3.1rem, auto); }
+.chat-message .lc-panic-row { grid-template-columns: 1.15em 27px minmax(0, 1fr) 5.7rem; }
+.chat-message :is(.lc-speed-rank, .lc-panic-rank) { color: var(--report-rank, var(--report-muted)); font-size: .74rem; text-align: center; }
+.chat-message :is(.lc-speed-row, .lc-panic-row) > :is(img, .lc-speed-face, .lc-panic-face) {
   box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 27px;
   height: 27px;
-  border: 1px solid #698843;
+  border: 1px solid var(--report-avatar);
   border-radius: 50%;
-  background: #202916;
+  background: var(--report-avatar-bg, var(--report-banner));
   object-fit: cover;
   font-size: .78rem;
 }
-.chat-message .lc-speed-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-message :is(.lc-speed-row, .lc-panic-info) b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-message .lc-speed-range {
   color: #c0b08f;
   font-size: .78rem;
@@ -1772,34 +1806,91 @@ select#chat-whisper-to {
   font-size: 1.23rem;
   text-align: center;
 }
-.chat-message .lc-speed-board:last-child .lc-speed-row:last-child,
-.chat-message .lc-speed-effects {
+.chat-message .lc-panic-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 0;
+}
+.chat-message .lc-panic-info > span {
+  color: #9ab4c6;
+  font-size: .74rem;
+  font-weight: 500;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.chat-message .lc-panic-result {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  align-self: stretch;
+  gap: 4px;
+  padding: 5px 6px 6px 19px;
+  background: linear-gradient(108deg, transparent 11px, var(--panel-line) 11px 12px, transparent 12px 15px, var(--panel-start) 15px, var(--panel-end));
+  font-size: .91rem;
+  white-space: nowrap;
+}
+.chat-message .lc-panic-card .is-resolve {
+  --panel-line: #387fb0;
+  --panel-start: #153958;
+  --panel-end: #0e2033;
+  color: #5dade2;
+}
+.chat-message .lc-panic-card .is-fear {
+  --panel-line: #9a4038;
+  --panel-start: #421d20;
+  --panel-end: #210f15;
+  color: #e74c3c;
+}
+.chat-message .lc-panic-dots,
+.chat-message .lc-panic-dots .pc-dot-grp { display: flex; gap: 3px; }
+.chat-message .lc-panic-dots { gap: 7px; }
+.chat-message .lc-panic-dots .pc-dot {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: #090c11;
+}
+.chat-message .lc-panic-dots .pc-dot.on { background: currentColor; }
+.chat-message :is(.lc-speed-board, .lc-panic-board):last-child > :last-child,
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) {
   clip-path: polygon(0 0,100% 0,100% 100%,8px 100%,0 calc(100% - 8px));
 }
-.chat-message .lc-speed-effects {
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) {
   padding: 5px 10px 7px;
-  border-top: 1px solid #465730;
-  background: #101309;
+  border-top: 1px solid var(--report-footer-rule, var(--report-rule));
+  background: var(--report-footer);
 }
-.chat-message .lc-speed-effects .limbus-detail-toggle-row {
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) .limbus-detail-toggle-row {
   min-height: 26px;
   margin: 0 !important;
 }
-.chat-message .lc-speed-effects .limbus-detail-toggle { font-size: .76rem !important; }
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) .limbus-detail-toggle { font-size: .76rem !important; }
 .chat-message .lc-speed-effects .limbus-detail-toggle-row:hover .limbus-detail-toggle { color: #ffdb77 !important; }
-.chat-message .lc-speed-effects .limbus-detail-section { overflow-wrap: anywhere; }
-.chat-message .lc-speed-effects .lc-trig-g:not(:has(> .k)) > .v { padding-left: 0; }
-.chat-message .lc-speed-effects .lc-trig-g .v .src {
+.chat-message .lc-panic-effects .limbus-detail-toggle-row:hover { filter: brightness(1.25); }
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) .limbus-detail-section { overflow-wrap: anywhere; }
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) .lc-trig-g:not(:has(> .k)) > .v { padding-left: 0; }
+.chat-message :is(.lc-speed-effects, .lc-panic-effects) .lc-trig-g .v .src {
   display: inline-block;
   max-width: 100%;
   font-size: .7rem;
-  color: #a5987a;
+  color: var(--report-source);
+}
+@container (max-width: 260px) {
+  .chat-message .lc-panic-row { gap: 4px; grid-template-columns: 1.15em 27px minmax(0,1fr) 5.5rem; }
+  .chat-message .lc-panic-info > span { font-size: .7rem; word-spacing: -.15em; }
 }
 @container (max-width: 240px) {
-  .chat-message .lc-speed-row { gap: 3px; padding-left: 2px; grid-template-columns: 1em 22px minmax(0,1fr) 23% minmax(2.6rem,auto); }
-  .chat-message .lc-speed-row :is(img,.lc-speed-face) { width: 22px; height: 22px; }
-  .chat-message .lc-speed-heading { padding-inline: 6px; gap: 4px; }
+  .chat-message :is(.lc-speed-row, .lc-panic-row) { gap: 3px; padding-left: 2px; }
+  .chat-message .lc-speed-row { grid-template-columns: 1em 22px minmax(0,1fr) 23% minmax(2.6rem,auto); }
+  .chat-message .lc-panic-row { grid-template-columns: 1em 22px minmax(0,1fr) 5rem; }
+  .chat-message :is(.lc-speed-row, .lc-panic-row) > :is(img, .lc-speed-face, .lc-panic-face) { width: 22px; height: 22px; }
+  .chat-message :is(.lc-speed-heading, .lc-panic-heading) { padding-inline: 6px; gap: 4px; }
   .chat-message .lc-speed-row strong { padding-inline: 13px 4px; }
+  .chat-message .lc-panic-result { padding-inline: 15px 3px; font-size: .82rem; }
+  .chat-message .lc-panic-info > span { font-size: .68rem; }
 }
 
 /* 不覆盖 .dice-tooltip 的 display、折叠高度和动画。 */
@@ -5703,7 +5794,7 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
 }
 
 /* ============================================================
-   §3-V  恐慌鉴定聊天卡片 — limbus-panic-card
+   §3-V  旧版聊天记录中的恐慌鉴定卡 — limbus-panic-card
    蓝色系（沿用旧版 limbus-panic-check-card 的配色）：
    每人一行 40px 头像 + 名称 + 结果，下一行 OOO OOO 计数点。
    ============================================================ */

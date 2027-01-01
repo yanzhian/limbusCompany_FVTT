@@ -472,3 +472,61 @@ test("首回合只挂接公开先攻，后续每轮批量重掷并按追踪器�
   assert.match(html,/不二[\s\S]+14–19[\s\S]+>19<[/]strong>[\s\S]+黎明沙包[\s\S]+小李/);
   assert.match(html,/上回合结束（1）[\s\S]+回合开始（3）/);
 });
+
+test("恐慌战报保留鉴定与满点触发顺序，共用角色序号，人数和计数不重复", async t => {
+  const previous = { game, ChatMessage: globalThis.ChatMessage, Roll: globalThis.Roll };
+  t.after(() => Object.assign(globalThis, previous));
+  const messages = [], rolls = [6, 10], updates = [];
+  globalThis.ChatMessage = { create: data => messages.push(data) };
+  globalThis.game = { combat: { round: 7 } };
+  globalThis.Roll = class {
+    constructor(formula) { assert.equal(formula, "1d10"); }
+    async evaluate() { this.total = rolls.shift(); }
+  };
+  const makeActor = (id, side) => Object.assign(Object.create(CONFIG.Actor.documentClass.prototype), {
+    id, name: "同名", img: id + ".webp", type: "character",
+    system: { attributes: { int: 6 }, panicCounters: { [side]: 2 } },
+    getFlag: noop,
+    _safeUpdateSelf(data) {
+      updates.push(data);
+      this.system.panicCounters[side] = data["system.panicCounters." + side];
+    },
+    setSanity(value) { this.resetValue = value; },
+    triggerPanicActivities(slot, trigger) {
+      assert.equal(slot, "panic");
+      ClashManager.pushPanicActMsgs(side, [{ trigger, itemName: "试炼", msgs: [id + " 生效"] }]);
+    },
+  });
+  const first = makeActor("alpha", "resolve"), second = makeActor("beta", "fear");
+  await ClashManager.withPanicAgg(async () => {
+    await first.performPanicCheck();
+    game.combat.round = 8;
+    await second.performPanicCheck();
+  });
+  assert.equal(messages.length, 1);
+  assert.deepEqual(rolls, []);
+  assert.deepEqual(updates, [{ "system.panicCounters.resolve": 3 }, { "system.panicCounters.fear": 3 }]);
+  assert.deepEqual([first.resetValue, second.resetValue], [20, -20]);
+  const html = messages[0].content;
+  assert.match(html, /lc-panic-card[\s\S]+恐慌鉴定[\s\S]+2 人[\s\S]+第 7 回合/);
+  assert.deepEqual([...html.matchAll(/lc-panic-rank">(\d+)</g)].map(m => m[1]), ["1", "1", "2", "2"]);
+  assert.match(html, /1d10 = 6（智力 6）[\s\S]+坚定 \+1[\s\S]+触发坚定[\s\S]+1d10 = 10（智力 6）[\s\S]+恐惧 \+1[\s\S]+触发恐慌/);
+  assert.equal(html.match(/class="pc-dot( on)?"/g).length, 24);
+  assert.equal(html.match(/class="pc-dot on"/g).length, 12);
+  assert.match(html, /lc-panic-effects[\s\S]+恐慌触发（1）[\s\S]+beta 生效[\s\S]+坚定触发（1）[\s\S]+alpha 生效/);
+  assert.doesNotMatch(html, /恐慌触发时|坚定触发时|lc-speed-board/);
+});
+
+test("战斗外的士气低落独立发卡，无空折叠、虚假回合或原始 HTML", async t => {
+  const previous = { game, ChatMessage: globalThis.ChatMessage };
+  t.after(() => Object.assign(globalThis, previous));
+  const messages = [];
+  globalThis.game = {};
+  globalThis.ChatMessage = { create: data => messages.push(data) };
+  await ClashManager.recordPanic({ name: "甲<&" }, "士气低落", "fear", { fear: 1, resolve: 2 }, "理智 -40");
+  assert.equal(messages.length, 1);
+  const html = messages[0].content;
+  assert.match(html, /1 人[\s\S]+lc-panic-face">甲<[\s\S]+甲&lt;&amp;[\s\S]+理智 -40/);
+  assert.match(html, /lc-panic-result is-fear[\s\S]+士气低落[\s\S]+坚定 2\/3 · 恐惧 1\/3/);
+  assert.doesNotMatch(html, /lc-panic-round|lc-panic-effects|等待先攻|<img/);
+});

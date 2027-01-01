@@ -1,5 +1,6 @@
 import { confirmAction, showSystemDialog } from "./system-dialog.mjs";
 import { requestClashBonus } from "./clash-prompt.mjs";
+import { panicReport } from "./chat-report.mjs";
 import { isPrimaryGM } from "./foundry-compat.mjs";
 import { sameLevel, onViewedLevel } from "./scene-level.mjs";
 import { SPREAD_MODES, spreadKey, isDirectional, captureSpreadAim, inDirectedSpread } from "./weight-spread.mjs";
@@ -6189,14 +6190,16 @@ export class ClashManager {
    * 【恐慌鉴定】聚合
    * 一次回合结束里，同一个人可能连着产出好几条恐慌相关消息（士气低落、
    * 1d10 鉴定的 恐惧+1/坚定+1、计数满 3 的 触发恐慌/触发坚定），多个人
-   * 就是一屏。聚合后统一成一张卡：每人一行（40px 头像 + 名称 + 结果 +
-   * 下一行 OOO OOO 计数），底部接【恐慌触发】【坚定触发】两个折叠。
+   * 就是一屏。聚合后每次结算一行，同一角色共用序号。
+   * 底部接【恐慌触发】【坚定触发】两个折叠。
    * ──────────────────────────────────────────────────────────────────── */
 
-  /** @type {{rows:object[],fear:object[],resolve:object[]}|null} */
+  /** @type {{rows:object[],fear:object[],resolve:object[],round?:number}|null} */
   static _panicAgg = null;
 
-  static _beginPanicAgg() { ClashManager._panicAgg = { rows: [], fear: [], resolve: [] }; }
+  static _beginPanicAgg(round = globalThis.game?.combat?.round) {
+    ClashManager._panicAgg = { rows: [], fear: [], resolve: [], round };
+  }
 
   /**
    * 在聚合中执行一段会产出恐慌消息的流程；可重入——已经处在聚合里就直接跑，
@@ -6238,45 +6241,14 @@ export class ClashManager {
     await ClashManager._sendPanicCard(agg);
   }
 
-  /** OOO OOO：坚定三点（蓝）+ 恐慌三点（红），已计数的点亮 */
-  static _panicDots({ fear = 0, resolve = 0 } = {}) {
-    const grp = (n, cls) => `<span class="pc-dot-grp ${cls}">` + Array.from(
-      { length: 3 }, (_, i) => `<span class="pc-dot${i < n ? " on" : ""}"></span>`
-    ).join("") + `</span>`;
-    return `<div class="pc-dots">${grp(resolve, "is-resolve")}${grp(fear, "is-fear")}</div>`;
-  }
-
-  static async _sendPanicCard({ rows, fear, resolve }) {
-    const rowsHtml = rows.map((r, i) => {
-      const cls = r.kind === "fear" ? "is-fear" : "is-resolve";
-      return `
-        ${i ? '<div class="pc-gap"></div>' : ""}
-        <div class="pc-row">
-          <img class="pc-avatar" src="${r.actor.img}" alt="${r.actor.name}">
-          <div class="pc-main">
-            <span class="pc-name">${r.actor.name}</span>
-            ${r.note ? `<span class="pc-note">${r.note}</span>` : ""}
-          </div>
-          <span class="pc-label ${cls}">${r.label}</span>
-        </div>
-        ${ClashManager._panicDots(r.counters)}`;
-    }).join("");
-
-    // 折叠沿用卡片的蓝色调；某个时机没有效果消息时那一条不渲染
-    const foldOpts = { color: "#5DADE2" };
-    const foldFear    = ClashManager._buildDetailsFold(fear,    { label: "恐慌触发",  ...foldOpts });
-    const foldResolve = ClashManager._buildDetailsFold(resolve, { label: "坚定触发",  ...foldOpts });
-
-    await ClashManager._safeChatCreate({
-      content: `
-        <div class="limbus-panic-card">
-          <div class="pc-title">恐慌鉴定</div>
-          <div class="pc-divider"></div>
-          ${rowsHtml}
-          <div class="pc-divider"></div>
-          ${foldFear}${foldResolve}
-        </div>`,
+  static async _sendPanicCard({ rows, fear, resolve, round = globalThis.game?.combat?.round }) {
+    const foldFear = ClashManager._buildDetailsFold(fear, {
+      label: "恐慌触发", labelTrigger: "恐慌触发时", color: "#E74C3C",
     });
+    const foldResolve = ClashManager._buildDetailsFold(resolve, {
+      label: "坚定触发", labelTrigger: "坚定触发时", color: "#5DADE2",
+    });
+    await ClashManager._safeChatCreate({ content: panicReport(rows, round, foldFear + foldResolve) });
   }
 
   /** @type {Map<string,object>|null} */
