@@ -10,7 +10,7 @@ import { confirmAction } from "./helpers/system-dialog.mjs";
  */
 
 import { chatClicks, coreGeneration, isPrimaryGM, toggleChatSection } from "./helpers/foundry-compat.mjs";
-import { renderInitiative, stampInitiative } from "./helpers/initiative-chat.mjs";
+import { renderInitiative, stampInitiative, openingContext, initiativeReport } from "./helpers/initiative-chat.mjs";
 import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
@@ -579,8 +579,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
   const onClick = chatClicks(root);
   if (!onClick) return;
   // 「▼ 详细信息」等折叠：拼点对抗 / 单方面攻击 / 容量扩散 / 先攻骰掷都有。
-  // 必须绑在 flags 守卫**之前**——先攻骰掷那张卡是纯 content、没有 flags，
-  // 挡在守卫后面的话它的折叠永远点不开。
+  // 战报没有对抗类型标记，折叠事件需要绑在 flags.type 守卫之前。
   onClick(".limbus-detail-toggle-row", event => toggleChatSection(event.currentTarget, "detail"));
 
   const flags = _message.flags?.limbusCompany_FVTT;
@@ -1128,20 +1127,17 @@ Hooks.on("updateCombat", async (combat, changed) => {
   ClashManager._ambientActMsgs = _prevAmbient;
   await ClashManager._flushPanicAgg();
 
-  // 回合结束/开始的触发汇总不再各发一条，统一并进下面那张先攻骰掷卡。
-  // 没有先攻卡可挂时（第 0→1 轮、或全场没有参战角色）才退回单独发。
-  const _hasInitCard = (changed.round ?? 0) > 1;
-  if (!_hasInitCard) {
+  const round = changed.round ?? 0;
+  if (round < 1 || !Array.from(combat.combatants).some(c => isUnit(c.actor))) {
     await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
     await ClashManager._flushActMsgs(startMsgs, null, { title: "回合开始时" });
+    return;
   }
 
-  // ── 一轮结束进入下一轮：重掷所有角色先攻 ──────────────────────────────
-  // 第 0 → 1 轮跳过（战斗开始时已由 combatStart 钩子处理），之后每轮重掷
-  // 先全部骰好并发聊天，最后一次性批量写入先攻值，只触发一次排序
-  if ((changed.round ?? 0) > 1) {
+  // 第 1 回合由追踪器或角色卡掷先攻，保留已掷出的结果。后续每轮仍只批量重掷一次。
+  const initiativeRows = [];
+  if (round > 1) {
     const initiativeUpdates = [];
-    const initiativeRows    = [];
     for (const combatant of combat.combatants) {
       const actor = combatant.actor;
       if (!isUnit(actor)) continue;
@@ -1152,9 +1148,8 @@ Hooks.on("updateCombat", async (combat, changed) => {
         id:       combatant.id,
         img:      actor.img,
         name:     actor.name,
-        speedMin: roll.speedMin ?? 0,
-        speedMax: roll.speedMax ?? 0,
-        finalTotal,
+        formula:  `${roll.speedMin ?? 0}–${roll.speedMax ?? 0}`,
+        value:    finalTotal,
       });
     }
     if (initiativeUpdates.length > 0) {
@@ -1182,40 +1177,21 @@ Hooks.on("updateCombat", async (combat, changed) => {
       // 全体先攻汇总为一张卡：按战斗跟踪器重排后的真实顺序列出（含序号）
       const turnOrder = new Map(combat.turns.map((t, i) => [t.id, i]));
       initiativeRows.sort((a, b) => (turnOrder.get(a.id) ?? 0) - (turnOrder.get(b.id) ?? 0));
-      const rowsHtml = initiativeRows.map(r => `
-        <div style="display:flex;align-items:center;gap:8px;margin:4px 0;">
-          <span style="color:#E8C9A2;opacity:.6;font-size:.8rem;min-width:1.2em;text-align:right;">${(turnOrder.get(r.id) ?? 0) + 1}</span>
-          <img src="${r.img}" alt="${r.name}"
-               style="width:30px;height:30px;object-fit:cover;border-radius:50%;border:2px solid #3A5A1A;">
-          <span style="color:#E8C9A2;font-size:.85rem;flex:1;">${r.name}</span>
-          <span class="initiative-speed-range">${r.speedMin}–${r.speedMax}</span>
-          <span class="initiative-arrow">→</span>
-          <span class="initiative-total">${r.finalTotal}</span>
-        </div>`).join("");
-      // 上回合结束 / 本回合开始的触发效果并进来，各自折叠
-      const endFold = ClashManager._buildDetailsFold(endMsgs,   { label: "上回合结束" });
-      const startFold = ClashManager._buildDetailsFold(startMsgs, { label: "回合开始" });
-      await ChatMessage.create({
-        content: `
-          <div class="limbus-initiative-card" style="padding:10px 12px 8px;">
-            <div class="ic-title" style="font-size:20px;">第 ${changed.round} 回合 · 先攻骰掷</div>
-            <div style="height:30px;"></div>
-            <div class="ic-gold-divider"></div>
-            ${rowsHtml}
-            <div class="ic-gold-divider"></div>
-            ${endFold}
-            ${endFold ? '<div style="height:30px;"></div>' : ""}
-            ${startFold}
-            ${startFold ? '<div style="height:30px;"></div>' : ""}
-            ${(endFold || startFold) ? '<div class="ic-gold-divider"></div>' : ""}
-          </div>`,
-      });
-    } else {
-      // 没人可骰先攻 → 没有卡可挂，触发汇总照旧单独发
-      await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
-      await ClashManager._flushActMsgs(startMsgs, null, { title: "回合开始时" });
     }
   }
+
+  const endFold = ClashManager._buildDetailsFold(endMsgs, {
+    label: round === 1 ? "回合结束" : "上回合结束", labelTrigger: "回合结束时",
+  });
+  const startFold = ClashManager._buildDetailsFold(startMsgs, {
+    label: "回合开始", labelTrigger: "回合开始时",
+  });
+  // 没有触发信息时，首轮的公开先攻本身就会生成榜单，无需额外发送空卡。
+  if (!initiativeRows.length && !endFold && !startFold) return;
+  await ChatMessage.create({
+    content: initiativeReport(round, initiativeRows, endFold, startFold),
+    ...(round === 1 ? { flags: { limbusCompany_FVTT: { initiativeOpening: openingContext(combat) } } } : {}),
+  });
 });
 
 

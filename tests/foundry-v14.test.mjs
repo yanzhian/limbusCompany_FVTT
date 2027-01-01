@@ -401,3 +401,74 @@ test("同坐标切到其它楼层时，旧生命环从场景移除", async t => 
   assert.deepEqual(removed, ["detach", "destroy"]);
   assert.equal(token._limbusRing, undefined);
 });
+
+test("首回合只挂接公开先攻，后续每轮批量重掷并按追踪器顺序给出同款报告", async t => {
+  const saved = { game, ChatMessage:globalThis.ChatMessage };
+  t.after(() => Object.assign(globalThis,saved));
+  const messages = [], rolled = [], updates = [];
+  globalThis.game = {user:{isGM:true,isActiveGM:true}};
+  globalThis.ChatMessage = { create:data => messages.push(data) };
+  const units = ["小李","黎明沙包","不二"].map((name,index) => {
+    const id = "unit"+index;
+    const actor = {
+      id,name,img:"/img/"+index,type:"character",
+      system:{buffs:[],ap:{value:3},skills:{basic:["skill"]}},
+      items:new Map([["skill",{name:"应战"}]]),getFlag:noop,unsetFlag:noop,update:noop,
+      async rollSpeedInitiative(options) {
+        assert.deepEqual(options,{updateCombatant:false,chatMessage:false});
+        rolled.push(id);
+        const min = [8,10,14][index];
+        return {total:99,finalTotal:[8,11,19][index],speedMin:min,speedMax:min+5};
+      },
+    };
+    return {id,actor,actorId:id,tokenId:id,initiative:[8,11,10][index]};
+  });
+  const combat = {id:"round-report",round:1,scene:{id:"scene"},turn:0,
+    combatants:units,turns:[units[1],units[2],units[0]],
+    updateEmbeddedDocuments(kind,data) {
+      assert.equal(kind,"Combatant");
+      updates.push(data);
+      this.turns=[units[2],units[1],units[0]];
+    },
+    update(data,options) {
+      assert.deepEqual(data,{turn:0});
+      assert.equal(options.diff,false);
+    },
+  };
+  for (const method of ["restoreActorItemMods","_revertTempSkillConverts","decayTremorFamily","_cleanupTremorDependents"])
+    t.mock.method(ClashManager,method,noop);
+  t.mock.method(ClashManager,"_applyActivities",(item,trigger,ctx) => {
+    const actor = ctx.owner;
+    if (combat.round === 1 && (trigger !== "回合开始时" || actor !== units[0].actor)) return;
+    if (trigger === "回合结束时" && actor !== units[2].actor) return;
+    ctx._actMsgs.push({trigger,ownerName:actor.name,itemName:item.name,
+      msgs:[trigger === "回合开始时" ? actor.name + " 获得 1 层【强壮】" : "不二 的【震颤】已消散。"]});
+  });
+  const advance = async round => {
+    combat.round=round;
+    for (const handler of hooks.get("updateCombat")) {
+      if (handler.constructor.name === "AsyncFunction") await handler(combat,{round});
+    }
+  };
+  await advance(1);
+  await advance(1);
+  assert.equal(messages.length,1);
+  assert.equal(rolled.length,0);
+  assert.equal(updates.length,0);
+  assert.equal(messages[0].flags.limbusCompany_FVTT.initiativeOpening.combat,combat.id);
+  assert.match(messages[0].content,/回合开始（1）/);
+  assert.doesNotMatch(messages[0].content,/上回合结束|原记录|回合开始时/);
+  await advance(2);
+  assert.equal(messages.length,2);
+  assert.equal(rolled.length,3);
+  assert.equal(updates.length,1);
+  assert.deepEqual(updates[0].map(u=>u.initiative),[8,11,19]);
+  for (const [index,{content}] of messages.entries()) {
+    assert.match(content,/lc-speed-card/);
+    assert.ok(content.includes("第 "+(index+1)+" 回合"));
+    assert.ok(content.indexOf("lc-speed-board") < content.indexOf("lc-speed-effects"));
+  }
+  const html = messages[1].content;
+  assert.match(html,/不二[\s\S]+14–19[\s\S]+>19<[/]strong>[\s\S]+黎明沙包[\s\S]+小李/);
+  assert.match(html,/上回合结束（1）[\s\S]+回合开始（3）/);
+});

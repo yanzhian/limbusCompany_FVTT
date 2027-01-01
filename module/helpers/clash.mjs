@@ -4718,7 +4718,7 @@ export class ClashManager {
    * 占位符会被清洗、跨客户端还有写权限问题，失败时整块静默消失。
    * @param {object[]} actMsgs
    */
-  static _buildDetailsFold(actMsgs, { label = "详细信息", color = "#C9A84C" } = {}) {
+  static _buildDetailsFold(actMsgs, { label = "详细信息", color = "#C9A84C", labelTrigger = null } = {}) {
     if (!actMsgs?.length) return "";
 
     const order = ClashManager.TRIGGER_ORDER;
@@ -4740,7 +4740,7 @@ export class ClashManager {
       .sort((a, b) => rank(a[0]) - rank(b[0]))
       .map(([trigger, rows]) => `
         <div class="lc-trig-g">
-          <div class="k">${trigger}</div>
+          ${groups.size === 1 && trigger === labelTrigger ? "" : `<div class="k">${trigger}</div>`}
           ${rows.map(r => `<div class="v">${r.m}${r.src ? ` <span class="src">· ${r.src}</span>` : ""}</div>`).join("")}
         </div>`).join("");
 

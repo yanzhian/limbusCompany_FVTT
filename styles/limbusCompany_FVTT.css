@@ -1693,65 +1693,77 @@ select#chat-whisper-to {
 }
 .chat-message.lc-speed-roll .dice-roll .dice-tooltip .part-total { color: #b0d860; }
 
-/* 30 秒先攻汇总。保留原消息节点，展开时恢复各自的骰面、上下文菜单和删除权限。 */
+/* 先攻榜和整轮战报共用一张绿卡。合并只影响显示，不改动各自的聊天文档。 */
 .chat-message > lc-initiative-group,
 .chat-message:has(> lc-initiative-group[data-mode="member"]),
 .chat-message:has(> lc-initiative-group[data-mode="summary"]) > :not(lc-initiative-group) {
   display: none !important;
 }
-.chat-message > lc-initiative-group:is([data-mode="summary"], [data-mode="open"]) {
+.chat-message > lc-initiative-group[data-mode="summary"] {
   display: block !important;
-  box-sizing: border-box;
   grid-column: 1 / -1;
   width: 100%;
+}
+.chat-message .message-content:has(.lc-speed-card) { padding: 0; }
+.chat-message .lc-speed-card {
+  --speed-cut: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
   background: #597736;
   padding: 1px;
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  clip-path: var(--speed-cut);
+  color: #edcda3;
+  font: 600 .87rem/1.35 var(--font-main);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
 }
-.chat-message > lc-initiative-group[data-mode="open"] { margin-top: 5px; }
-.chat-message lc-initiative-group > button {
+.chat-message .lc-speed-heading {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  height: auto;
-  margin: 0;
   padding: 7px 10px;
-  border: 0;
-  border-radius: 0;
   background: linear-gradient(105deg, #273619, #151e0e);
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-  color: #b0d860;
-  font: 600 .9rem/1.35 var(--font-main);
-  box-shadow: none;
-  cursor: pointer;
+  font-size: .72rem;
+  color: #a9ba8e;
 }
-.chat-message lc-initiative-group > button::before {
+.chat-message .lc-speed-heading::before {
   content: "";
   width: 19px;
   height: 20px;
   background: url("../assets/icons/Base_icon/Speed.webp") center / contain no-repeat;
   filter: sepia(1) hue-rotate(32deg) saturate(1.5) brightness(1.55);
 }
-.chat-message lc-initiative-group > button span { color: #9fae85; font-size: .7rem; }
-.chat-message lc-initiative-group > button span:last-child { margin-left: auto; color: #e8caa2; }
-.chat-message lc-initiative-group > button:is(:hover, :focus-visible) { background: #354823; }
-.chat-message lc-initiative-group > div {
+.chat-message .lc-speed-heading b { color: #b0d860; font-size: .92rem; }
+.chat-message .lc-speed-round { margin-left: auto; color: #edcda3; font-size: .8rem; }
+.chat-message .lc-speed-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(3rem, auto);
+  grid-template-columns: 1.15em 27px minmax(0, 1fr) minmax(0, 26%) minmax(3.1rem, auto);
   gap: 6px;
   align-items: center;
-  padding-left: 10px;
+  padding-left: 5px;
   border-top: 1px solid #394525;
   background: linear-gradient(105deg, #1a1e12, #0c0f09 65%);
-  color: #edcda3;
-  font: 600 .87rem/1.35 var(--font-main);
-  font-variant-numeric: tabular-nums;
 }
-.chat-message lc-initiative-group > div:last-child { clip-path: polygon(0 0,100% 0,100% 100%,8px 100%,0 calc(100% - 8px)); }
-.chat-message lc-initiative-group > div b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-message lc-initiative-group > div span { color: #c0b08f; font-size: .78rem; overflow-wrap: anywhere; }
-.chat-message lc-initiative-group > div strong {
+.chat-message .lc-speed-rank { color: #a1af81; font-size: .74rem; text-align: center; }
+.chat-message .lc-speed-row :is(img,.lc-speed-face) {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid #698843;
+  border-radius: 50%;
+  background: #202916;
+  object-fit: cover;
+  font-size: .78rem;
+}
+.chat-message .lc-speed-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-message .lc-speed-range {
+  color: #c0b08f;
+  font-size: .78rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.chat-message .lc-speed-row strong {
   align-self: stretch;
   align-content: center;
   padding: 5px 9px 5px 16px;
@@ -1759,6 +1771,35 @@ select#chat-whisper-to {
   color: #b0d860;
   font-size: 1.23rem;
   text-align: center;
+}
+.chat-message .lc-speed-board:last-child .lc-speed-row:last-child,
+.chat-message .lc-speed-effects {
+  clip-path: polygon(0 0,100% 0,100% 100%,8px 100%,0 calc(100% - 8px));
+}
+.chat-message .lc-speed-effects {
+  padding: 5px 10px 7px;
+  border-top: 1px solid #465730;
+  background: #101309;
+}
+.chat-message .lc-speed-effects .limbus-detail-toggle-row {
+  min-height: 26px;
+  margin: 0 !important;
+}
+.chat-message .lc-speed-effects .limbus-detail-toggle { font-size: .76rem !important; }
+.chat-message .lc-speed-effects .limbus-detail-toggle-row:hover .limbus-detail-toggle { color: #ffdb77 !important; }
+.chat-message .lc-speed-effects .limbus-detail-section { overflow-wrap: anywhere; }
+.chat-message .lc-speed-effects .lc-trig-g:not(:has(> .k)) > .v { padding-left: 0; }
+.chat-message .lc-speed-effects .lc-trig-g .v .src {
+  display: inline-block;
+  max-width: 100%;
+  font-size: .7rem;
+  color: #a5987a;
+}
+@container (max-width: 240px) {
+  .chat-message .lc-speed-row { gap: 3px; padding-left: 2px; grid-template-columns: 1em 22px minmax(0,1fr) 23% minmax(2.6rem,auto); }
+  .chat-message .lc-speed-row :is(img,.lc-speed-face) { width: 22px; height: 22px; }
+  .chat-message .lc-speed-heading { padding-inline: 6px; gap: 4px; }
+  .chat-message .lc-speed-row strong { padding-inline: 13px 4px; }
 }
 
 /* 不覆盖 .dice-tooltip 的 display、折叠高度和动画。 */

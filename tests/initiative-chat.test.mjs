@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stampInitiative, initiativeEntry, groupInitiatives, speedOrder } from "../module/helpers/initiative-chat.mjs";
+import {
+  stampInitiative, initiativeEntry, groupInitiatives, speedOrder,
+  openingContext, linkOpeningReports, initiativeReport,
+} from "../module/helpers/initiative-chat.mjs";
 
 function roll(id, timestamp, total = 6, token = id) {
   return {
@@ -76,4 +79,61 @@ test("角色卡未指明 Token 时，只与同一战斗内唯一对应的追踪�
   const ambiguous = roll("b",3,9,null);
   stampInitiative(ambiguous);
   assert.notEqual(initiativeEntry(ambiguous).key,initiativeEntry(token).key);
+});
+
+function entry(id, at, round, combat = "c", scene = "s") {
+  const msg = roll(id, at);
+  msg.flags.limbusCompany_FVTT = { initiativeContext: { scene, combat, round } };
+  return initiativeEntry(msg);
+}
+
+test("开战前后的公开先攻共用首轮榜单，效果消息不延长合并窗口", () => {
+  const opening = { scene: "s", combat: "c", at: 15000 };
+  const before = entry("甲", 0, 0);
+  const after = entry("乙", 30000, 1);
+  const later = entry("丙", 30001, 1);
+  const { attached, groups } = linkOpeningReports([later, after, before], [opening]);
+  assert.deepEqual(attached.get(opening), [before, after]);
+  assert.deepEqual(groups, [[later]]);
+  assert.deepEqual(linkOpeningReports([after, before], []).groups, [[before, after]]);
+  assert.deepEqual(linkOpeningReports([before], [opening]).attached.get(opening), [before]);
+  assert.deepEqual(linkOpeningReports([after], [opening]).attached.get(opening), [after]);
+  assert.deepEqual(linkOpeningReports([], [opening]).groups, []);
+});
+
+test("首轮报告只收同战斗和同场景的开场批次，其他回合与后续重掷各自独立", () => {
+  const opening = { scene: "s", combat: "c", at: 40000 };
+  const before = entry("早", 0, 0), active = entry("本轮", 35000, 0);
+  const next = entry("重掷", 90000, 1);
+  const other = entry("另场", 35001, 1, "other");
+  const remote = entry("异地", 35002, 1, "c", "remote");
+  const second = [entry("甲", 35003, 2), entry("乙", 35004, 2)];
+  const result = linkOpeningReports([next, other, remote, before, active, ...second], [opening]);
+  assert.deepEqual(result.attached.get(opening), [active]);
+  assert.deepEqual(result.groups, [[before], [other], [remote], second, [next]]);
+});
+
+test("同速参考开战时的追踪器顺序，公开排序不附加隐藏参战者", () => {
+  const opening = openingContext({ id: "c", scene: { id: "s" }, turns: [
+    { tokenId: "乙" }, { tokenId: "隐藏", hidden: true }, { tokenId: "甲" },
+  ]});
+  assert.deepEqual(opening.order, ["t:乙", "t:甲"]);
+  const rows = speedOrder([entry("甲", 0, 0), entry("乙", 1, 1)], opening.order);
+  assert.deepEqual(rows.map(row => row.name), ["乙", "甲"]);
+});
+
+test("各轮使用同款速度卡，保留特殊骰式，安全显示名字、头像和效果明细", () => {
+  const rows = [
+    { name: '甲<&"', img: 'a" title="x', formula: "1d6 + 3", value: 6 },
+    { name: "乙", formula: "1d6 - 2", value: 0 },
+    { name: "丙", formula: "1d6 + -3", value: -2 },
+    { name: "丁", formula: "2d6kh + 2", value: 7 },
+  ];
+  const html = initiativeReport(1, rows, "", "<div>回合开始（1）</div>");
+  assert.match(html, /先攻速度[\s\S]*4 人[\s\S]*第 1 回合/);
+  assert.match(html, />4–9<[\s\S]*>-1–4<[\s\S]*>-2–3<[\s\S]*>2d6kh \+ 2<[\s\S]*回合开始（1）/);
+  assert.match(html, /甲&lt;&amp;&quot;/);
+  assert.match(html, /src="a&quot; title=&quot;x"/);
+  assert.doesNotMatch(html, /原记录|合并先攻/);
+  assert.doesNotMatch(initiativeReport(2, rows), /lc-speed-effects|等待先攻/);
 });
