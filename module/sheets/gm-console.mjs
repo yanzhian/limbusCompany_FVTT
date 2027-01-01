@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * gm-console.mjs — GM 控制台
  *
@@ -32,8 +33,8 @@ export class GMConsole extends Application {
       id:        "gm-console",
       title:     "GM 控制台",
       template:  "systems/limbusCompany_FVTT/templates/gm-console.hbs",
-      width:     500,
-      height:    "auto",
+      width:     Math.min(756, (globalThis.innerWidth || 1024) - 32),
+      height:    Math.min(574, (globalThis.innerHeight || 768) - 40),
       resizable: true,
       classes:   ["limbuscompany", "gm-console"],
     });
@@ -49,9 +50,11 @@ export class GMConsole extends Application {
     );
     // 长休勾选项
     this._lrOpts = { hp: true, sanity: true, ap: true, chaos: true, buffs: true };
-    // 展开着的文件夹名（默认全部折叠）/ 搜索词
-    this._expanded = new Set();
-    this._search    = "";
+    this._busy = false;
+    this._xp = "100";
+    // 第一次打开时先展示第一组角色。
+    this._expanded = null;
+    this._search = "";
   }
 
   /* ─── 数据准备 ───────────────────────────────────────────────────── */
@@ -67,18 +70,7 @@ export class GMConsole extends Application {
   }
 
   getData() {
-    // 列表：仓库中所有 character 角色 + 手动拖入但不在全局列表里的角色
-    const allChars = game.actors.filter(a => a.type === "character");
-
-    // 手动拖入但当前不在游戏角色列表的 Actor（理论上不存在，防御性保留）
-    const extraIds = [...this._selectedIds].filter(
-      id => !allChars.find(a => a.id === id)
-    );
-    const extra = extraIds
-      .map(id => game.actors.get(id))
-      .filter(Boolean);
-
-    const actors = [...allChars, ...extra]
+    const actors = game.actors.filter(a => a.type === "character")
       .map(a => ({
         id:       a.id,
         name:     a.name,
@@ -101,16 +93,23 @@ export class GMConsole extends Application {
         actors:    list,
         total:     list.length,
         chosen:    list.filter(a => a.selected).length,
-        collapsed: !this._expanded.has(name),
+        collapsed: !this._expanded?.has(name),
       }));
 
+    if (!this._expanded) {
+      this._expanded = new Set();
+      if (folders.length) {
+        this._expanded.add(folders[0].key);
+        folders[0].collapsed = false;
+      }
+    }
     return {
-      actors, folders,
-      search: this._search ?? "",
-      selectedCount: [...this._selectedIds].filter(
-        id => game.actors.get(id)?.type === "character"
-      ).length,
-      lrOpts: this._lrOpts,
+      actors, folders, xp: this._xp, search: this._search,
+      selectedCount: actors.filter(actor => actor.selected).length,
+      options: [
+        ["hp","体力","恢复至上限"], ["sanity","理智值","归零"], ["ap","行动值","恢复至 3"],
+        ["chaos","混乱阈值","重置"], ["buffs","BUFF / 状态","全部清除"],
+      ].map(([key,name,effect]) => ({key,name,effect,checked:this._lrOpts[key]})),
     };
   }
 
@@ -119,78 +118,138 @@ export class GMConsole extends Application {
   activateListeners(html) {
     super.activateListeners(html);
 
-    // ── 角色图块点击：切换选中 ────────────────────────────────────
+    const zone = html.find(".gmc-drop-zone")[0];
+    const body = zone.closest(".gmc-body");
+    const search = body.querySelector(".gmc-search");
+    const xp = body.querySelector(".gmc-xp-input");
+    const rest = body.querySelector(".gmc-btn-long-rest");
+    const give = body.querySelector(".gmc-btn-xp");
+    const groups = Array.from(zone.querySelectorAll(".gmc-folder"), el => ({
+      el, key:el.dataset.folder, toggle:el.querySelector(".gmc-folder-toggle"),
+      list:el.querySelector(".gmc-folder-body"), tiles:Array.from(el.querySelectorAll(".gmc-actor-tile")),
+    }));
+    const matches = new Set();
+    const select = (ids, on) => {
+      for (const id of ids) {
+        if (on) this._selectedIds.add(id);
+        else this._selectedIds.delete(id);
+      }
+      refresh();
+    };
+    const updateButtons = () => {
+      const count = this._getSelectedActors().length;
+      body.querySelector(".gmc-selected-count b").textContent = count;
+      rest.disabled = this._busy || !count || !Object.values(this._lrOpts).some(Boolean);
+      give.disabled = this._busy || !count || !Number.isSafeInteger(+xp.value) || +xp.value < 1;
+      rest.textContent = `执行长休（${count} 人）`;
+      give.textContent = `分配经验（${count} 人）`;
+    };
+    // 原位更新，保留列表位置、搜索输入法和已填写的经验值。
+    const refresh = () => {
+      const q = this._search.trim().toLowerCase();
+      matches.clear();
+      for (const {el,key,toggle,list,tiles} of groups) {
+        let visible = 0, chosen = 0;
+        const groupHit = key.toLowerCase().includes(q);
+        for (const tile of tiles) {
+          const id = tile.dataset.actorId;
+          const active = this._selectedIds.has(id);
+          tile.setAttribute("aria-pressed", active);
+          tile.hidden = !groupHit && !tile.dataset.name.toLowerCase().includes(q);
+          if (tile.hidden) continue;
+          visible++;
+          if (active) chosen++;
+          matches.add(id);
+        }
+        el.hidden = !visible;
+        list.hidden = !q && !this._expanded.has(key);
+        toggle.setAttribute("aria-expanded", !list.hidden);
+        toggle.disabled = !!q;
+        el.querySelector(".gmc-folder-count").textContent = `${chosen} / ${visible}`;
+      }
+      zone.querySelector(".gm-empty").hidden = !!matches.size;
+      const all = body.querySelector(".gmc-select-all");
+      all.textContent = q ? "仅选匹配" : "全选";
+      all.disabled = !matches.size;
+      const hidden = [...this._selectedIds].filter(id => !matches.has(id)).length;
+      body.querySelector(".gmc-hint").textContent = q
+        ? `匹配 ${matches.size} 人 · 已选中其他 ${hidden} 人` : "从角色目录拖入即可选中";
+      updateButtons();
+    };
+    for (const {el,key,toggle,tiles} of groups) {
+      toggle.addEventListener("click", () => {
+        if (this._expanded.has(key)) this._expanded.delete(key);
+        else this._expanded.add(key);
+        refresh();
+      });
+      for (const btn of el.querySelectorAll(".gmc-folder-btn")) {
+        btn.addEventListener("click", () => select(tiles.filter(t => !t.hidden).map(t => t.dataset.actorId),btn.dataset.act === "all"));
+      }
+    }
     html.find(".gmc-actor-tile").on("click", e => {
       const id = e.currentTarget.dataset.actorId;
-      if (this._selectedIds.has(id)) this._selectedIds.delete(id);
-      else                            this._selectedIds.add(id);
-      this.render(false);
+      select([id], !this._selectedIds.has(id));
     });
-
-    // ── 全选 / 清空 ───────────────────────────────────────────────
     html.find(".gmc-select-all").on("click", () => {
-      game.actors.filter(a => a.type === "character")
-        .forEach(a => this._selectedIds.add(a.id));
-      this.render(false);
+      this._selectedIds = new Set(matches);
+      refresh();
     });
     html.find(".gmc-deselect-all").on("click", () => {
       this._selectedIds.clear();
-      this.render(false);
+      refresh();
     });
-
-    // ── 文件夹折叠 ────────────────────────────────────────────────
-    html.find(".gmc-folder-head").on("click", e => {
-      if ($(e.target).closest(".gmc-folder-btn").length) return;   // 组内按钮不触发折叠
-      const key = e.currentTarget.dataset.folder;
-      if (this._expanded.has(key)) this._expanded.delete(key);
-      else                         this._expanded.add(key);
-      this.render(false);
+    search.addEventListener("input", () => {
+      this._search = search.value;
+      refresh();
     });
-
-    // ── 按文件夹全选 / 清空 ───────────────────────────────────────
-    html.find(".gmc-folder-btn").on("click", e => {
-      e.stopPropagation();
-      const key  = e.currentTarget.closest("[data-folder]")?.dataset.folder;
-      const on   = e.currentTarget.dataset.act === "all";
-      const list = game.actors.filter(a =>
-        a.type === "character" && (GMConsole._folderPath(a) ?? "未分类") === key);
-      for (const a of list) {
-        if (on) this._selectedIds.add(a.id);
-        else    this._selectedIds.delete(a.id);
-      }
-      this.render(false);
-    });
-
-    // ── 搜索角色 ──────────────────────────────────────────────────
-    // 纯 DOM 过滤，不重渲染：重渲染会销毁输入框，中文输入法打一半就断了
-    html.find(".gmc-search").on("input", e => {
-      const q = (e.target.value ?? "").toLowerCase().trim();
-      this._search = e.target.value;
-      html.find(".gmc-folder").each((_, grp) => {
-        let visible = 0;
-        $(grp).find(".gmc-actor-tile").each((_i, tile) => {
-          const hit = !q || (tile.dataset.name ?? "").toLowerCase().includes(q);
-          tile.style.display = hit ? "" : "none";
-          if (hit) visible++;
-        });
-        grp.style.display = visible ? "" : "none";
-        // 搜索时临时展开命中的组（清空搜索词后恢复各自的折叠状态）
-        if (q) grp.classList.remove("gmc-folder-collapsed");
-        else   grp.classList.toggle("gmc-folder-collapsed", !this._expanded.has(grp.dataset.folder));
-      });
-    });
-
-    // ── 长休勾选项 ────────────────────────────────────────────────
     html.find(".gmc-lr-cb").on("change", e => {
-      const key = e.currentTarget.dataset.key;
-      this._lrOpts[key] = e.currentTarget.checked;
+      this._lrOpts[e.currentTarget.dataset.key] = e.currentTarget.checked;
+      updateButtons();
     });
+    xp.addEventListener("input", () => {
+      this._xp = xp.value;
+      updateButtons();
+    });
+    html.find("[data-step]").on("click", e => {
+      xp.value = Math.max(1, (Number(xp.value) || 0) + Number(e.currentTarget.dataset.step));
+      xp.dispatchEvent(new Event("input"));
+    });
+    const run = async (button, fn) => {
+      if (this._busy || button.disabled || !game.user.isGM) return;
+      this._busy = true;
+      updateButtons();
+      button.textContent = "执行中…";
+      try { await fn.call(this); }
+      catch (error) {
+        console.error("limbusCompany_FVTT | 批量操作中断", error);
+        ui.notifications.error("操作中断，请核对已处理的角色后再试。");
+      } finally {
+        this._busy = false;
+        refresh();
+      }
+    };
+    rest.addEventListener("click", () => run(rest,this._onLongRest));
+    give.addEventListener("click", () => run(give,this._onAddXP));
+    xp.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.isComposing || e.repeat) return;
+      e.preventDefault();
+      give.click();
+    });
+    refresh();
 
-    // ── 执行长休 ──────────────────────────────────────────────────
-    html.find(".gmc-btn-long-rest").on("click", this._onLongRest.bind(this));
-
-    // ── 分配经验 ──────────────────────────────────────────────────
-    html.find(".gmc-btn-xp").on("click", this._onAddXP.bind(this));
+    html.find(".gmc-btn-check").on("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const { showWorldCheck } = await import("./world-check.mjs");
+        await showWorldCheck();
+      } catch (error) {
+        console.error("limbusCompany_FVTT | 升级检查失败", error);
+        ui.notifications.error("升级检查失败，请查看控制台。");
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     // ── 批量导入物品（CSV / 表格）─────────────────────────────────
     html.find(".gmc-btn-csv-import").on("click", async () => {
@@ -199,9 +258,17 @@ export class GMConsole extends Application {
     });
 
     // ── 拖放区域：接收侧边栏角色 ──────────────────────────────────
-    const drop = html.find(".gmc-drop-zone")[0];
-    drop.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
-    drop.addEventListener("drop",     this._onDropActor.bind(this));
+    zone.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+    zone.addEventListener("drop", async event => {
+      const actor = await this._onDropActor(event);
+      if (!actor) return;
+      this._search = search.value = "";
+      this._expanded.add(GMConsole._folderPath(actor) ?? "未分类");
+      const tile = [...zone.querySelectorAll(".gmc-actor-tile")].find(el => el.dataset.actorId === actor.id);
+      if (!tile) return this.render(false);
+      refresh();
+      tile.scrollIntoView({ block:"nearest" });
+    });
   }
 
   /* ─── 关闭时清理单例 ─────────────────────────────────────────── */
@@ -217,7 +284,7 @@ export class GMConsole extends Application {
     const actors = this._getSelectedActors();
     if (!actors.length) { ui.notifications.warn("没有选中角色。"); return; }
 
-    const o = this._lrOpts;
+    const o = { ...this._lrOpts };
     let count = 0;
 
     for (const actor of actors) {
@@ -225,7 +292,7 @@ export class GMConsole extends Application {
       const updates = {};
 
       if (o.hp)     updates["system.hp.value"]        = sys.hp.max;
-      if (o.sanity) updates["system.sanity.value"]     = 50;
+      if (o.sanity) updates["system.sanity.value"]     = 0;
       if (o.ap)     updates["system.ap.value"]         = 3;
       if (o.chaos) {
         updates["system.chaosThresholds"] =
@@ -246,8 +313,8 @@ export class GMConsole extends Application {
   /* ─── 经验分配 ───────────────────────────────────────────────────── */
 
   async _onAddXP() {
-    const amount = parseInt(this.element.find(".gmc-xp-input").val()) || 0;
-    if (amount <= 0) { ui.notifications.warn("请输入大于 0 的经验值。"); return; }
+    const amount = Number(this._xp);
+    if (!Number.isSafeInteger(amount) || amount <= 0) { ui.notifications.warn("请输入大于 0 的经验值。"); return; }
 
     const actors = this._getSelectedActors();
     if (!actors.length) { ui.notifications.warn("没有选中角色。"); return; }
@@ -271,8 +338,9 @@ export class GMConsole extends Application {
       ?? game.actors.get(raw.id);
     if (!actor || actor.type !== "character") return;
 
+    if (!game.actors.has(actor.id)) return;
     this._selectedIds.add(actor.id);
-    this.render(false);
+    return actor;
   }
 
   /* ─── 私有辅助 ───────────────────────────────────────────────────── */

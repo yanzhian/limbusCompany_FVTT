@@ -1,3 +1,7 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
+import { hideMissingBuffIcons } from "../helpers/buff-display.mjs";
+import { inventoryMenu } from "./inventory-ui.mjs";
 /**
  * merchant-sheet.mjs — 商人（网格版）
  *
@@ -19,6 +23,7 @@
  */
 
 import { buildItemTitleCard, toggleTitleCardLock } from "./item-sheet.mjs";
+import { settleQuote } from "../helpers/merchant-inventory.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { canPlace, autoPlace, buildPlacementGrid } from "../helpers/grid-layout.mjs";
 import { getBagItems, packBagGrid, BAG_COLS, BAG_ROWS } from "../helpers/bag-grid.mjs";
@@ -225,9 +230,11 @@ export class LimbusMerchantSheet extends ActorSheet {
           merchant, items: sess.items.slice(0, n),
         });
         const msg = sess.msgId ? game.messages.get(sess.msgId) : null;
-        if (msg) await msg.update({ content });
+        const lines = sess.items.slice(0,n).map(({kind,name,charName,price,qty}) => ({kind,name,charName,price,qty}));
+        const flags = { limbusCompany_FVTT: { merchantTrade: { id:merchant.id, lines } } };
+        if (msg) await msg.update({ content, flags });
         else {
-          const created = await ChatMessage.create({ content });
+          const created = await ChatMessage.create({ content, flags });
           sess.msgId = created?.id ?? null;
         }
         sess.rendered = n;
@@ -368,6 +375,7 @@ export class LimbusMerchantSheet extends ActorSheet {
 
   activateListeners(html) {
     super.activateListeners(html);
+    hideMissingBuffIcons(html[0]);
 
     const isGM = game.user.isGM;
 
@@ -426,6 +434,11 @@ export class LimbusMerchantSheet extends ActorSheet {
         ? `shop:${el.dataset.placementIdx}` : `bag:${el.dataset.itemId}`;
       this._sel.has(key) ? this._sel.delete(key) : this._sel.add(key);
       this.render(false);
+    });
+    html.find(".mc-tile").on("contextmenu", ev => {
+      const { side, itemUuid } = ev.currentTarget.dataset;
+      const item = (side === "shop" ? this.actor : this._myChar())?.items.get(itemUuid?.split(".").pop());
+      if (item) inventoryMenu(ev, item, { key: side, split: side === "shop" && !isGM ? false : undefined });
     });
     html.find(".mc-tile").on("dblclick", (ev) => {
       if (this._multi) return;
@@ -507,16 +520,18 @@ export class LimbusMerchantSheet extends ActorSheet {
 
   async _onTileHover(event) {
     this._closeTitleCard();
-    const uuid = event.currentTarget.dataset.itemUuid;
+    // 原生鼠标事件在 await 后会清空 currentTarget。重绘或移出时丢弃迟到的预览。
+    const tile = this._hoverTile = event.currentTarget;
+    const uuid = tile.dataset.itemUuid;
     const item = uuid ? await fromUuid(uuid).catch(() => null) : null;
-    if (!item) return;
+    if (!item || this._hoverTile !== tile || !tile.isConnected) return;
     const card = buildItemTitleCard(item);
     if (!card) return;
     // z-index 用 99998，与营地 / 战利品 / 角色卡的 Title 卡一致。
     // 原来是 200：Foundry 的窗口从 100 起跳、每次点击还会往上抬，
     // 开几扇窗之后商人卡自己就爬过 200，卡片于是被压在商人卡下面。
     // 右边放不下就翻到左边，免得贴着屏幕边缘被裁掉。
-    const r     = event.currentTarget.getBoundingClientRect();
+    const r     = tile.getBoundingClientRect();
     const cardW = 280;
     let left = r.right + 8;
     if (left + cardW > window.innerWidth - 8) left = Math.max(8, r.left - cardW - 8);
@@ -525,7 +540,7 @@ export class LimbusMerchantSheet extends ActorSheet {
     $("body").append(card);
     this._titleCard = card;
   }
-  _closeTitleCard() { this._titleCard?.remove?.(); this._titleCard = null; }
+  _closeTitleCard() { this._hoverTile = null; this._titleCard?.remove?.(); this._titleCard = null; }
   async close(options) { this._closeTitleCard(); return super.close(options); }
 
   /* ─── 拖放落点 ───────────────────────────────────────────────────────── */
@@ -706,7 +721,7 @@ export class LimbusMerchantSheet extends ActorSheet {
       </div>`;
 
     return new Promise(resolve => {
-      const dlg = new Dialog({
+      showSystemDialog({
         title: `${title}：${item.name}`,
         content,
         buttons: {
@@ -724,14 +739,12 @@ export class LimbusMerchantSheet extends ActorSheet {
             html.find(".mc-after").html(LimbusMerchantSheet.eyeHtml(purse - total));
             const bad = total > purse;
             html.find(".mc-total").css("color", bad ? "#E94745" : "");
-            // Foundry 的 Dialog 按钮带 data-button，别按 class 找
-            $(html).closest(".app").find('[data-button="ok"]').prop("disabled", bad);
+            html.closest(".app, .application").find('[data-button="ok"], button[data-action="ok"]').prop("disabled", bad);
           };
           html.find("[name=qty]").on("input", upd);
           upd();
         },
       });
-      dlg.render(true);
     });
   }
 
@@ -767,7 +780,7 @@ export class LimbusMerchantSheet extends ActorSheet {
         <span>${i.doc.name}${i.qty > 1 ? ` ×${i.qty}` : ""}</span>
         <b style="color:${color}">${i.unit * i.qty}</b></div>`).join("");
 
-    const ok = await Dialog.confirm({
+    const ok = await confirmAction({
       title: "一键买卖",
       content: `<div class="limbuscompany" style="font-size:.85rem;">
         ${buys.length  ? `<div style="color:#C9A84C;">买入</div>${rows(buys,  "#E5BA25")}` : ""}
@@ -807,7 +820,7 @@ export class LimbusMerchantSheet extends ActorSheet {
       <div class="form-group"><label>数量</label>
         <input type="number" name="qty" min="1" value="${item.system?.quantity ?? 1}"></div>` : "";
 
-    new Dialog({
+    showSystemDialog({
       title: `GM · ${item.name}`,
       content: `<form class="limbuscompany">
         <div class="form-group"><label>原价（眼）</label>
@@ -836,7 +849,7 @@ export class LimbusMerchantSheet extends ActorSheet {
         },
       },
       default: "save",
-    }).render(true);
+    });
   }
 
   /* ─── socket：玩家端只发消息，GM 端权威执行 ─────────────────────────── */
@@ -850,6 +863,24 @@ export class LimbusMerchantSheet extends ActorSheet {
     if (!game.user.isGM) return;
     if (msg?.type !== "merchantBuy" && msg?.type !== "merchantSell") return;
     if (!msg.merchantId) return;
+    if (msg.itemUuid) {
+      const user = game.users.get(msg.userId);
+      const gm = game.users.activeGM ?? game.users.find(u => u.isGM && u.active);
+      if (!user || (gm && gm.id !== game.user.id)) return;
+      return LimbusMerchantSheet._enqueue(msg.merchantId, async () => {
+        const merchant = game.actors.get(msg.merchantId);
+        const char = game.actors.get(msg.charId);
+        if (merchant?.type !== "merchant" || char?.type !== "character" ||
+            !char.testUserPermission(user, "OWNER")) return;
+        try {
+          const {name, img, unit} = await settleQuote(merchant, char, msg, LimbusMerchantSheet);
+          const kind = msg.type === "merchantBuy" ? "buy" : "sell";
+          LimbusMerchantSheet._scheduleTradeMsg(kind, merchant, char, name, img, unit, msg.qty);
+        } catch (error) {
+          LimbusMerchantSheet._fail(msg.userId, foundry.utils.escapeHTML(error.message));
+        }
+      });
+    }
     LimbusMerchantSheet._enqueue(msg.merchantId, () =>
       msg.type === "merchantBuy"
         ? LimbusMerchantSheet._gmBuy(msg)

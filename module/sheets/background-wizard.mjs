@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * background-wizard.mjs — 角色创建向导（背景 / 属性分配 / 恐慌卡 / 初始物品）
  *
@@ -127,7 +128,7 @@ export class BackgroundWizard extends Application {
     return all.filter((it) => {
       if (panicType && it.panicType && it.panicType !== panicType) return false;
       if (categoryFilter && categoryFilter.size && !categoryFilter.has(it.category)) return false;
-      if (term && !it.name.toLowerCase().includes(term) && !it.category.toLowerCase().includes(term)) return false;
+      if (term && ![it.name, it.category, it.subtitle].some(value => value?.toLowerCase().includes(term))) return false;
       return true;
     });
   }

@@ -1560,47 +1560,295 @@ select#chat-whisper-to {
 .dice-total.success { color: var(--gold-active); }
 .dice-total.failure { color: var(--red-danger); }
 
-/* ── v13 默认骰子卡可读性增强（公式条/骰面明细/总计框） ────────── */
-
-/* 公式条（顶部 "1d4"、"1d6 + 5"） */
-.chat-message .dice-roll .dice-formula {
-  background:    var(--bg-panel);
-  border:        1px solid var(--border-gold);
-  border-radius: 3px;
-  color:         var(--text-main);
-  text-shadow:   none;
+/* 聊天里的原生掷骰。只排列核心已经渲染的公式和结果，明细展开、盲骰遮罩由核心管理。 */
+.chat-message:has(.dice-roll) :is(.flavor-text, .dice-flavor) {
+  color: #d0ac7c;
+  font: 500 .8rem/1.45 var(--font-main);
+  text-shadow: none;
+  overflow-wrap: anywhere;
 }
 
-/* 骰面明细：部件公式（左上角 "1d4"）与部件小计 */
-.chat-message .dice-roll .dice-tooltip .part-formula {
-  color:       var(--text-sub);
-  background:  transparent;
+.chat-message .dice-roll {
+  --roll-cut: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  position: relative;
+  isolation: isolate;
+  margin: 4px 0 0;
+  padding: 1px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-main);
+}
+
+/* 切角只画在底板上，避免裁掉骰子插件附加的内容。 */
+.chat-message .dice-roll::before,
+.chat-message .dice-roll::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  clip-path: var(--roll-cut);
+  background: #876037;
+}
+.chat-message .dice-roll::after {
+  inset: 1px;
+  background: linear-gradient(105deg, #24190f, #100c09 65%);
+}
+.chat-message .dice-roll:is(:hover, :focus-within)::before { background: #e7b86d; }
+.chat-message .dice-roll .dice-flavor { padding: 4px 10px 0; }
+
+/* 兼容带 .dice-result 容器和直接渲染在 .dice-roll 下的两种排列。 */
+.chat-message :is(.dice-roll, .dice-roll .dice-result):not([hidden]):has(> .dice-formula):has(> .dice-total) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(46%);
+  align-items: stretch;
+  gap: 0;
+}
+.chat-message .dice-roll :is(.dice-formula, .dice-total) {
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   text-shadow: none;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.chat-message .dice-roll .dice-formula {
+  grid-area: 1 / 1;
+  position: relative;
+  align-content: center;
+  padding: 6px 16px 6px 2.375rem;
+  color: #edcda3;
+  font: 700 .98rem/1.35 var(--font-main);
+  text-align: left;
+}
+.chat-message .dice-roll .dice-formula::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: .55rem;
+  transform: translateY(-50%);
+  width: 1.32rem;
+  height: 1.5rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 26'%3E%3Cpath fill='%2338220f' stroke='%23edbd73' stroke-width='1.6' stroke-linejoin='round' d='M12 1 23 7v12l-11 6-11-6V7Z'/%3E%3Cpath fill='%239a6025' d='M12 1 9 6 1 7ZM23 7 19 18 9 6Z'/%3E%3Cpath stroke='%23edbd73' stroke-width='1.2' stroke-linejoin='round' fill='none' d='M1 7 9 6 23 7 19 18 23 19M12 1 9 6 4 18 1 7M1 19 4 18H19L9 6M4 18 12 25 19 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.chat-message .dice-roll:has(.dice-tooltip) .dice-formula::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border: solid #c39a62;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.chat-message .dice-roll:is(.expanded, [open], :has(.dice-result.expanded, .dice-tooltip.expanded)) .dice-formula::after {
+  transform: translateY(3px) rotate(225deg);
+}
+.chat-message .dice-roll .dice-total {
+  grid-area: 1 / 2;
+  align-content: center;
+  min-width: 4.65rem;
+  padding: 4px .65rem 4px 1.3rem;
+  background: linear-gradient(108deg, transparent 12px, #996733 12px 14px,
+    transparent 14px 17px, #493018 17px, #27190d);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  color: #ffc337;
+  font: 900 1.65rem/1.1 var(--font-main);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.chat-message .dice-roll .dice-total.failure { color: #ff7564; }
+
+/* 战斗追踪器的先攻与系统速度卡共用速度图标、浅绿色点数。 */
+.chat-message.lc-speed-roll .dice-roll::before { background: #597736; }
+.chat-message.lc-speed-roll .dice-roll::after { background: linear-gradient(105deg, #1a1e12, #0c0f09 65%); }
+.chat-message.lc-speed-roll .dice-roll:is(:hover, :focus-within)::before { background: #b0d860; }
+.chat-message.lc-speed-roll .dice-roll .dice-formula::before {
+  background-image: url("../assets/icons/Base_icon/Speed.webp");
+  filter: sepia(1) hue-rotate(32deg) saturate(1.5) brightness(1.55);
+}
+.chat-message.lc-speed-roll .dice-roll .dice-formula::after { border-color: #93ae65; }
+.chat-message.lc-speed-roll .dice-roll .dice-total {
+  min-width: 5.5rem;
+  color: #b0d860;
+  background: linear-gradient(108deg, transparent 12px, #65863e 12px 14px,
+    transparent 14px 17px, #2c4119 17px, #18250e);
+}
+.chat-message.lc-speed-roll .dice-roll .dice-total::before {
+  content: "速度";
+  margin-right: .36rem;
+  color: #b4c991;
+  font: 600 .72rem/1.1 var(--font-main);
+  vertical-align: .18rem;
+}
+.chat-message.lc-speed-roll .dice-roll .dice-tooltip .part-total { color: #b0d860; }
+
+/* 先攻榜和整轮战报共用一张绿卡。合并只影响显示，不改动各自的聊天文档。 */
+.chat-message > lc-initiative-group,
+.chat-message:has(> lc-initiative-group[data-mode="member"]),
+.chat-message:has(> lc-initiative-group[data-mode="summary"]) > :not(lc-initiative-group) {
+  display: none !important;
+}
+.chat-message > lc-initiative-group[data-mode="summary"] {
+  display: block !important;
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.chat-message .message-content:has(.lc-speed-card) { padding: 0; }
+.chat-message .lc-speed-card {
+  --speed-cut: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  background: #597736;
+  padding: 1px;
+  clip-path: var(--speed-cut);
+  color: #edcda3;
+  font: 600 .87rem/1.35 var(--font-main);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.chat-message .lc-speed-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: linear-gradient(105deg, #273619, #151e0e);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  font-size: .72rem;
+  color: #a9ba8e;
+}
+.chat-message .lc-speed-heading::before {
+  content: "";
+  width: 19px;
+  height: 20px;
+  background: url("../assets/icons/Base_icon/Speed.webp") center / contain no-repeat;
+  filter: sepia(1) hue-rotate(32deg) saturate(1.5) brightness(1.55);
+}
+.chat-message .lc-speed-heading b { color: #b0d860; font-size: .92rem; }
+.chat-message .lc-speed-round { margin-left: auto; color: #edcda3; font-size: .8rem; }
+.chat-message .lc-speed-row {
+  display: grid;
+  grid-template-columns: 1.15em 27px minmax(0, 1fr) minmax(0, 26%) minmax(3.1rem, auto);
+  gap: 6px;
+  align-items: center;
+  padding-left: 5px;
+  border-top: 1px solid #394525;
+  background: linear-gradient(105deg, #1a1e12, #0c0f09 65%);
+}
+.chat-message .lc-speed-rank { color: #a1af81; font-size: .74rem; text-align: center; }
+.chat-message .lc-speed-row :is(img,.lc-speed-face) {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid #698843;
+  border-radius: 50%;
+  background: #202916;
+  object-fit: cover;
+  font-size: .78rem;
+}
+.chat-message .lc-speed-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-message .lc-speed-range {
+  color: #c0b08f;
+  font-size: .78rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.chat-message .lc-speed-row strong {
+  align-self: stretch;
+  align-content: center;
+  padding: 5px 9px 5px 16px;
+  background: linear-gradient(108deg, transparent 9px, #65863e 9px 10px, transparent 10px 13px, #2c4119 13px, #18250e);
+  color: #b0d860;
+  font-size: 1.23rem;
+  text-align: center;
+}
+.chat-message .lc-speed-board:last-child .lc-speed-row:last-child,
+.chat-message .lc-speed-effects {
+  clip-path: polygon(0 0,100% 0,100% 100%,8px 100%,0 calc(100% - 8px));
+}
+.chat-message .lc-speed-effects {
+  padding: 5px 10px 7px;
+  border-top: 1px solid #465730;
+  background: #101309;
+}
+.chat-message .lc-speed-effects .limbus-detail-toggle-row {
+  min-height: 26px;
+  margin: 0 !important;
+}
+.chat-message .lc-speed-effects .limbus-detail-toggle { font-size: .76rem !important; }
+.chat-message .lc-speed-effects .limbus-detail-toggle-row:hover .limbus-detail-toggle { color: #ffdb77 !important; }
+.chat-message .lc-speed-effects .limbus-detail-section { overflow-wrap: anywhere; }
+.chat-message .lc-speed-effects .lc-trig-g:not(:has(> .k)) > .v { padding-left: 0; }
+.chat-message .lc-speed-effects .lc-trig-g .v .src {
+  display: inline-block;
+  max-width: 100%;
+  font-size: .7rem;
+  color: #a5987a;
+}
+@container (max-width: 240px) {
+  .chat-message .lc-speed-row { gap: 3px; padding-left: 2px; grid-template-columns: 1em 22px minmax(0,1fr) 23% minmax(2.6rem,auto); }
+  .chat-message .lc-speed-row :is(img,.lc-speed-face) { width: 22px; height: 22px; }
+  .chat-message .lc-speed-heading { padding-inline: 6px; gap: 4px; }
+  .chat-message .lc-speed-row strong { padding-inline: 13px 4px; }
+}
+
+/* 不覆盖 .dice-tooltip 的 display、折叠高度和动画。 */
+.chat-message .dice-roll :is(.dice-tooltip, .dice-flavor) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.chat-message .dice-roll .dice-tooltip .part-header {
+  color: #edcda3;
+  background: #100c09;
+  border-block: 1px solid #563a21;
+  font: 600 .78rem/1.4 var(--font-main);
+}
+.chat-message .dice-roll .dice-tooltip :is(.part-formula, .part-total) {
+  color: inherit;
+  background: none;
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
+  overflow-wrap: anywhere;
 }
 .chat-message .dice-roll .dice-tooltip .part-total {
-  color:       var(--gold-active);
-  background:  var(--bg-panel);
-  border:      1px solid var(--border-gold);
+  margin-left: auto;
+  color: #ffc357;
+}
+.chat-message .dice-roll .dice-tooltip .dice-rolls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 7px 9px;
+}
+.chat-message .dice-roll .dice-tooltip .dice-rolls .roll {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 1.6rem;
+  height: auto;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid #795432;
+  background: #322113;
+  color: #ffdfb0;
+  font: 700 .85rem/1.6rem var(--font-main);
+  text-align: center;
   text-shadow: none;
 }
-
-/* 单个骰子图标与点数：黑色骰面在暗底上不可见 → 提亮为金铜色 */
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll {
-  color:       var(--text-main);
-  text-shadow: 0 0 2px rgba(0, 0, 0, .8);
-  filter:      invert(0.82) sepia(0.35) saturate(2.2) hue-rotate(-18deg) brightness(1.05);
-}
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll.max { filter: invert(0.82) sepia(0.6) saturate(3) hue-rotate(-25deg) brightness(1.25); }
-.chat-message .dice-roll .dice-tooltip .dice-rolls .roll.min { filter: invert(0.5) sepia(0.8) saturate(4) hue-rotate(-50deg) brightness(0.9); }
-
-/* 总计框（底部大数字）：核心样式黑底黑字 → 面板底 + 金字 */
-.chat-message .dice-roll .dice-total {
-  background:    var(--bg-panel);
-  border:        1px solid var(--border-gold);
-  border-radius: 3px;
-  color:         var(--gold-active);
-  text-shadow:   none;
-}
+.chat-message .dice-roll .dice-tooltip .roll.max { border-color: #d49d44; color: #ffd061; }
+.chat-message .dice-roll .dice-tooltip .roll.min { border-color: #a44b3a; color: #ff8773; }
+.chat-message .dice-roll .dice-tooltip .roll.discarded { opacity: .55; text-decoration: line-through; }
 
 /* ─── §2-F  对话框（.dialog） ──────────────────────────────── */
 
@@ -2013,32 +2261,22 @@ prose-mirror {
 
 /* ─── §2-L  Players 列表（左下角） ─────────────────────────── */
 
+/* V14 的外层比实际玩家名单窄。底色交给原生内层，保留右键菜单和连接信息。 */
 #players {
-  background: var(--bg-darkest);
-  border-top: 1px solid var(--border-gold);
-  font-family: var(--font-main);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
-
-#players h3 {
-  color: var(--text-sub);
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 4px 6px 2px;
-  border-bottom: 1px solid rgba(95, 62, 33, 0.4);
-}
-
-#players .player {
-  color: var(--text-main);
-  font-size: 0.75rem;
-  padding: 2px 6px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-#players .player .player-active {
-  color: #4CAF50;
+.lc-native-players.lc-players-folded { display: none !important; }
+.lc-native-players:not(.lc-players-folded) {
+  position: fixed !important;
+  inset: auto auto var(--lc-players-bottom) var(--lc-players-left) !important;
+  width: max-content !important;
+  min-width: min(220px, 92vw);
+  max-width: min(340px, 92vw);
+  max-height: calc(100dvh - var(--lc-players-bottom) - 12px);
+  overflow-y: auto;
+  pointer-events: auto;
 }
 
 /* ─── §2-M  地图工具栏 & 场景控件（左侧工具栏） ─────────────── */
@@ -2703,7 +2941,7 @@ body.game .limbuscompany.app img {
 .limbuscompany .hp-fill,
 .limbuscompany .resource-bar-fill.hp-fill     { background: linear-gradient(90deg, #C62828, #E53935) !important; }
 .limbuscompany .sanity-fill,
-.limbuscompany .resource-bar-fill.sanity-fill { background: linear-gradient(90deg, #1565C0, #64B5F6) !important; }
+.limbuscompany .resource-bar-fill.sanity-fill { background: var(--san-color, #716f73) !important; }
 .limbuscompany .sanity-panic .sanity-fill,
 .limbuscompany .sanity-panic .resource-bar-fill.sanity-fill { background: var(--red-danger) !important; }
 
@@ -3489,8 +3727,7 @@ body.game .limbuscompany.app img {
 .limbuscompany .buff-empty { font-size: .72rem; color: var(--text-dim); padding: 6px 4px; font-style: italic; }
 
 /* 下回合生效的 BUFF：半透明显示 */
-.limbuscompany .buff-row--next-turn { opacity: 0.4; }
-.limbuscompany .buff-row--next-turn:hover { opacity: 0.7; }
+.limbuscompany .buff-row--next-turn { opacity: 0.5; }
 
 /* 下回合标记徽章 */
 .limbuscompany .buff-next-turn-badge {
@@ -4903,124 +5140,6 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   font-weight: bold;
 }
 
-/* ─── §3-P  Activity 编辑器对话框内联表单 ──────────────────────── */
-
-/* ── Activity 编辑器 V2 ────────────────────────────────────────────── */
-
-.ae-dialog .window-content { padding: 0; background: #0D0A06; }
-
-.ae-v2 { font-family: var(--font-main); color: var(--text-main); }
-
-.ae-v2 .ae-title-bar {
-  background: #1A1208; color: var(--text-gold);
-  font-size: 1rem; font-weight: bold; letter-spacing: .06em;
-  padding: 8px 14px;
-}
-.ae-v2 .ae-gold-line { height: 1px; background: var(--border-gold); margin: 0 0 4px; }
-
-.ae-v2 .ae-body {
-  padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 6px;
-  /* 不再自带滚动条：由对话框窗口统一滚动，避免出现内外两条 */
-}
-
-/* 名称行 */
-.ae-v2 .ae-field-row { display: flex; align-items: center; gap: 8px; }
-.ae-v2 .ae-label { font-size: .72rem; color: var(--text-sub); white-space: nowrap; }
-.ae-v2 .ae-input {
-  flex: 1; background: var(--bg-panel); border: 1px solid #5A4A30;
-  color: var(--text-main); border-radius: 2px; padding: 3px 6px; font-size: .8rem;
-}
-.ae-v2 .ae-input-sm {
-  width: 120px; background: var(--bg-panel); border: 1px solid #5A4A30;
-  color: var(--text-main); border-radius: 2px; padding: 2px 4px;
-  font-size: .75rem; text-align: center;
-}
-.ae-v2 .ae-select {
-  background: var(--bg-panel); border: 1px solid #5A4A30;
-  color: var(--text-main); border-radius: 2px; padding: 3px 6px;
-  font-size: .8rem; font-family: var(--font-main);
-}
-.ae-v2 .ae-sel {
-  background: var(--bg-panel); border: 1px solid #5A4A30;
-  color: var(--text-main); border-radius: 2px; padding: 2px 4px;
-  font-size: .73rem; font-family: var(--font-main);
-}
-
-/* 分区 */
-.ae-v2 .ae-section {
-  border: 1px solid #3A2E1A; border-radius: 3px; padding: 5px 8px 6px;
-  background: #120E07;
-}
-.ae-v2 .ae-section-hd {
-  display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
-}
-.ae-v2 .ae-section-num {
-  font-size: .7rem; color: var(--text-gold); font-weight: bold;
-}
-.ae-v2 .ae-section-title {
-  font-size: .78rem; color: #C9B887; font-weight: bold; flex: 1;
-}
-.ae-v2 .ae-add-btn {
-  background: #3A2E1A; color: var(--text-gold); border: 1px solid #5A4A30;
-  border-radius: 2px; padding: 1px 8px; font-size: .8rem; cursor: pointer;
-  max-width: 400px;
-}
-.ae-v2 .ae-add-btn:hover { background: #5A3E18; }
-
-/* 行（条件/消耗/效果） */
-.ae-v2 .ae-row {
-  background: #0D0A06; border: 1px solid #2A1E0A; border-radius: 2px;
-  padding: 4px 6px; margin-top: 4px;
-}
-.ae-v2 .ae-row-hd {
-  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
-}
-.ae-v2 .ae-row-num { font-size: .68rem; color: var(--text-sub); flex: 1; }
-.ae-v2 .ae-del-btn {
-  background: #5A1A1A; color: #FF9A9A; border: none;
-  border-radius: 2px; padding: 0 6px; font-size: .8rem; cursor: pointer; line-height: 1.4;
-  max-width: 60px;
-}
-.ae-v2 .ae-del-btn:hover { background: #8B2222; }
-
-.ae-v2 .ae-row-fields {
-  display: flex; flex-direction: column; align-items: stretch; gap: 3px;
-  font-size: .72rem;
-}
-
-/* 行内一条：类型 / 目标+标签+在场+至多 / 其余字段，各占一行，能横着排就横着排 */
-.ae-v2 .ae-line {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
-  min-width: 0;
-}
-/* 该行没有任何可见内容时（如目标区被隐藏）不占高度 */
-.ae-v2 .ae-line:empty { display: none; }
-/* 分区壳子保持默认显示（jQuery 的显隐切换依赖它），
-   壳子内部的字段用小间距横排 */
-.ae-v2 .ae-line > span > * { margin-right: 3px; }
-/* 文本框不再抢占整行宽度 */
-.ae-v2 .ae-line .ae-input { flex: 0 1 auto; }
-.ae-v2 .ae-row-fields label {
-  color: var(--text-sub); font-size: .68rem; white-space: nowrap;
-}
-.ae-v2 .ae-eff-buff-sec, .ae-v2 .ae-eff-val-sec {
-  display: contents;  /* inline span acts as transparent wrapper */
-}
-
-/* 次数限制 */
-.ae-v2 .ae-limit-body {
-  display: flex; align-items: center; gap: 8px; margin-top: 4px;
-}
-
-/* 旧版 Dialog 样式（保留兼容） */
-.limbuscompany .activity-editor-dialog .form-group { margin-bottom: 8px; }
-.limbuscompany .activity-editor-dialog label { display: block; font-size: .72rem; color: var(--text-sub); margin-bottom: 2px; }
-.limbuscompany .activity-editor-dialog input,
-.limbuscompany .activity-editor-dialog select {
-  width: 100%; background: var(--bg-panel); border: 1px solid var(--border-gold);
-  color: var(--text-main); font-family: var(--font-main); font-size: .78rem;
-  border-radius: 2px; padding: 3px 6px;
-}
 .limbuscompany .inline-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .limbuscompany .inline-row label { display: inline; }
 .limbuscompany .inline-row input { width: 120px !important; }
@@ -5052,125 +5171,6 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   margin-bottom: 8px;
 }
 .limbuscompany .clash-formula { color: var(--text-sub); }
-
-/* ============================================================
-   §3-R  鉴定弹窗（新版）— limbus-check-dialog-window
-   ============================================================ */
-
-/* 弹窗窗口整体尺寸 */
-.limbus-check-dialog-window {
-  min-width: 380px !important;
-}
-
-/* 弹窗内容区：清除 Foundry 默认 padding */
-.limbus-check-dialog-window .window-content {
-  padding: 0;
-  background: linear-gradient(180deg, #1A1410 0%, #0E0B08 100%);
-}
-
-/* 弹窗内容容器 */
-.limbus-check-dialog {
-  padding: 16px 16px 4px;
-  font-family: var(--font-main);
-  color: var(--text-main);
-}
-
-/* 各区块间距 */
-.limbus-check-dialog .check-section {
-  margin-bottom: 14px;
-}
-
-/* 区块标签 */
-.limbus-check-dialog .check-section-label {
-  font-size: 0.78rem;
-  color: var(--text-sub);
-  margin-bottom: 7px;
-  letter-spacing: 0.04em;
-}
-
-/* ── 难度硬币行 ── */
-.limbus-difficulty-coins-row {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  flex-wrap: nowrap;
-}
-
-/* 单枚难度硬币 */
-.limbus-difficulty-coin {
-  width: 34px;
-  height: 34px;
-  cursor: pointer;
-  object-fit: contain;
-  border-radius: 2px;
-  transition: transform 0.12s, filter 0.12s;
-  flex-shrink: 0;
-}
-
-/* 反面（暗色）硬币：叠加灰暗滤镜 */
-.limbus-difficulty-coin.tails {
-  filter: brightness(0.38) saturate(0.5);
-}
-
-.limbus-difficulty-coin:hover {
-  transform: scale(1.18);
-  filter: brightness(1.1);
-}
-
-.limbus-difficulty-coin.heads:hover {
-  filter: brightness(1.18) drop-shadow(0 0 4px #E5BA25);
-}
-
-/* ── 加值修正输入框 ── */
-.limbus-check-bonus-input {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.05) !important;
-  border: 1px solid #5F3E22 !important;
-  color: var(--text-main) !important;
-  font-family: var(--font-main);
-  font-size: 0.85rem;
-  padding: 8px 12px !important;
-  border-radius: 3px;
-  box-sizing: border-box;
-}
-
-.limbus-check-bonus-input::placeholder {
-  color: var(--text-dim);
-  font-style: italic;
-}
-
-.limbus-check-bonus-input:focus {
-  outline: none;
-  border-color: var(--gold-mid) !important;
-}
-
-/* ── 鉴定按钮（覆盖 Dialog 默认按钮样式）── */
-.limbus-check-dialog-window .dialog-buttons {
-  padding: 0 16px 16px;
-  margin: 0;
-  background: transparent;
-  border: none;
-  gap: 0;
-}
-
-.limbus-check-dialog-window .dialog-button {
-  background: #5F3E22 !important;
-  color: #E8C9A2 !important;
-  border: 1px solid #7A5030 !important;
-  font-family: var(--font-main);
-  font-size: 1rem !important;
-  font-weight: bold;
-  padding: 10px 0 !important;
-  width: 100%;
-  border-radius: 3px;
-  cursor: pointer;
-  letter-spacing: 0.12em;
-  transition: background 0.15s;
-}
-
-.limbus-check-dialog-window .dialog-button:hover {
-  background: #7A5030 !important;
-}
 
 /* ============================================================
    §3-S  鉴定聊天框（新版）— limbus-check-card
@@ -5320,13 +5320,6 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
    对抗系统（clash）——  v2 弹窗 / 聊天框 / 技能选择器
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ── 通用发起/进行对抗弹窗内容区 ── */
-.limbuscompany .clash-dialog-v2 {
-  padding: 8px 4px 4px;
-  font-family: var(--font-main);
-  color: var(--text-main);
-}
-
 /* ── 聊天框卡片基础 ── */
 .limbus-clash-card {
   background: linear-gradient(180deg, #1A1510 0%, #141008 100%);
@@ -5437,12 +5430,6 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   transition:  color .15s, transform .15s;
 }
 .clash-pick-expand-btn:hover { color: #C9A84C; transform: translateY(1px); }
-
-/* ── Dialog 按钮尺寸（override foundry default） ── */
-.dialog .dialog-button.clash,
-.dialog .dialog-button.perform {
-  flex: 1;
-}
 
 /* ============================================================
    §3-T  物品 / 技能 发送聊天框卡片 — limbus-item-chat-card
@@ -6569,7 +6556,7 @@ body.cg-dragging-active .limbuscompany .cg-item-tile:hover {
   width:           calc(var(--hex-size) * 0.26);
   height:          calc(var(--hex-size) * 0.26);
   border-radius:   50%;
-  /* 底色/描边由模板按理智值内联写入（见 _sanityColors），此处仅作兜底 */
+  /* 底色/描边由模板按理智值内联写入（见 sanityColors），此处仅作兜底 */
   background:      #6A6A6A;
   border:          2px solid #414141;
   box-sizing:      border-box;
@@ -7009,9 +6996,10 @@ input.item-piles-quantity {
   overflow:  auto;
   padding:   8px;
 }
+.limbuscompany .tab-items-inner { --cell: 44px; --bag-gap: 2px; }
 .limbuscompany .cg-wrap.bag-cg {
-  --cg-cell: 44px;
-  --cg-gap:  2px;
+  --cg-cell: var(--cell, 44px);
+  --cg-gap: var(--bag-gap, 2px);
 }
 .item-view-toggle.active {
   color: var(--gold-active);
@@ -7457,459 +7445,6 @@ input.item-piles-quantity {
   padding:    6px 10px;
   font-size:  0.85rem;
   line-height:1.5;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   GM 控制台（#gm-console）
-   ═══════════════════════════════════════════════════════════════ */
-
-#gm-console .window-content {
-  padding:    0;
-  overflow-y: auto;
-  background: var(--bg-darkest);
-}
-
-.gmc-body {
-  display:        flex;
-  flex-direction: column;
-  gap:            0;
-}
-
-/* ── 通用 section ───────────────────────────────────────────── */
-.gmc-section {
-  padding:       10px 14px 12px;
-  border-bottom: 1px solid #2A1E12;
-}
-.gmc-section:last-child { border-bottom: none; }
-
-.gmc-section-header {
-  display:     flex;
-  align-items: center;
-  gap:         8px;
-  margin-bottom: 8px;
-}
-
-.gmc-section-title {
-  font-size:   0.92rem;
-  font-weight: bold;
-  color:       var(--gold-active);
-  flex:        1;
-}
-
-.gmc-selected-count {
-  font-size: 0.75rem;
-  color:     var(--text-sub);
-}
-
-.gmc-text-btn {
-  padding:      1px 7px;
-  font-size:    0.75rem;
-  background:   transparent;
-  border:       1px solid #3B2412;
-  border-radius:2px;
-  color:        var(--text-sub);
-  cursor:       pointer;
-  transition:   color 0.15s, border-color 0.15s;
-}
-.gmc-text-btn:hover {
-  color:        var(--gold-active);
-  border-color: var(--gold-active);
-}
-
-/* ── 角色拖放区 ─────────────────────────────────────────────── */
-.gmc-drop-zone {
-  display:       flex;
-  flex-wrap:     wrap;
-  gap:           6px;
-  min-height:    58px;
-  padding:       6px;
-  background:    rgba(255,255,255,0.02);
-  border:        1px dashed #3B2412;
-  border-radius: 3px;
-}
-
-.gmc-empty-hint {
-  font-size: 0.75rem;
-  color:     var(--text-dim);
-  align-self:center;
-  padding:   4px;
-}
-
-.gmc-actor-tile {
-  position:      relative;
-  display:       flex;
-  flex-direction:column;
-  align-items:   center;
-  width:         52px;
-  cursor:        pointer;
-  opacity:       0.4;
-  transition:    opacity 0.15s, outline 0.15s;
-  border-radius: 3px;
-  padding:       2px;
-}
-.gmc-actor-tile:hover          { opacity: 0.75; }
-.gmc-actor-tile.gmc-actor-selected {
-  opacity: 1;
-  outline: 2px solid var(--gold-active);
-}
-
-.gmc-actor-img {
-  width:         44px;
-  height:        44px;
-  object-fit:    cover;
-  border-radius: 2px;
-  border:        1px solid #3B2412;
-}
-
-.gmc-actor-check {
-  position:    absolute;
-  top:         1px;
-  right:       1px;
-  font-size:   0.65rem;
-  background:  var(--gold-active);
-  color:       var(--bg-darkest);
-  width:       14px;
-  height:      14px;
-  border-radius:50%;
-  display:     flex;
-  align-items: center;
-  justify-content:center;
-  font-weight: bold;
-}
-
-.gmc-actor-name {
-  font-size:     0.63rem;
-  color:         var(--text-sub);
-  text-align:    center;
-  white-space:   nowrap;
-  overflow:      hidden;
-  text-overflow: ellipsis;
-  max-width:     50px;
-  margin-top:    2px;
-}
-
-/* ── 长休勾选项 ─────────────────────────────────────────────── */
-.gmc-lr-options {
-  display:        flex;
-  flex-wrap:      wrap;
-  gap:            4px 16px;
-  margin-bottom:  10px;
-}
-
-.gmc-cb-label {
-  display:     flex;
-  align-items: center;
-  gap:         5px;
-  font-size:   0.82rem;
-  color:       var(--text-main);
-  cursor:      pointer;
-  user-select: none;
-}
-.gmc-cb-label input[type="checkbox"] {
-  accent-color: var(--gold-active);
-  width:  13px;
-  height: 13px;
-}
-
-/* ── 主操作按钮 ─────────────────────────────────────────────── */
-.gmc-btn {
-  padding:      4px 18px;
-  font-size:    0.85rem;
-  background:   var(--bg-title-bar);
-  border:       1px solid #5A3A18;
-  border-radius:2px;
-  color:        var(--text-main);
-  cursor:       pointer;
-  transition:   background 0.15s, border-color 0.15s;
-}
-.gmc-btn:hover {
-  background:   var(--gold-mid);
-  border-color: var(--gold-active);
-  color:        var(--bg-darkest);
-}
-
-/* ── 经验分配行 ─────────────────────────────────────────────── */
-.gmc-xp-row {
-  display:        flex;
-  flex-direction: column;
-  gap:            6px;
-}
-
-.gmc-xp-label {
-  font-size: 0.82rem;
-  color:     var(--text-sub);
-}
-
-.gmc-xp-controls {
-  display:     flex;
-  align-items: center;
-  gap:         8px;
-}
-
-.gmc-xp-input {
-  width:        90px;
-  padding:      3px 6px;
-  font-size:    0.9rem;
-  background:   transparent;
-  border:       1px solid #3B2412;
-  border-radius:2px;
-  color:        var(--text-main);
-  text-align:   center;
-}
-.gmc-xp-input:focus {
-  outline:      none;
-  border-color: var(--gold-active);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   小队 HUD  (.limbus-squad-hud)
-   两支队伍各一个固定悬浮面板，显示成员 HP / 理智 / AP / BUFF
-═══════════════════════════════════════════════════════════════════════════ */
-
-.limbus-squad-hud {
-  position:       fixed;
-  z-index:        95;
-  min-width:      210px;
-  max-width:      240px;
-  background:     rgba(10, 7, 3, 0.88);
-  border:         1px solid rgba(90, 58, 26, 0.55);
-  border-radius:  5px;
-  box-shadow:     0 4px 18px rgba(0,0,0,0.7);
-  user-select:    none;
-  pointer-events: auto;
-  font-family:    var(--font-primary, sans-serif);
-}
-
-/* ── 标题栏 ─────────────────────────────────────────────────────────────── */
-
-.squad-header {
-  display:        flex;
-  align-items:    center;
-  padding:        5px 8px;
-  background:     rgba(30, 18, 8, 0.9);
-  border-bottom:  1px solid rgba(90, 58, 26, 0.45);
-  border-radius:  5px 5px 0 0;
-  cursor:         grab;
-}
-.squad-header:active { cursor: grabbing; }
-
-.squad-title {
-  font-size:      12px;
-  font-weight:    bold;
-  color:          var(--gold-active, #E5BA25);
-  letter-spacing: 1px;
-}
-
-/* ── 成员列表容器 ──────────────────────────────────────────────────────── */
-
-.squad-members {
-  display:        flex;
-  flex-direction: column;
-  gap:            1px;
-  padding:        4px;
-}
-
-/* ── 单个成员卡片 ──────────────────────────────────────────────────────── */
-
-.squad-member {
-  display:        flex;
-  flex-direction: column;
-  gap:            3px;
-  padding:        4px;
-  border-radius:  3px;
-  background:     rgba(20, 14, 8, 0.6);
-  border:         1px solid rgba(60, 40, 18, 0.4);
-}
-.squad-member:hover {
-  border-color: rgba(200, 158, 112, 0.3);
-}
-
-/* ── 主行（头像 + 状态） ───────────────────────────────────────────────── */
-
-.squad-main-row {
-  display:     flex;
-  align-items: stretch;
-  gap:         7px;
-}
-
-/* 头像 60×60 */
-.squad-avatar {
-  width:         60px;
-  height:        60px;
-  object-fit:    cover;
-  border-radius: 3px;
-  border:        1px solid rgba(90, 58, 26, 0.5);
-  flex-shrink:   0;
-}
-
-/* ── 右侧状态区 ────────────────────────────────────────────────────────── */
-
-.squad-stats {
-  display:        flex;
-  flex-direction: column;
-  justify-content: center;
-  gap:            5px;
-  flex:           1;
-  min-width:      0;
-}
-
-/* 单行状态（HP行 / 理智行） */
-.squad-stat-row {
-  display:     flex;
-  align-items: center;
-  gap:         4px;
-}
-
-.squad-stat-label {
-  font-size:   9px;
-  color:       var(--text-dim, #786455);
-  flex-shrink: 0;
-  width:       22px;
-  text-align:  right;
-}
-
-/* 进度条轨道 */
-.squad-bar-track {
-  flex:          1;
-  height:        8px;
-  background:    rgba(255,255,255,0.07);
-  border-radius: 2px;
-  overflow:      hidden;
-  min-width:     0;
-}
-
-/* 进度条填充 */
-.squad-bar {
-  height:        100%;
-  border-radius: 2px;
-  transition:    width 0.25s ease;
-}
-
-/* HP 颜色阶段 */
-.squad-bar--hp-high  { background: #4CAF50; }
-.squad-bar--hp-mid   { background: #E5BA25; }
-.squad-bar--hp-low   { background: #E84444; }
-
-/* 理智颜色 */
-.squad-bar--san-normal { background: #4A9FCC; }
-.squad-bar--san-low    { background: #CC7A4A; }
-.squad-bar--san-panic  { background: #8B2BE2; }
-
-.squad-stat-val {
-  font-size:   10px;
-  font-weight: bold;
-  color:       var(--text-main, #ECE4D6);
-  flex-shrink: 0;
-  min-width:   26px;
-  text-align:  right;
-}
-.squad-stat-max {
-  font-size:  9px;
-  color:      var(--text-dim, #786455);
-  font-weight: normal;
-}
-.squad-san-val {
-  min-width: 20px;
-}
-
-/* 移除按钮 */
-.squad-remove-btn {
-  background:    transparent;
-  border:        none;
-  color:         #786455;
-  font-size:     9px;
-  line-height:   1;
-  padding:       1px 3px;
-  cursor:        pointer;
-  border-radius: 2px;
-  flex-shrink:   0;
-  transition:    color 0.15s, background 0.15s;
-}
-.squad-remove-btn:hover {
-  color:      #E84444;
-  background: rgba(232, 68, 68, 0.15);
-}
-
-/* AP 硬币（小号，紧凑） */
-.squad-ap-coins {
-  display:     flex;
-  gap:         2px;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.squad-ap-coin {
-  width:         8px;
-  height:        8px;
-  border-radius: 50%;
-  background:    rgba(255,255,255,0.12);
-  border:        1px solid rgba(200, 158, 112, 0.3);
-  flex-shrink:   0;
-  transition:    background 0.15s, border-color 0.15s;
-}
-.squad-ap-coin--on {
-  background:   var(--gold-active, #E5BA25);
-  border-color: var(--gold-active, #E5BA25);
-  box-shadow:   0 0 4px rgba(229, 186, 37, 0.6);
-}
-
-/* ── BUFF 状态栏 ────────────────────────────────────────────────────────── */
-
-.squad-buff-bar {
-  display:   flex;
-  flex-wrap: wrap;
-  gap:       2px;
-  padding:   0 2px 2px;
-}
-
-/* 单个 BUFF 格 32×32，复用 qa-buff-slot 样式 */
-.squad-buff-slot {
-  width:         32px;
-  height:        32px;
-  background:    #201E1B;
-  border:        1px solid #2A2520;
-  border-radius: 2px;
-  position:      relative;
-  overflow:      visible;
-  cursor:        default;
-  flex-shrink:   0;
-  transition:    border-color 0.15s;
-}
-.squad-buff-slot:hover { border-color: #E5BA25; }
-
-.squad-buff-icon {
-  width:         24px;
-  height:        24px;
-  position:      absolute;
-  top:           50%;
-  left:          50%;
-  transform:     translate(-50%, -50%);
-  object-fit:    cover;
-  pointer-events: none;
-}
-
-.squad-buff-intensity,
-.squad-buff-stacks {
-  position:    absolute;
-  bottom:      0;
-  font-size:   9px;
-  color:       #ECE4D6;
-  line-height: 1;
-  background:  rgba(0,0,0,0.6);
-  padding:     0 1px;
-  pointer-events: none;
-}
-.squad-buff-intensity { left:  0; border-radius: 0 2px 0 2px; }
-.squad-buff-stacks    { right: 0; border-radius: 2px 0 2px 0; }
-
-/* ── 空队伍提示 ────────────────────────────────────────────────────────── */
-
-.squad-empty {
-  padding:    12px 8px;
-  font-size:  11px;
-  color:      var(--text-dim, #786455);
-  text-align: center;
-  font-style: italic;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -8361,21 +7896,6 @@ input.item-piles-quantity {
   width: calc(100% - 20px);
 }
 
-/* ═══ Activity 编辑器：随机BUFF池 ═══════════════════════════════════ */
-.ae-eff-random-sec {
-  display: contents;
-}
-.ae-pool-list {
-  width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 4px;
-}
-.ae-pool-row {
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-}
-.ae-pool-row .ae-sel { flex: 1; min-width: 90px; }
-.ae-pool-row label { font-size: .72rem; color: var(--text-dim, #8a7a6a); white-space: nowrap; }
-.ae-pool-row .ae-input-sm { width: 46px; }
-.ae-pool-row .ae-del-btn { flex-shrink: 0; }
-
 /* ═══ 背景创建向导（background-wizard） ═══ */
 .background-wizard .window-content { padding: 0; background: #1c140c; }
 .bgw-root { display: flex; flex-direction: column; height: 100%; padding: 10px 14px; box-sizing: border-box; color: #C9B79C; }
@@ -8545,6 +8065,25 @@ input.item-piles-quantity {
 .desc-buff-chip {
   color: #E5B681; cursor: help; font-weight: bold;
 }
+/* FVTT 的通用图片样式可能将 img 设为块级。图标和名称作为一个行内整体换行。 */
+.desc-buff-chip:has(> .desc-buff-icon) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.desc-buff-chip > img.desc-buff-icon {
+  flex: none;
+  width: 1.35em;
+  height: 1.35em;
+  margin: 0 .2em 0 .08em;
+  object-fit: contain;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+img[data-buff-icon][hidden] { display: none !important; }
 .desc-buff-chip:hover { color: #C58C4E; text-decoration: underline; }
 .desc-item-chip {
   color: #9FC2E0; cursor: help; font-weight: bold;
@@ -8637,268 +8176,15 @@ input.item-piles-quantity {
   50%      { transform: rotate(-10deg) scale(1.04); opacity: .88; }
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   拼点 TOTAL 演出（clash-total-fx.mjs）
-   两条倾斜黑条从左下 / 右上切入，数字随骰子动画滚动，
-   骰子落定后分段揭示（骰值 → 加值 → 各 BUFF）并累加成最终 TOTAL。
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-#limbus-clash-fx {
-  --lcfx-angle:   13deg;    /* 黑条倾斜角 */
-  --lcfx-h:       290px;    /* 黑条厚度 */
-  --lcfx-offset:  220px;    /* 向画面外推出的距离（决定角落三角形大小） */
-  --lcfx-num:     137px;    /* TOTAL 数字字号 */
-  --lcfx-label:   54px;     /* "TOTAL" 字号 */
-  --lcfx-part:    30px;     /* 分段小条字号 */
-  --lcfx-gap:     29px;     /* TOTAL / 数字 / 分段之间的间距 */
-  --lcfx-pad:     61vmax;   /* 黑条内容距画面边缘的距离 */
-  --lcfx-die:     55px;     /* 硬币大小 */
-  --lcfx-die-gap: 17px;     /* 硬币间距 */
-  --lcfx-die-row: 15px;     /* 硬币条与 TOTAL 的距离 */
-  --lcfx-die-face: 20px;    /* 硬币上的点数字号（素材自带点数时不生效） */
-  --lcfx-combo:   60px;     /* 连击字号 */
-  --lcfx-combo-jitter: 80px;/* 连击随机落点范围 */
-  --lcfx-bg:      #0b0b0b;
-  --lcfx-win:     #ffe9a8;
-  --lcfx-lose:    #9b9b9b;
-  --lcfx-accent:  #34c8df;  /* 增益分段 */
-  --lcfx-neg:     #E5443A;  /* 减益分段 / 公式重投标记 */
-
+/* TOTAL 与 Token 拼点面板共享一个透明画布，坐标与场景投影一致。 */
+canvas.limbus-clash-overlay {
   position: fixed;
   inset: 0;
-  z-index: 200;             /* 盖过画布与 HUD，低于对话框 */
+  width: 100vw;
+  height: 100vh;
+  z-index: 200;
   pointer-events: none;
-  overflow: hidden;
-  font-family: "Impact", "Haettenschweiler", "Arial Black", "Noto Sans SC", sans-serif;
-}
-
-#limbus-clash-fx .lcfx-band {
-  position: absolute;
-  width: 260vmax;
-  height: var(--lcfx-h);
-  background: var(--lcfx-bg);
-  display: none;                 /* is-active 时才参与布局 */
-  align-items: center;
-  gap: var(--lcfx-gap);
-  opacity: 0;
-  box-shadow: 0 0 40px rgba(0, 0, 0, .8);
-}
-#limbus-clash-fx .lcfx-band.is-active { display: flex; }
-
-/* 硬币条在上、TOTAL 在下 */
-#limbus-clash-fx .lcfx-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lcfx-die-row);
-}
-#limbus-clash-fx .lcfx-band--atk .lcfx-col { align-items: flex-start; }
-#limbus-clash-fx .lcfx-band--def .lcfx-col { align-items: flex-end; }
-#limbus-clash-fx .lcfx-row {
-  display: flex;
-  align-items: center;
-  gap: var(--lcfx-gap);
-}
-
-/* 骰子条（硬币）：一般骰子=硬币正面，【不可摧毁】=不可摧毁的硬币 */
-#limbus-clash-fx .lcfx-dice {
-  display: flex;
-  align-items: center;
-  gap: var(--lcfx-die-gap);
-  font-size: var(--lcfx-die-face);
-}
-#limbus-clash-fx .lcfx-band--def .lcfx-dice { flex-direction: row-reverse; }
-#limbus-clash-fx .lcfx-die {
-  width:  var(--lcfx-die);
-  height: var(--lcfx-die);
-  flex: 0 0 auto;
-  object-fit: contain;
-  border: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .8));
-  animation: lcfx-die-in .3s cubic-bezier(.2, 1.5, .4, 1);
-}
-@keyframes lcfx-die-in {
-  from { opacity: 0; transform: translateY(-14px) scale(.7); }
-  to   { opacity: 1; transform: none; }
-}
-/* 交锋失败：抖动闪白；不可摧毁碎后留场变暗 */
-#limbus-clash-fx .lcfx-die.is-shatter { animation: lcfx-die-shatter .1s linear; }
-@keyframes lcfx-die-shatter {
-  0%,100% { transform: translate(0, 0) rotate(0); }
-  25%     { transform: translate(-4px, 2px) rotate(-8deg); }
-  50%     { transform: translate(4px, -2px) rotate(8deg); filter: brightness(2.4); }
-  75%     { transform: translate(-3px, 3px) rotate(-4deg); }
-}
-#limbus-clash-fx .lcfx-die.is-broken {
-  filter: brightness(.4) saturate(.5) drop-shadow(0 2px 4px rgba(0, 0, 0, .8));
-}
-
-/* 进攻方：左下角，由下往上切入 */
-#limbus-clash-fx .lcfx-band--atk {
-  left: -60vmax;
-  bottom: calc(var(--lcfx-offset) * -1);
-  transform: rotate(var(--lcfx-angle)) translateY(160%);
-  transform-origin: 50% 50%;
-  justify-content: flex-start;
-  padding-left: var(--lcfx-pad);
-  --lcfx-from-y: 160%;
-}
-/* 防守方：右上角，由上往下切入 */
-#limbus-clash-fx .lcfx-band--def {
-  right: -60vmax;
-  top: calc(var(--lcfx-offset) * -1);
-  transform: rotate(var(--lcfx-angle)) translateY(-160%);
-  transform-origin: 50% 50%;
-  justify-content: flex-end;
-  padding-right: var(--lcfx-pad);
-  --lcfx-from-y: -160%;
-}
-
-/* 黑条朝画面角落的那一侧补满黑色：::after 跟随黑条一起旋转，
-   沿边缘无缝延伸出去，填掉旋转后露在角上的楔形空白 */
-#limbus-clash-fx .lcfx-band::after {
-  content: "";
-  position: absolute;
-  left: 0; right: 0;
-  height: 200vh;
-  background: var(--lcfx-bg);
-}
-#limbus-clash-fx .lcfx-band--atk::after { top: 100%; }
-#limbus-clash-fx .lcfx-band--def::after { bottom: 100%; }
-
-/* ── 流动边框：贴在黑条朝屏幕中心的那条长边上 ──────────────────────────
-   黑条是 260vmax 宽且旋转过的，两端都在屏幕外，canvas 只覆盖可见的那一段
-   （left/width 与 ClashFlowEdge.FLOW_LEFT / FLOW_SPAN 保持一致）。
-   高度要容得下 粗细 + 起伏 + 撕裂 的总幅度，不够就会被裁掉边缘。 */
-#limbus-clash-fx .lcfx-flow {
-  position: absolute;
-  width: 120vmax;
-  height: 64px;
-  pointer-events: none;
-  z-index: 1;                    /* 压在文字下面，不挡 TOTAL 数字 */
-}
-/* 横向锚点必须跟黑条自身的锚点一致，否则可见段对不上：
-   攻方 left:-60vmax → 可见段在局部 60~160vmax，从左锚 52vmax 起算刚好罩住；
-   守方 right:-60vmax → 可见段在局部 100~200vmax，必须从右锚 52vmax 起算。
-   只写 left 的话守方右侧会露出一截没有流体。 */
-#limbus-clash-fx .lcfx-band--atk .lcfx-flow { left:  52vmax; }
-#limbus-clash-fx .lcfx-band--def .lcfx-flow { right: 52vmax; }
-/* 攻方在画面下方 → 内侧是它的上沿；守方在上方 → 内侧是下沿 */
-#limbus-clash-fx .lcfx-band--atk .lcfx-flow { top: -32px; }
-#limbus-clash-fx .lcfx-band--def .lcfx-flow { bottom: -32px; }
-/* 黑条的 ::after 填角块会盖住外侧，这里把流体抬到它上面 */
-#limbus-clash-fx .lcfx-band::after { z-index: 0; }
-#limbus-clash-fx .lcfx-band .lcfx-col { position: relative; z-index: 2; }
-
-#limbus-clash-fx .lcfx-band.is-in  { animation: lcfx-in  .42s cubic-bezier(.16, .9, .3, 1) forwards; }
-#limbus-clash-fx .lcfx-band.is-out { animation: lcfx-out .58s cubic-bezier(.45, 0, .7, .35) forwards; }
-
-@keyframes lcfx-in {
-  from { opacity: 0; transform: rotate(var(--lcfx-angle)) translateY(var(--lcfx-from-y)); }
-  to   { opacity: 1; transform: rotate(var(--lcfx-angle)) translateY(0); }
-}
-@keyframes lcfx-out {
-  from { opacity: 1; transform: rotate(var(--lcfx-angle)) translateY(0); }
-  to   { opacity: 0; transform: rotate(var(--lcfx-angle)) translateY(var(--lcfx-from-y)); }
-}
-
-#limbus-clash-fx .lcfx-label {
-  font-size: var(--lcfx-label);
-  letter-spacing: .12em;
-  color: #fff;
-  transform: translateY(-6px);
-}
-#limbus-clash-fx .lcfx-num {
-  font-size: var(--lcfx-num);
-  line-height: .9;
-  color: #fff;
-  font-variant-numeric: tabular-nums;
-  min-width: 2.2ch;
-  text-align: center;
-  text-shadow: 0 0 24px rgba(255, 255, 255, .25);
-}
-#limbus-clash-fx .lcfx-band.win  .lcfx-num { color: var(--lcfx-win); text-shadow: 0 0 34px rgba(255, 200, 90, .75); }
-#limbus-clash-fx .lcfx-band.lose .lcfx-num { color: var(--lcfx-lose); }
-#limbus-clash-fx .lcfx-band.win  { box-shadow: 0 0 60px rgba(255, 190, 80, .35); }
-
-/* 定格 / 累加时的弹跳 */
-#limbus-clash-fx .lcfx-num.settle { animation: lcfx-settle .38s cubic-bezier(.2, 1.6, .4, 1); }
-#limbus-clash-fx .lcfx-num.bump   { animation: lcfx-bump   .26s cubic-bezier(.2, 1.6, .4, 1); }
-@keyframes lcfx-settle {
-  0%   { transform: scale(1.45); filter: brightness(2.2); }
-  100% { transform: scale(1);    filter: brightness(1); }
-}
-@keyframes lcfx-bump {
-  0%   { transform: scale(1.22); filter: brightness(1.8); }
-  100% { transform: scale(1); }
-}
-
-/* 分段小条 */
-#limbus-clash-fx .lcfx-parts { display: flex; align-items: center; gap: 12px; }
-#limbus-clash-fx .lcfx-band--def .lcfx-parts { flex-direction: row-reverse; }
-#limbus-clash-fx .lcfx-part {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: var(--lcfx-part);
-  letter-spacing: .04em;
-  color: var(--lcfx-accent);
-  border: 2px solid currentColor;
-  border-radius: 4px;
-  padding: 2px 10px;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translateY(10px) scale(.85);
-}
-#limbus-clash-fx .lcfx-part .lcfx-pname {
-  font-size: .66em;
-  color: #b9b0a2;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-}
-#limbus-clash-fx .lcfx-part--dice { color: #fff; }
-#limbus-clash-fx .lcfx-part--neg  { color: var(--lcfx-neg); }
-#limbus-clash-fx .lcfx-part.show  { animation: lcfx-part-in .34s cubic-bezier(.2, 1.5, .4, 1) forwards; }
-@keyframes lcfx-part-in {
-  0%   { opacity: 0; transform: translateY(10px) scale(.85); }
-  60%  { opacity: 1; transform: translateY(0) scale(1.12); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* 公式重投标记 */
-#limbus-clash-fx .lcfx-reroll {
-  font-size: 26px;
-  letter-spacing: .1em;
-  color: var(--lcfx-neg);
-  border: 2px solid currentColor;
-  border-radius: 3px;
-  padding: 2px 10px;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  display: none;
-}
-#limbus-clash-fx .lcfx-reroll.show { display: inline-block; animation: lcfx-part-in .3s ease-out; }
-
-/* 连击字样：中心附近瞬间出现、缓慢淡出，可同屏叠多个 */
-#limbus-clash-fx .lcfx-combos { position: fixed; inset: 0; pointer-events: none; }
-#limbus-clash-fx .lcfx-combo {
-  position: fixed;
-  left: 50%;
-  top:  34%;
-  --lcfx-cx: 0px;
-  --lcfx-cy: 0px;
-  transform: translate(calc(-50% + var(--lcfx-cx)), calc(-50% + var(--lcfx-cy))) rotate(-15deg);
-  font-family: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "SimHei", sans-serif;
-  font-weight: 900;
-  font-size:   var(--lcfx-combo);
-  letter-spacing: .06em;
-  color: #fff;
-  text-shadow: 0 0 14px rgba(0, 0, 0, .95), 0 2px 4px rgba(0, 0, 0, .9);
-  opacity: 1;
-  animation: lcfx-combo-fade 1.1s linear forwards;
-}
-#limbus-clash-fx .lcfx-combo.final { color: var(--lcfx-win); }
-@keyframes lcfx-combo-fade {
-  0%   { opacity: 1; }
-  45%  { opacity: 1; }
-  100% { opacity: 0; }
+  background: transparent;
 }
 
 /* ── 6bag 丢弃：碎裂 + 补位（角色卡战斗页 / 快捷 HUD） ─────────────── */
@@ -8928,7 +8214,8 @@ input.item-piles-quantity {
 /* ── 技能卡：攻击容量 ≥ 2 时的扩散设置 ───────────────────────────── */
 .limbuscompany .spread-box { display: none; align-items: center; gap: 4px; margin-left: 6px; }
 .limbuscompany .spread-box.on { display: inline-flex; }
-.limbuscompany .spread-ft { font-size: .65rem; color: var(--text-sub); }
+.limbuscompany .spread-shape:empty { display: none; }
+.limbuscompany .spread-shape, .limbuscompany .spread-ft { font-size: .65rem; color: var(--text-sub); }
 .limbuscompany .spread-badge {
   margin-left: 6px; font-size: .62rem; padding: 1px 5px; border-radius: 2px;
   background: #33291A; color: #E8C9A2; border: 1px solid var(--border-gold);
@@ -9037,188 +8324,6 @@ input.item-piles-quantity {
   0%   { opacity: .9; transform: translate(-50%, -50%) scale(1); }
   100% { opacity: 0;  transform: translate(-50%, -50%) scale(1.35); }
 }
-
-/* ═══════════════════════════════════════════════════════════════
-   物品批量导入（#limbus-csv-import）
-   ═══════════════════════════════════════════════════════════════ */
-
-#limbus-csv-import .window-content {
-  padding:    0;
-  overflow-y: auto;
-  background: var(--bg-darkest);
-}
-
-.csvi-body {
-  display:        flex;
-  flex-direction: column;
-}
-
-.csvi-section {
-  padding:       10px 12px;
-  border-bottom: 1px solid #3A2A18;
-}
-.csvi-section:last-child { border-bottom: none; }
-
-.csvi-section-header {
-  display:       flex;
-  align-items:   center;
-  gap:           8px;
-  margin-bottom: 6px;
-}
-.csvi-section-title {
-  font-size:   0.9rem;
-  color:       var(--gold-active, #C9A227);
-  font-weight: bold;
-}
-.csvi-count    { font-size: 0.8rem; color: var(--text-main); opacity: 0.8; }
-.csvi-filename { font-size: 0.8rem; color: var(--text-main); opacity: 0.7; }
-
-.csvi-text-btn {
-  margin-left: auto;
-  background:  none;
-  border:      none;
-  color:       var(--gold-mid, #8A6A2A);
-  font-size:   0.78rem;
-  cursor:      pointer;
-  width:       auto;
-  padding:     0;
-}
-.csvi-text-btn:hover { color: var(--gold-active, #C9A227); }
-
-/* ── 设置行 ─────────────────────────────────────────────────── */
-
-.csvi-config {
-  display:     flex;
-  align-items: flex-end;
-  gap:         10px;
-  flex-wrap:   wrap;
-}
-.csvi-field {
-  display:        flex;
-  flex-direction: column;
-  gap:            3px;
-  flex:           1 1 180px;
-}
-.csvi-label { font-size: 0.78rem; opacity: 0.85; }
-.csvi-field select { width: 100%; }
-
-.csvi-btn {
-  padding:       4px 14px;
-  font-size:     0.85rem;
-  background:    var(--bg-title-bar);
-  border:        1px solid #5A3A18;
-  border-radius: 2px;
-  color:         var(--text-main);
-  cursor:        pointer;
-  white-space:   nowrap;
-  transition:    background 0.15s, border-color 0.15s;
-}
-.csvi-btn:hover:not(:disabled) {
-  background:   var(--gold-mid);
-  border-color: var(--gold-active);
-  color:        var(--bg-darkest);
-}
-.csvi-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-/* ── 文件区 ─────────────────────────────────────────────────── */
-
-.csvi-dropzone {
-  display:        flex;
-  flex-direction: column;
-  gap:            5px;
-  padding:        8px;
-  border:         1px dashed #5A3A18;
-  border-radius:  3px;
-  margin-bottom:  6px;
-}
-.csvi-hint { font-size: 0.75rem; opacity: 0.7; line-height: 1.4; }
-
-.csvi-paste {
-  width:       100%;
-  font-family: "Consolas", "Courier New", monospace;
-  font-size:   0.78rem;
-  resize:      vertical;
-}
-
-/* ── 预览表 ─────────────────────────────────────────────────── */
-
-.csvi-preview-wrap {
-  max-height: 220px;
-  overflow:   auto;
-  border:     1px solid #3A2A18;
-}
-.csvi-preview {
-  border-collapse: collapse;
-  font-size:       0.75rem;
-  width:           max-content;
-  min-width:       100%;
-}
-.csvi-preview th,
-.csvi-preview td {
-  border:      1px solid #3A2A18;
-  padding:     2px 6px;
-  white-space: nowrap;
-  max-width:   220px;
-  overflow:    hidden;
-  text-overflow: ellipsis;
-}
-.csvi-preview th {
-  background: var(--bg-title-bar);
-  color:      var(--gold-active, #C9A227);
-  position:   sticky;
-  top:        0;
-}
-
-.csvi-empty {
-  font-size: 0.8rem;
-  opacity:   0.6;
-  padding:   10px 0;
-}
-
-/* ── 列头对照 ───────────────────────────────────────────────── */
-
-.csvi-columns {
-  display:   flex;
-  flex-wrap: wrap;
-  gap:       4px;
-  margin-bottom: 6px;
-}
-.csvi-col-chip {
-  font-size:     0.72rem;
-  padding:       1px 6px;
-  border:        1px solid #5A3A18;
-  border-radius: 8px;
-  cursor:        help;
-}
-.csvi-note {
-  font-size:   0.73rem;
-  opacity:     0.75;
-  line-height: 1.5;
-  margin:      4px 0;
-}
-.csvi-note code {
-  font-size:  0.72rem;
-  padding:    0 3px;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-/* ── 校验信息 ───────────────────────────────────────────────── */
-
-.csvi-msgs {
-  margin:      6px 0 0;
-  padding-left:18px;
-  font-size:   0.75rem;
-  line-height: 1.5;
-  max-height:  140px;
-  overflow-y:  auto;
-}
-.csvi-warn  li { color: #D6A94A; }
-.csvi-error li { color: #D45B4A; }
-
-/* ── 执行 ───────────────────────────────────────────────────── */
-
-.csvi-actions { display: flex; justify-content: flex-end; }
-.csvi-actions .csvi-btn { padding: 5px 24px; }
 
 /* 物品侧边栏的批量导入按钮 */
 #items .directory-header .limbus-csv-import,
@@ -9769,52 +8874,6 @@ input.item-piles-quantity {
   background: linear-gradient(90deg, #E7B956 var(--craft-p, 0%), transparent 0);
 }
 .camp-craft-btn > * { position: relative; z-index: 1; }
-
-/* ══ GM 控制台：角色按文件夹分组 ══════════════════════════════════ */
-.limbuscompany .gmc-section-header .gmc-search {
-  flex: 1; min-width: 80px; margin: 0 4px;
-  background: var(--bg-panel); border: 1px solid var(--border-gold);
-  color: var(--text-main); font-family: var(--font-main); font-size: .72rem;
-  border-radius: 2px; padding: 2px 6px;
-}
-/* 【全选】【清空】改成方形图标按钮 */
-.limbuscompany .gmc-icon-btn {
-  width: 24px; height: 22px; flex: 0 0 24px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--bg-panel); border: 1px solid var(--border-gold);
-  color: var(--text-sub); border-radius: 2px; cursor: pointer;
-  font-size: .72rem; transition: color .12s, border-color .12s, background .12s;
-}
-.limbuscompany .gmc-icon-btn:hover {
-  color: var(--gold-active); border-color: var(--gold-active);
-  background: rgba(95,62,33,.3);
-}
-
-/* 分组：拖放区改成竖向堆叠的一组组 */
-.limbuscompany .gmc-drop-zone { display: block; }
-.limbuscompany .gmc-folder { margin-bottom: 4px; }
-.limbuscompany .gmc-folder-head {
-  display: flex; align-items: center; gap: 5px; cursor: pointer; user-select: none;
-  padding: 2px 6px 2px 4px; border-radius: 2px;
-  background: linear-gradient(90deg, rgba(95,62,33,.34), rgba(95,62,33,.06) 60%, transparent);
-  border-bottom: 1px solid rgba(95,62,33,.35);
-  font-size: .72rem; letter-spacing: .06em; color: #B08A5E;
-}
-.limbuscompany .gmc-folder-head:hover { color: var(--text-main); }
-.limbuscompany .gmc-folder-caret { font-size: .6rem; width: 10px; }
-.limbuscompany .gmc-folder-ic    { color: #8A6E52; font-size: .7rem; }
-.limbuscompany .gmc-folder-name  { flex: 1; }
-.limbuscompany .gmc-folder-count { color: var(--gold-active); font-size: .66rem; }
-.limbuscompany .gmc-folder-btn {
-  width: 20px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 2px; color: #7A6249; font-size: .68rem; cursor: pointer;
-  transition: color .12s, background .12s;
-}
-.limbuscompany .gmc-folder-btn:hover { color: var(--gold-active); background: rgba(231,185,86,.16); }
-.limbuscompany .gmc-folder-body {
-  display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 2px 2px;
-}
-.limbuscompany .gmc-folder-collapsed .gmc-folder-body { display: none; }
 
 /* 【下个回合】移到左侧按钮组（消耗品上方）：按 .qa-btn 的规格排版，
    但保留原来的金底高亮，让它在一列按钮里依然是最显眼的那个 */
@@ -10678,19 +9737,6 @@ input.item-piles-quantity {
   outline:      none;
   border-color: var(--gold-active);
 }
-
-/* 效果编辑器：行内小勾选（【无法拼点】的「永久」用它） */
-.ae-eff-row .ae-inline-check {
-  display:     inline-flex;
-  align-items: center;
-  gap:         4px;
-  margin-left: 8px;
-  font-size:   .8em;
-  color:       var(--text-sub);
-  cursor:      pointer;
-  white-space: nowrap;
-}
-.ae-eff-row .ae-inline-check input { margin: 0; }
 
 /* 学习等级：Title 卡顶部的「升级后预览」标条 */
 .lud-preview-tag {

@@ -1,0 +1,723 @@
+#costumes {
+  color: #ffe1a1;
+}
+#costumes:before,
+#apply-set:before {
+  background: linear-gradient(140deg, #ffe8b3, #c48841 65%, #ffdc9b);
+}
+#costumes:after,
+#apply-set:after {
+  background: linear-gradient(#694621, #301b0c);
+}
+#costumes:hover:after,
+#apply-set:hover:after {
+  background: #825226;
+}
+#wardrobe {
+  width: min(1040px, 96vw);
+  height: min(718px, 95dvh);
+  padding: 0;
+  color: var(--paper);
+  border: 1px solid #9d713f;
+  background: linear-gradient(122deg, #281b13, #140f0d 42%, #100d0c);
+  box-shadow: 0 17px 62px #000d;
+  font-size: 15px;
+  overflow: hidden;
+}
+#wardrobe[open] {
+  display: grid;
+  grid-template-rows: 68px 1fr 70px;
+}
+#wardrobe::backdrop {
+  background: #050303c9;
+}
+#wardrobe button {
+  padding: 0 14px;
+  height: 34px;
+  font-size: 14px;
+}
+.ward-top,
+.ward-end,
+.active-top,
+.pose-label,
+#role-switch,
+#transform,
+#attack-tools,
+#transform label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ward-top,
+.ward-end {
+  padding: 0 22px;
+  background: #100c0b;
+  border-color: #80582f;
+}
+.ward-top {
+  border-bottom: 1px solid #80582f;
+  justify-content: space-between;
+}
+.ward-top h2 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 23px;
+}
+.ward-top svg {
+  width: 26px;
+  color: #ffbf62;
+}
+#role-switch {
+  margin: auto;
+  transform: translateX(-50px);
+}
+#role-switch button {
+  width: 114px;
+  font-size: 16px;
+}
+#role-switch button:before {
+  background: #6c502e;
+}
+#role-switch button[aria-pressed='true']:before {
+  background: #ffd794;
+}
+#role-switch button:after {
+  inset: 2px;
+}
+#role-switch button[data-side='0'] {
+  color: #93d6ff;
+}
+#role-switch button[data-side='1'] {
+  color: #ff9d78;
+}
+#role-switch button[aria-pressed='true']:after {
+  background: #332519;
+}
+#wardrobe #pose-close {
+  font-size: 28px;
+  width: 35px;
+  color: var(--gold);
+}
+.ward-main {
+  display: grid;
+  grid-template-columns: 29% 1fr;
+  min-height: 0;
+}
+.pose-sidebar,
+.art-editor {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pose-sidebar {
+  border-right: 1px solid #654526;
+  background: #0d090768;
+}
+.pose-label,
+.active-top {
+  height: 36px;
+  flex: none;
+}
+.pose-label {
+  justify-content: space-between;
+  color: #e4c394;
+  font-size: 17px;
+}
+#pose-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #946735 transparent;
+}
+#pose-list .pose-pick {
+  position: relative;
+  width: 100%;
+  height: clamp(46px, 7.4dvh, 61px);
+  padding: 0 12px 0 4px;
+  justify-content: flex-start;
+  border: 1px solid transparent;
+  margin-bottom: 3px;
+  font-size: 16px;
+  background: #130e0c;
+}
+#pose-list .pose-pick[aria-pressed='true'] {
+  border-color: #dc9f4e;
+  background: linear-gradient(95deg, #68421f, #2e1e11);
+  box-shadow: inset 3px 0 #ffc361;
+}
+#pose-list .pose-pick:hover {
+  background-color: #342315;
+}
+.pose-pick canvas {
+  width: 64px;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.pose-pick small {
+  margin-left: auto;
+  font-size: 11px;
+  color: #cdac7f;
+}
+#pose-list .first-strike {
+  margin-top: 10px;
+}
+#wardrobe #pose-list .first-strike:before {
+  display: block;
+  inset: -8px 0 auto;
+  background: #664c30;
+  height: 1px;
+  clip-path: none;
+}
+#wardrobe .pose-pick:before,
+#wardrobe .pose-pick:after,
+#pose-close:before,
+#pose-close:after {
+  display: none;
+}
+#wardrobe #add-attack {
+  flex: 1;
+  height: 41px;
+  color: #ffda91;
+}
+.active-top h3 {
+  margin: 0 auto 0 0;
+  color: #ffe2b0;
+  font-size: 21px;
+}
+.art-stage {
+  position: relative;
+  min-height: 145px;
+  flex: 1;
+  background: radial-gradient(ellipse at 50% 43%, #4b3c33, #221c1a 63%, #130f0f);
+  border: 1px solid #735033;
+  overflow: hidden;
+  box-shadow: inset 0 0 30px #0d0908ad;
+}
+.art-stage canvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  position: absolute;
+  inset: 0;
+}
+.art-stage canvas:active {
+  cursor: grabbing;
+}
+.art-stage .hint,
+#ghost,
+#empty-pose {
+  position: absolute;
+}
+.art-stage .hint {
+  bottom: 9px;
+  left: 12px;
+  color: #c7ab80;
+  font-size: 12px;
+  pointer-events: none;
+}
+#empty-pose {
+  inset: 42% 0 auto;
+  text-align: center;
+  color: var(--gold);
+  pointer-events: none;
+}
+#wardrobe #ghost {
+  top: 10px;
+  right: 10px;
+  height: 29px;
+  font-size: 12px;
+}
+#wardrobe button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+#transform input[type='range'] {
+  flex: 1;
+  width: 0;
+}
+#transform label {
+  gap: 5px;
+  color: #d6b48b;
+}
+#transform input[type='number'] {
+  width: 58px;
+  height: 31px;
+  border: 1px solid #695034;
+  background: #271d16;
+  text-align: center;
+  font: 600 14px monospace;
+  color: #ffe9ca;
+}
+#transform output {
+  width: 42px;
+  text-align: left;
+}
+#attack-tools {
+  justify-content: flex-end;
+  color: #c5a674;
+  font-size: 13px;
+}
+#attack-tools span {
+  margin-right: auto;
+}
+#wardrobe #delete-attack {
+  color: #ffab8a;
+}
+.pose-help {
+  margin: 0;
+  color: #c1a683;
+  font-size: 13px;
+  line-height: 1.6;
+  min-height: 21px;
+}
+.pose-help.alert {
+  color: #ffb07d;
+}
+.ward-end {
+  border-top: 1px solid #714e2c;
+}
+#cancel-set {
+  margin-left: auto;
+}
+#wardrobe .ward-end button {
+  height: 39px;
+}
+#wardrobe #apply-set {
+  color: #ffe9c0;
+  padding: 0 27px;
+  font-size: 16px;
+}
+#wardrobe .drop-target {
+  outline: 2px solid #ffb956;
+  outline-offset: -2px;
+}
+#pose-message {
+  position: fixed;
+  bottom: 17%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #21160ff7;
+  border: 1px solid #99662f;
+  padding: 9px 18px;
+  z-index: 5;
+}
+.fighter .running {
+  color: var(--h);
+  font-size: 13px;
+  letter-spacing: 0;
+  margin-inline: 7px;
+}
+header nav button {
+  padding-inline: clamp(7px, 1.05vw, 23px);
+}
+.side {
+  width: calc(var(--s) * 21.5);
+}
+#score .fighter {
+  white-space: nowrap;
+}
+@media (max-width: 1080px) {
+  header .actions {
+    gap: 4px;
+  }
+  header .actions button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  header nav button {
+    padding-inline: 8px;
+  }
+  .pose-sidebar,
+  .art-editor {
+    padding: 13px;
+  }
+}
+@media (max-width: 935px) {
+  body {
+    grid-template-rows: 95px 1fr 110px;
+  }
+  header {
+    flex-wrap: wrap;
+    height: 95px;
+  }
+  nav {
+    order: 3;
+    flex: 1 0 100%;
+    height: 41px;
+  }
+  nav button {
+    flex: 1;
+  }
+  .fighter .running {
+    display: none;
+  }
+  #role-switch {
+    transform: none;
+  }
+  #wardrobe button {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  #transform {
+    flex-wrap: wrap;
+  }
+  .pose-pick small {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  body {
+    grid-template-rows: 95px 1fr 128px;
+  }
+  .ward-main {
+    grid-template-columns: 26% 1fr;
+  }
+  .pose-pick canvas {
+    width: 46px;
+  }
+  #wardrobe .pose-pick {
+    gap: 3px;
+  }
+  #pose-list .pose-pick {
+    font-size: 13px;
+  }
+  #transform input[type='range'] {
+    min-width: 65px;
+  }
+  .pose-label span {
+    display: none;
+  }
+  .pose-label button {
+    width: 100%;
+  }
+  #wardrobe .ward-end {
+    padding: 6px 9px;
+    gap: 4px;
+  }
+  #wardrobe #apply-set {
+    padding: 0 11px;
+    font-size: 14px;
+  }
+  .art-editor {
+    overflow-y: auto;
+  }
+}
+@media (max-width: 620px) {
+  #wardrobe[open] {
+    display: block;
+    overflow: auto;
+  }
+  .ward-top {
+    padding: 4px 9px;
+    height: 54px;
+  }
+  .ward-top h2 {
+    font-size: 16px;
+  }
+  .ward-top h2 svg {
+    display: none;
+  }
+  #role-switch button {
+    width: 60px;
+  }
+  .ward-main {
+    display: flex;
+    flex-direction: column;
+  }
+  .pose-sidebar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    border-right: 0;
+    padding: 6px;
+  }
+  #pose-list {
+    grid-row: 1;
+    grid-column: 1/-1;
+    display: flex;
+    overflow-x: auto;
+    gap: 5px;
+  }
+  #pose-list .pose-pick {
+    font-size: 12px;
+    flex-direction: column;
+    width: 65px;
+    height: 71px;
+    gap: 0;
+    padding: 2px;
+    flex: none;
+    margin: 0;
+  }
+  .pose-pick canvas {
+    height: 43px;
+    width: 54px;
+  }
+  #wardrobe #add-attack {
+    height: 34px;
+  }
+  .art-editor {
+    padding: 8px;
+    gap: 7px;
+  }
+  .art-stage {
+    height: clamp(165px, 28dvh, 235px);
+    flex: none;
+  }
+  .pose-help {
+    font-size: 12px;
+    line-height: 1.45;
+    min-height: 35px;
+  }
+  #wardrobe .ward-end {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+  }
+  #wardrobe .ward-end button {
+    grid-column: span 2;
+    padding: 0;
+    margin: 0;
+  }
+  #wardrobe .ward-end :is(#cancel-set, #apply-set) {
+    grid-column: span 3;
+  }
+  #wardrobe #pose-list .first-strike:before {
+    display: none;
+  }
+  #transform {
+    gap: 6px;
+    font-size: 13px;
+  }
+  #transform input[type='range'] {
+    min-width: 58%;
+  }
+  #transform input[type='number'] {
+    width: 45px;
+  }
+  .ward-end {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #wardrobe .ward-end button {
+    height: 30px;
+    font-size: 12px;
+  }
+  #attack-tools span {
+    display: none;
+  }
+  header {
+    padding: 0 7px;
+  }
+  header h1 {
+    font-size: 16px;
+    gap: 3px;
+    letter-spacing: 0;
+  }
+  header h1 svg,
+  header .actions svg {
+    display: none;
+  }
+  header .actions button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  header nav {
+    overflow-x: auto;
+  }
+  header nav button {
+    font-size: 12px;
+    padding: 0 4px;
+  }
+}
+@media (max-height: 610px) and (min-width: 621px) {
+  #wardrobe[open] {
+    grid-template-rows: 48px 1fr 50px;
+  }
+  .art-editor {
+    overflow-y: auto;
+  }
+  .art-editor,
+  .pose-sidebar {
+    gap: 6px;
+    padding: 9px;
+  }
+}
+
+#wardrobe button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+#pose-links button {
+  flex: 1;
+}
+@media (min-width: 936px) and (max-width: 1170px) {
+  header {
+    padding: 0 14px;
+  }
+  header nav button {
+    padding-inline: 7px;
+  }
+  header .actions button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  h1 {
+    gap: 6px;
+    font-size: 20px;
+    letter-spacing: 0;
+  }
+}
+@media (max-width: 620px) {
+  #role-switch button {
+    padding: 0 4px;
+  }
+  #wardrobe .ward-end {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+  }
+}
+
+@media (max-width: 390px) {
+  header nav {
+    gap: 1px;
+    min-width: 0;
+  }
+  header nav button {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
+  header .actions button {
+    padding-inline: 5px;
+  }
+}
+#gif-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #dfba85;
+  font-size: 14px;
+}
+#gif-speed {
+  flex: 1;
+  min-width: 45px;
+  accent-color: #ffb750;
+}
+#gif-rate {
+  color: #ffd494;
+  min-width: 4em;
+}
+#gif-info {
+  font-size: 12px;
+}
+#wardrobe .art-editor {
+  overflow: auto;
+}
+#wardrobe .art-stage {
+  min-height: 130px;
+}
+#wardrobe .art-editor > :not(.art-stage) {
+  flex-shrink: 0;
+}
+
+.pose-add, #buff-tools, #buff-tools label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#wardrobe .pose-add button {
+  flex: 1;
+  padding: 0 6px;
+  font-size: 14px;
+  height: 40px;
+}
+#wardrobe #add-buff { color: #ffce82; }
+#buff-tools {
+  color: #e6c398;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+#buff-tools label:first-child { flex: 1; white-space: nowrap; }
+#buff-tools input, #buff-tools select {
+  background: #241b14;
+  color: #ffdda4;
+  height: 32px;
+  border: 1px solid #74512d;
+  border-radius: 2px;
+  padding: 0 8px;
+  font: inherit;
+}
+#buff-tools input:focus, #buff-tools select:focus { outline: 1px solid #ffc269; }
+#buff-name { flex: 1; width: 130px; }
+#buff-stacks { width: 62px; text-align: center; }
+#wardrobe #delete-buff { color: #ffad91; }
+#buff-state {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  padding: 4px 10px;
+  color: #e6c398;
+  background: #180f09c9;
+  box-shadow: inset 2px 0 #ac8151;
+  pointer-events: none;
+  font-size: 13px;
+}
+#buff-state.ready { color: #ffe099; box-shadow: inset 2px 0 #ffbf50; }
+#pose-list .effect-pick .effect-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  flex: none;
+  color: #f4bc6d;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.effect-mark img { width: 33px; height: 33px; object-fit: contain; }
+.effect-pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effect-pick small { flex: none; }
+
+#loop-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #dfba85;
+  font-size: 14px;
+}
+#loop-frame {
+  flex: 1;
+  min-width: 70px;
+  width: 0;
+  accent-color: #ffb750;
+}
+#loop-number {
+  width: 60px;
+  height: 30px;
+  padding-left: 6px;
+  text-align: center;
+  color: #ffe4b2;
+  background: #241b14;
+  border: 1px solid #74512d;
+  font: 600 14px monospace;
+}
+#loop-total { color: #d5b48a; font-variant-numeric: tabular-nums; }
+#wardrobe #loop-tools button { padding: 0 10px; height: 31px; font-size: 13px; }
+#wardrobe #loop-ghost[aria-pressed=true] { color: #9bf1ff; }
+#wardrobe #loop-ghost[aria-pressed=true]:before { background: #6ed8ec; }
+#wardrobe #loop-ghost[aria-pressed=true]:after { background: #183b45; }
+#loop-note {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  padding: 3px 8px;
+  color: #9feaff;
+  background: #0e181dd9;
+  font-size: 12px;
+  pointer-events: none;
+}

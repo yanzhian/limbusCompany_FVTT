@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 350" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#0d0c0c"/>
+      <stop offset=".055" stop-color="#151311"/>
+      <stop offset=".08" stop-color="#423c35"/>
+      <stop offset=".34" stop-color="#221e19"/>
+      <stop offset=".68" stop-color="#100c0a"/>
+      <stop offset="1" stop-color="#060405"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#070606"/>
+      <stop offset=".032" stop-color="#070606" stop-opacity="0"/>
+      <stop offset=".968" stop-color="#070606" stop-opacity="0"/>
+      <stop offset="1" stop-color="#070606"/>
+    </linearGradient>
+    <path id="panel" d="M27 51 48 30H1099L1121 52V292L1102 311H46L27 292Z"/>
+  </defs>
+  <path fill="#110f0c" d="M0 28 27 2H1123L1156 35V314L1125 345H27L0 319Z"/>
+  <path fill="#5b513d" d="M0 35 27 9H1118L1146 37V309L1117 339H26L0 313Z"/>
+  <path fill="#e1d2b1" d="M4 38 28 14H1117L1141 38V307L1116 334H29L4 310Z"/>
+  <path fill="#aea085" d="M19 47 39 27H1109L1128 46V298L1109 317H39L19 297Z"/>
+  <use href="#panel" fill="url(#face)"/>
+  <use href="#panel" fill="url(#edge)"/>
+</svg>

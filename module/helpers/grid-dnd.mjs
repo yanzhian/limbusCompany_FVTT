@@ -36,15 +36,13 @@
  */
 
 import { canPlace } from "./grid-layout.mjs";
+import { GRID_DRAG_THRESHOLD, startGridGhost, moveGridGhost, rotateGridGhost } from "./grid-ghost.mjs";
 
 /** root 元素 → adapter */
 const _grids = new Map();
 
 /** 当前拖动状态（全局唯一，跨 Sheet 共享） */
 let _drag = null;
-
-/** 起拖阈值：按下后移动超过这么多像素才算拖动，否则算点击 */
-const DRAG_THRESHOLD = 4;
 
 export const GridDnD = {
 
@@ -104,6 +102,13 @@ function _gridAt(clientX, clientY) {
  */
 function _cellAt(root, clientX, clientY) {
   const rect = root.getBoundingClientRect();
+  // 全屏营地随视口等比缩放，布局像素与指针的屏幕像素不同。
+  const adapter = _grids.get(root);
+  if (adapter?.scaledGrid) {
+    if (!rect.width || !rect.height) return null;
+    return { x: Math.floor((clientX - rect.left) * adapter.cols / rect.width),
+             y: Math.floor((clientY - rect.top) * adapter.rows / rect.height) };
+  }
   const cs   = getComputedStyle(root);
   // 全屏背包用 min(vh, cqw) 定义格宽，读取布局后的像素值。零间距也是合法值。
   const cell = parseFloat(cs.gridTemplateColumns) || parseFloat(cs.getPropertyValue("--cg-cell")) || 44;
@@ -132,7 +137,8 @@ function _onPointerDown(ev) {
   if (ev.button !== 0) return;                      // 只接左键，右键留给上下文菜单
   const tile = ev.target.closest?.(".cg-item-tile");
   if (!tile) return;
-  if (ev.target.closest("button")) return;          // 图块上的小按钮不触发拖动
+  const button = ev.target.closest("button");
+  if (button && button !== tile) return;            // 图块自身可为按钮，内部操作按钮不触发拖动
 
   const root    = ev.currentTarget;
   const adapter = _grids.get(root);
@@ -171,10 +177,10 @@ function _onPointerMove(ev) {
   if (!_drag) return;
 
   if (_drag.phase === "pending") {
-    if (Math.hypot(ev.clientX - _drag.startX, ev.clientY - _drag.startY) < DRAG_THRESHOLD) return;
+    if (Math.hypot(ev.clientX - _drag.startX, ev.clientY - _drag.startY) < GRID_DRAG_THRESHOLD) return;
     _beginDrag();
   }
-  _moveGhost(ev.clientX, ev.clientY);
+  moveGridGhost(_drag, ev.clientX, ev.clientY);
   _updateHover(ev.clientX, ev.clientY);
 }
 
@@ -182,33 +188,11 @@ function _onPointerMove(ev) {
 function _beginDrag() {
   _drag.phase = "active";
 
-  const tile  = _drag.tile;
-  const rect  = tile.getBoundingClientRect();
-  const ghost = tile.cloneNode(true);
-  // 系统样式全部写在 .limbuscompany 作用域下；幽灵挂在 body 上，
-  // 不带这个类的话名称、数量这些子元素会丢掉全部样式（只剩图片）
-  ghost.classList.add("cg-drag-ghost", "limbuscompany");
-  ghost.classList.remove("cg-hidden");
-  ghost.style.width  = `${rect.width}px`;
-  ghost.style.height = `${rect.height}px`;
-  document.body.appendChild(ghost);
-
-  _drag.ghost  = ghost;
-  _drag.ghostW = rect.width;
-  _drag.ghostH = rect.height;
-  // 幽灵以"抓住的那一格"为锚点，跟手
-  _drag.anchorX = rect.width  * ((_drag.offX + 0.5) / _drag.w);
-  _drag.anchorY = rect.height * ((_drag.offY + 0.5) / _drag.h);
-
-  tile.classList.add("cg-dragging");
+  // 挂在 body 上的拖影要保留系统作用域，名称和数量才能沿用原样式。
+  startGridGhost(_drag, _drag.tile, document.body, "cg-drag-ghost", "limbuscompany");
+  _drag.ghost.classList.remove("cg-hidden");
+  _drag.tile.classList.add("cg-dragging");
   document.body.classList.add("cg-dragging-active");
-}
-
-function _moveGhost(clientX, clientY) {
-  const g = _drag.ghost;
-  if (!g) return;
-  g.style.left = `${clientX - _drag.anchorX}px`;
-  g.style.top  = `${clientY - _drag.anchorY}px`;
 }
 
 /** 刷新落点预览（绿可放 / 红不可放） */
@@ -223,15 +207,16 @@ function _updateHover(clientX, clientY) {
   // （商人货架就是这种：玩家拖不动货架上的商品，但必须能把自己的东西丢进去出售）。
   // 提供 droppable 的适配器由它说了算，没提供的沿用旧行为。
   const canDrop = adapter.droppable
-    ? !!adapter.droppable(_drag.payload)
+    ? !!adapter.droppable(_drag.payload, _drag.root)
     : adapter.editable?.() !== false;
-  if (!canDrop) { _drag.hover = null; return; }
+  if (!canDrop || _drag.adapter.canDropOn?.(root) === false) { _drag.hover = null; return; }
 
   // 容器图块：整块视为一个"存进去"的投放点（自动寻位由接收端负责），
   // 不参与格子碰撞——否则永远压在容器自己身上，判成红色放不进去。
   const overTile = document.elementFromPoint(clientX, clientY)
-    ?.closest?.(".cg-item-tile.cg-tile-container");
-  if (overTile && overTile !== _drag.tile && _drag.payload.uuid) {
+    ?.closest?.(adapter.stackAccepts ? ".cg-item-tile" : ".cg-item-tile.cg-tile-container");
+  if (overTile && overTile !== _drag.tile && _drag.payload.uuid && _drag.adapter.allowTileDrop !== false &&
+      (overTile.classList.contains("cg-tile-container") || adapter.stackAccepts?.(overTile, _drag.payload))) {
     // 目标容器收不收这件物品（类型/分类限制）由各 Sheet 回答；
     // 不实现这个钩子就当作收——判定仍会在落库那一步兜底。
     const ok = adapter.tileAccepts ? !!adapter.tileAccepts(overTile, _drag.payload) : true;
@@ -247,7 +232,8 @@ function _updateHover(clientX, clientY) {
   const y = cellPos.y - _drag.offY;
   const sameGrid   = adapter.key === _drag.adapter.key;
   const excludeIdx = sameGrid ? (_drag.payload.placementIdx ?? -1) : -1;
-  const ok = canPlace(adapter.placements?.() ?? [], x, y, _drag.w, _drag.h,
+  const ok = adapter.accepts?.(_drag.payload, _drag.root) !== false &&
+             canPlace(adapter.placements?.() ?? [], x, y, _drag.w, _drag.h,
                       adapter.cols, adapter.rows,
                       { excludeIdx, lockedSet: adapter.lockedSet?.() ?? null });
 
@@ -299,14 +285,8 @@ function _onDragKey(ev) {
   _drag.offX = 0;                    // 旋转后原抓取偏移失去意义，回到左上角
   _drag.offY = 0;
 
-  const g = _drag.ghost;
-  if (g) {
-    [_drag.ghostW, _drag.ghostH] = [_drag.ghostH, _drag.ghostW];
-    g.style.width  = `${_drag.ghostW}px`;
-    g.style.height = `${_drag.ghostH}px`;
-    _drag.anchorX  = _drag.ghostW / (_drag.w * 2);
-    _drag.anchorY  = _drag.ghostH / (_drag.h * 2);
-  }
+  rotateGridGhost(_drag);
+  _updateHover(_drag.lastX, _drag.lastY);
 }
 
 function _onPointerUp(ev) {
@@ -318,10 +298,16 @@ function _onPointerUp(ev) {
 
   if (phase === "pending") return;                  // 没超过阈值：算点击，交给别的监听
 
+  // 当前卡片的内嵌容器优先处理已验过来源和占位的投放，避免触发交易或装备逻辑。
+  if (hover && !hover.ok) hover.adapter.onReject?.(drag.payload, drag.root);
+  if (hover?.ok && hover.adapter.onReceive?.(drag.payload, hover, drag.rotated, drag.root)) return;
+
   // 松手时不在任何网格上：可能是丢向装备槽 / 技能槽 / 物品列表这些**网格之外**
   // 的投放点。表格模式用的是原生 HTML5 拖放，那些地方早有 drop 处理器；
   // 网格模式走的是本模块的指针拖放，不合成事件的话就石沉大海——
   // "网格模式没法把装备拖进装备栏"就是这么来的。
+  // 商店跨栏拖放先询价，落点已被占用时可以自动排位。普通网格仍走原有流程。
+  if (drag.adapter.onRelease?.(drag.payload, hover, drag.rotated, ev)) return;
   if (!hover) { _dropOutside(drag, ev); return; }
   if (!hover.ok) return;                            // 缝隙 / 越界 / 重叠：原样退回
 

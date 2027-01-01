@@ -1,0 +1,51 @@
+<div class="lc-secondary">
+  <header><div class="mark">✦</div><h1>学习等级</h1><small>{{actorName}}</small>
+    <button class="frame exit lud-finish" aria-label="关闭">✕</button>
+  </header>
+  <main>
+    <div class="bar">
+      <h2>技能训练　<small>角色 Lv.{{level}}</small></h2>
+      <div class="points">学习点数　
+        {{#if isGM}}<input class="lpd-input" type="number" required min="0" step="1" value="{{points}}" aria-label="学习点数">
+        <button class="frame lpd-save">保存</button>
+        {{else}}<b>{{points}}</b>{{/if}}
+      </div>
+    </div>
+    <div class="split">
+      <aside>
+        <label><input type="checkbox" class="only" {{#if only}}checked{{/if}}> 仅显示可学习</label>
+        <div class="list">
+          {{#each candidates}}
+          <button class="row {{#if (eq id ../selected.id)}}active{{/if}}" data-item-id="{{id}}">
+            <img src="{{img}}" alt=""><div>{{name}}<small>{{#if equipped}}{{slotLabel}}{{else}}未装备{{/if}}</small></div>
+            <b>{{numeral}}</b>
+          </button>
+          {{else}}<p>当前没有{{#if only}}可学习的{{/if}}技能</p>{{/each}}
+        </div>
+      </aside>
+      {{#if selected}}
+      <div class="compare" style="--tone:{{color}}">
+        {{#each cards}}
+        <section class="skill {{#if after}}after{{/if}}">
+          <h3>{{#if after}}学习后{{else}}当前等级{{/if}}<b>{{numeral}}</b></h3>
+          <div class="badge"><img src="{{img}}" alt=""></div>
+          <h2>{{name}}</h2><small>Lv.{{level}}　{{category}}　{{sin}}</small>
+          <div class="value"><strong>{{dice}}</strong>　攻击容量 <strong>{{weight}}</strong></div>
+          {{#if sanity}}<p>理智消耗　{{sanity}}</p>{{/if}}
+          <div class="copy">{{{effect}}}</div>
+        </section>
+        {{#unless after}}<span>❯</span>{{/unless}}
+        {{/each}}
+        {{#unless cards.[1]}}<section class="skill empty">{{reason}}</section>{{/unless}}
+      </div>
+      {{/if}}
+    </div>
+  </main>
+  <footer>
+    <small>{{#with last}}{{name}}　{{from}} → {{to}}　消耗 {{cost}} 点{{else}}选择技能，查看下一阶效果{{/with}}</small>
+    {{#if cost}}<div>消耗　<b>{{cost}}</b>　学习点数</div>{{/if}}
+    <button class="frame primary learn" data-item-id="{{selected.id}}" data-stage="{{selected.level}}" data-cost="{{cost}}" {{#unless selected.canUpgrade}}disabled{{/unless}}>
+      {{#if reason}}{{reason}}{{else}}确认学习{{/if}}
+    </button>
+  </footer>
+</div>

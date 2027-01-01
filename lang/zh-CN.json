@@ -4,6 +4,7 @@
 
     "ActorTypes": {
       "character": "玩家角色",
+      "npc":       "NPC",
       "merchant":  "NPC商人"
     },
 
@@ -107,8 +108,13 @@
     },
 
     "Sheet": {
+      "CampFullscreen": "边狱巴士 · 全屏营地",
+      "NPCFullscreen": "边狱巴士 · 全屏 NPC 角色卡",
       "CharacterFullscreen": "边狱巴士 · 全屏角色卡",
       "Merchant": "NPC商人",
+      "Loot": "战利品",
+      "LootFullscreen": "边狱巴士 · 全屏战利品",
+      "MerchantFullscreen": "边狱巴士 · 全屏商人",
       "Character": {
         "TabItems":    "物品",
         "TabSkills":   "技能",
@@ -230,12 +236,17 @@
     }
   },
 
+  "TYPES": {
+    "Actor": { "npc": "NPC" }
+  },
+
   "DOCUMENT": {
     "Actor": {
       "character": {
         "label":  "玩家角色",
         "plural": "角色"
       },
+      "npc": { "label": "NPC", "plural": "NPC" },
       "merchant": {
         "label":  "NPC商人",
         "plural": "商人"

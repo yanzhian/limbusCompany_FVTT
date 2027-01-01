@@ -1,3 +1,4 @@
+import { confirmAction } from "./helpers/system-dialog.mjs";
 /**
  * limbusCompany_FVTT.mjs — 系统主入口
  * Foundry VTT v13+ 边狱巴士都市规则
@@ -8,12 +9,15 @@
  *   Hooks.once("ready")    → 系统就绪通知
  */
 
+import { chatClicks, coreGeneration, isPrimaryGM, toggleChatSection } from "./helpers/foundry-compat.mjs";
+import { renderInitiative, stampInitiative, openingContext, initiativeReport } from "./helpers/initiative-chat.mjs";
+import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
 import { registerHeaderCollapse } from "./helpers/window-header.mjs";
 import { registerTurnBanner } from "./helpers/turn-banner.mjs";
 import { registerRulebook } from "./helpers/rulebook.mjs";
 import { VfxStage }         from "./helpers/vfx/vfx-stage.mjs";
-import { LimbusActor, CharacterData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
+import { LimbusActor, CharacterData, NPCData, MerchantData, CampData, LootData }  from "./documents/actor.mjs";
 import {
   LimbusItem,
   EquipmentData,
@@ -26,18 +30,26 @@ import {
   PanicData,
   BackgroundData,
 } from "./documents/item.mjs";
+import { LimbusFullscreenNPCSheet } from "./sheets/fullscreen-npc.mjs";
+import { isUnit } from "./helpers/actor-types.mjs";
+import { applyObservation, isCreature, isRemains } from "./helpers/npc.mjs";
 import { LimbusFullscreenSheet } from "./sheets/fullscreen-character.mjs";
 import { LimbusActorSheet }   from "./sheets/actor-sheet.mjs";
 import { LimbusItemSheet }    from "./sheets/item-sheet.mjs";
 import { LimbusMerchantSheet } from "./sheets/merchant-sheet.mjs";
+import { LimbusFullscreenMerchantSheet } from "./sheets/fullscreen-merchant.mjs";
+import { LimbusFullscreenCampSheet } from "./sheets/fullscreen-camp.mjs";
 import { LimbusCampSheet }    from "./sheets/camp-sheet.mjs";
+import { LimbusFullscreenLootSheet } from "./sheets/fullscreen-loot.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
 import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
 import { GMConsole }          from "./sheets/gm-console.mjs";
+import { PlayerTrade } from "./sheets/player-trade.mjs";
 import { SquadHUD }           from "./sheets/squad-hud.mjs";
 import { ClashManager }     from "./helpers/clash.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, FieldResourceRegistry } from "./helpers/custom-buffs.mjs";
 import { linkifyHtml } from "./helpers/linkify.mjs";
+import { loadCustomBuffIcons } from "./helpers/buff-display.mjs";
 import { SinResourceHUD }   from "./helpers/sin-resource-hud.mjs";
 import { BottomHUD } from "./sheets/bottom-hud.mjs";
 import { QuickActionHUD }   from "./sheets/quick-action-hud.mjs";
@@ -46,6 +58,8 @@ import { ChaosTokenLabel }   from "./helpers/chaos-token-label.mjs";
 import { ClashTotalFX }     from "./helpers/clash-total-fx.mjs";
 import { ClashKnockback } from "./helpers/knockback.mjs";
 import { ClashVFX }       from "./helpers/clash-vfx.mjs";
+import { TokenActions } from "./helpers/token-actions.mjs";
+import { registerTokenActions } from "./sheets/token-actions.mjs";
 import { TokenRingHUD }   from "./helpers/token-ring-hud.mjs";
 
 /* ─── Item Piles 联动注册 ─────────────────────────────────────────────────── */
@@ -78,6 +92,7 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
 //   2. Uncaught (in promise) rejection → unhandledrejection 事件拦截
 // 两种都精确匹配 /ChatMessage "[A-Za-z0-9]+" does not exist!/ 格式，不影响其他错误。
 (function _suppressFoundryChatPurgeNoise() {
+  if (coreGeneration() !== 13) return;
   const _RE = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
 
   // ① 过滤 console.error 直接输出
@@ -98,7 +113,7 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
   });
 }());
 
-Hooks.once("init", () => {
+Hooks.once("init", async () => {
   console.log("limbusCompany_FVTT | 初始化系统…");
 
   // 将常量挂载到全局 CONFIG
@@ -108,6 +123,7 @@ Hooks.once("init", () => {
   globalThis.SinResourceHUD = SinResourceHUD;
   // 调试用：控制台里可直接 ClashTotalFX.DEBUG = true 观察 TOTAL 演出参数
   globalThis.ClashTotalFX = ClashTotalFX;
+  Hooks.on("canvasTearDown", () => ClashTotalFX.clear());
   // 击退系统：ClashKnockback.ENABLED = false 可随时整套关掉
   globalThis.ClashKnockback = ClashKnockback;
   globalThis.ClashVFX = ClashVFX;
@@ -119,12 +135,14 @@ Hooks.once("init", () => {
   // 注册系统 socket 监听器（在 init 阶段注册，与原 setSins 监听时机一致）
   // 单一监听器统一处理所有消息类型，避免多次 game.socket.on 的冲突风险
   game.socket.on("system.limbusCompany_FVTT", async (msg) => {
-    await SinResourceHUD.handleSocketMsg(msg);
+    const primary = isPrimaryGM();
+    if (primary) await SinResourceHUD.handleSocketMsg(msg);
     await ClashManager.handleSocketMsg(msg);
     await ClashTotalFX.handleSocketMsg(msg);
     ClashVFX.handleSocketMsg(msg);
-    await LimbusMerchantSheet.handleSocketMsg(msg);
-    await LimbusCampSheet.handleSocketMsg(msg);
+    if (primary) await LimbusMerchantSheet.handleSocketMsg(msg);
+    if (msg.type === "campGrid") await LimbusFullscreenCampSheet.handleGridMessage(msg);
+    else if (primary) await LimbusCampSheet.handleSocketMsg(msg);
     await LimbusLootSheet.handleSocketMsg(msg);
   });
 
@@ -139,6 +157,7 @@ Hooks.once("init", () => {
   // ── 注册 TypeDataModel（数据模型） ────────────────────────────────────
   CONFIG.Actor.dataModels = {
     character: CharacterData,
+    npc:       NPCData,
     merchant:  MerchantData,
     camp:      CampData,
     loot:      LootData,
@@ -157,6 +176,8 @@ Hooks.once("init", () => {
   };
 
   // ── 注册 Actor Sheet ───────────────────────────────────────────────────
+  const Actors = foundry.documents?.collections?.Actors ?? globalThis.Actors;
+  const Items = foundry.documents?.collections?.Items ?? globalThis.Items;
   Actors.registerSheet("limbusCompany_FVTT", LimbusActorSheet, {
     types:       ["character"],
     makeDefault: true,
@@ -169,10 +190,26 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.CharacterFullscreen",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["npc"], makeDefault: true, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+
+  // 旧世界的 character 仍可使用已选的 NPC 模板，保留原有玩家卡默认值。
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenNPCSheet, {
+    types: ["character"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.NPCFullscreen",
+  });
+  Hooks.on("createChatMessage", applyObservation);
+
   Actors.registerSheet("limbusCompany_FVTT", LimbusMerchantSheet, {
     types:       ["merchant"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Merchant",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenMerchantSheet, {
+    types:       ["merchant"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.MerchantFullscreen",
   });
 
   Actors.registerSheet("limbusCompany_FVTT", LimbusCampSheet, {
@@ -181,10 +218,38 @@ Hooks.once("init", () => {
     label:       "LIMBUSCOMPANY.Sheet.Camp",
   });
 
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenCampSheet, {
+    types:       ["camp"],
+    makeDefault: false,
+    label:       "LIMBUSCOMPANY.Sheet.CampFullscreen",
+  });
+
+  // 只给新建且选用全屏模板的设施初始化尺寸。
+  Hooks.on("preCreateActor", (actor, data) => {
+    if (actor.type === "loot" && !data.system?.gridSize && !data.system?.lootContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.loot;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenLootSheet")
+        actor.updateSource({ "system.gridSize": { width: 12, height: 5 } });
+    }
+    if (actor.type === "merchant" && !data.system?.shelfSize && !data.system?.shelfContents?.length) {
+      const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.merchant;
+      if (sheetId === "limbusCompany_FVTT.LimbusFullscreenMerchantSheet")
+        actor.updateSource({ "system.shelfSize": { width: 12, height: 5 } });
+    }
+    if (actor.type !== "camp" || data.system?.warehouseSize) return;
+    const sheetId = actor.getFlag("core", "sheetClass") || game.settings.get("core", "sheetClasses")?.Actor?.camp;
+    if (sheetId === "limbusCompany_FVTT.LimbusFullscreenCampSheet")
+      actor.updateSource({ "system.warehouseSize": { width: 12, height: 12 } });
+  });
+
   Actors.registerSheet("limbusCompany_FVTT", LimbusLootSheet, {
     types:       ["loot"],
     makeDefault: true,
     label:       "LIMBUSCOMPANY.Sheet.Loot",
+  });
+
+  Actors.registerSheet("limbusCompany_FVTT", LimbusFullscreenLootSheet, {
+    types: ["loot"], makeDefault: false, label: "LIMBUSCOMPANY.Sheet.LootFullscreen",
   });
 
   // ── 注册 Item Sheet ────────────────────────────────────────────────────
@@ -208,7 +273,7 @@ Hooks.once("init", () => {
     name: "小队 HUD — 队伍1",
     editable: [{ key: "KeyZ" }],
     onDown: () => { SquadHUD.toggle(1); return true; },
-    restricted: true,
+    restricted: false,
   });
 
   game.keybindings.register("limbusCompany_FVTT", "toggleSquadTeam2", {
@@ -223,12 +288,14 @@ Hooks.once("init", () => {
 
   // 注册小队 HUD 世界设置
   SquadHUD.init();
+  PlayerTrade.init();
 
   // Token 生命环 HUD（客户端开关）
   TokenRingHUD.init();
+  registerTokenActions();
 
   // ── 预加载 HBS 模板 ───────────────────────────────────────────────────
-  _preloadTemplates();
+  await _preloadTemplates();
 
   console.log("limbusCompany_FVTT | 系统初始化完成。");
 });
@@ -243,6 +310,8 @@ Hooks.once("setup", () => {
 /* ─── Hooks.once("ready") ────────────────────────────────────────────────── */
 
 Hooks.once("ready", () => {
+  void loadCustomBuffIcons().finally(() => SquadHUD.instance?.schedule());
+  void SquadHUD.ready();
   // 回合开始横幅（黑条 → 钟表 → TURN + 回合数）
   registerTurnBanner();
 
@@ -291,8 +360,17 @@ Hooks.once("ready", () => {
   for (const hook of ["deleteActor", "deleteToken"]) {
     Hooks.on(hook, () => QuickActionHUD.onControlToken());
   }
+  const pendingItemHUD = new Set();
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
-    Hooks.on(hook, item => { if (item.parent) QuickActionHUD.onActorUpdate(item.parent); });
+    Hooks.on(hook, item => {
+      const actor = item.parent;
+      if (!actor || pendingItemHUD.has(actor)) return;
+      pendingItemHUD.add(actor);
+      queueMicrotask(() => {
+        pendingItemHUD.delete(actor);
+        QuickActionHUD.onActorUpdate(actor);
+      });
+    });
   }
   Hooks.on("updateSetting", setting => {
     if (setting.key === "limbusCompany_FVTT.globalSins") QuickActionHUD.onCombatChange();
@@ -305,29 +383,38 @@ Hooks.once("ready", () => {
 
   // ── 过滤 ui.notifications 弹出的聊天清理竞态红色警告 ──────────────────
   // ui.notifications 在 ready 之后才可用，因此在此处 patch
-  const _RE_NOTIFY = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
-  const _origNotifyError = ui.notifications.error.bind(ui.notifications);
-  ui.notifications.error = (msg, ...rest) => {
-    if (typeof msg === "string" && _RE_NOTIFY.test(msg)) return;
-    return _origNotifyError(msg, ...rest);
-  };
+  if (coreGeneration() === 13) {
+    const _RE_NOTIFY = /ChatMessage\s+"[A-Za-z0-9]+" does not exist!/;
+    const _origNotifyError = ui.notifications.error.bind(ui.notifications);
+    ui.notifications.error = (msg, ...rest) => {
+      if (typeof msg === "string" && _RE_NOTIFY.test(msg)) return;
+      return _origNotifyError(msg, ...rest);
+    };
+  }
 
   _installTokenDoubleClickOpenActorSheet();
   // 某些加载时序下 ready 阶段 Token 原型尚未就绪，做一次延迟补丁兜底
   setTimeout(() => _installTokenDoubleClickOpenActorSheet(), 200);
 
-  // GM 在线时执行一次迁移：把所有现有角色及其场景 Token 改为 linked
-  if (game.user.isGM) _migrateTokenLinks();
-
-  // GM 在线时校正一次超标的 BUFF 层数（规矩就是规矩）
-  if (game.user.isGM) _clampBuffStacks();
-
-  // GM 在线时还原一次残留的临时骰面改动（上次对抗中途断线/刷新留下的）
-  if (game.user.isGM) _restoreItemTempMods();
-
-  // GM 在线时把粘连在一起的标签拆开（历史数据修复）
-  if (game.user.isGM) _normalizeItemTags();
+  // V14 的未链接 Token 以 ActorDelta 保留独立数值。重绑会让副本改读世界角色。
+  // 新角色的链接默认值仍由 LimbusActor._preCreate 负责。
+  if (isPrimaryGM()) void _repairOnReady();
 });
+
+// 顺序处理，避免在同一件物品上同时写入标签和临时骰面；单项失败不阻断其他检查。
+async function _repairOnReady() {
+  const steps = [_clampBuffStacks, _restoreItemTempMods, _normalizeItemTags];
+  if (coreGeneration() === 13) steps.unshift(_migrateTokenLinks);
+  for (const repair of steps) {
+    if (!isPrimaryGM()) return;
+    try {
+      await repair();
+    } catch (error) {
+      console.error("limbusCompany_FVTT | 启动修复失败", repair.name, error);
+      ui.notifications.error("启动修复未完成，请检查控制台和世界备份。");
+    }
+  }
+}
 
 /**
  * 加载时修复：把 ["收尾人/黎明事务所"] 这种粘连在一起的标签拆成多个。
@@ -452,7 +539,7 @@ Hooks.on("renderItemDirectory", (app, html) => {
 /* ─── 对抗结算触发：GM 端捕获玩家委托的结算请求 ──────────────────────────── */
 
 Hooks.on("createChatMessage", async (message) => {
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
   const flags = message.flags?.limbusCompany_FVTT;
   if (flags?.type !== "clashResolveTrigger") return;
 
@@ -481,50 +568,51 @@ Hooks.on("createChatMessage", async (message) => {
   }
 });
 
+Hooks.on("preCreateChatMessage", stampInitiative);
+
 /* ─── 对抗聊天框按钮交互 ─────────────────────────────────────────────────── */
 
-Hooks.on("renderChatMessage", (_message, html, _data) => {
+// V13 和 V14 都提供原生 HTML 钩子，只注册一次，避免同一点击重复结算。
+Hooks.on("renderChatMessageHTML", (_message, html) => {
+  const root = html?.[0] ?? html;
+  renderInitiative(_message, root);
+  const onClick = chatClicks(root);
+  if (!onClick) return;
   // 「▼ 详细信息」等折叠：拼点对抗 / 单方面攻击 / 容量扩散 / 先攻骰掷都有。
-  // 必须绑在 flags 守卫**之前**——先攻骰掷那张卡是纯 content、没有 flags，
-  // 挡在守卫后面的话它的折叠永远点不开。
-  html.find(".limbus-detail-toggle-row").on("click", function () {
-    const $sec = $(this).next(".limbus-detail-section");
-    const open = $sec.toggle().is(":visible");
-    const $cap = $(this).find(".limbus-detail-toggle");
-    $cap.text((open ? "▲" : "▼") + $cap.text().slice(1));
-  });
+  // 战报没有对抗类型标记，折叠事件需要绑在 flags.type 守卫之前。
+  onClick(".limbus-detail-toggle-row", event => toggleChatSection(event.currentTarget, "detail"));
 
   const flags = _message.flags?.limbusCompany_FVTT;
   if (!flags?.type) return;
 
   // ── 发起对抗聊天框：对抗 / 承受 ──
   if (flags.type === "clash-initiate") {
-    html.find(".clash-btn-clash").on("click", () => {
+    onClick(".clash-btn-clash", () => {
       // 【无法拼点】：兜底拦截（按钮本身已不渲染，旧卡或手动调用仍可能走到这里）
       if (flags.noClash) {
         ui.notifications?.warn("这张技能【无法拼点】，只能承受。");
         return;
       }
-      ClashManager.showRespondDialog(_message.id, flags);
+      return ClashManager.showRespondDialog(_message.id, flags);
     });
-    html.find(".clash-btn-take").on("click", () => {
-      ClashManager.handleDirectTake(flags);
+    onClick(".clash-btn-take", () => {
+      return ClashManager.handleDirectTake(flags);
     });
   }
 
   // ── 容量扩散承受聊天框 ──
   if (flags.type === "clash-weight-spread") {
-    html.find(".clash-btn-weight-take").on("click", () => {
-      ClashManager.handleWeightTake(_message.id, flags);
+    onClick(".clash-btn-weight-take", () => {
+      return ClashManager.handleWeightTake(_message.id, flags);
     });
   }
 
   // ── 拼点结算聊天框：结算结果（自动扣血）/ 重新骰掷（仅 GM）──
   if (flags.type === "clash-resolve") {
     // 整局重掷：仅 GM，按钮本身也只渲染给 GM
-    html.find(".clash-btn-redo").on("click", async () => {
+    onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
-      const ok = await Dialog.confirm({
+      const ok = await confirmAction({
         title:   "重新骰掷",
         content: "<p>把这一场对抗从头再打一遍？</p>"
                + "<p style='color:#B84444;font-size:.85rem;'>上一次已经发生的效果不会回滚"
@@ -535,7 +623,7 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       if (flags.directRedo) await ClashManager.redoDirectTake(flags.directRedo);
       else                  await ClashManager.redoClash(flags.redoData);
     });
-    html.find(".clash-btn-settle").on("click", async (e) => {
+    onClick(".clash-btn-settle", async (e) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       // 本场对抗的全部承受合并成一张卡：【流血】要排在拼点伤害之前记账，
@@ -548,61 +636,52 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
       // 只落挂在后面那几份
       if (damage > 0 || !(flags.unbreakable || flags.extraDmg)) {
         await ClashManager.handleApplyDamage(targetActorId, damage, flags.takeEffects ?? [],
-          flags.attackerId ?? "");
+          flags.attackerId ?? "", flags.weightSpread ?? flags.directRedo?.initFlags);
       }
       // 【不可摧毁】拼点失败反击：和拼点伤害同一个按钮一起结算
       const ub = flags.unbreakable;
       if (ub?.targetActorId && (ub.damage ?? 0) > 0) {
-        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "");
+        await ClashManager.handleApplyDamage(ub.targetActorId, ub.damage, [], ub.attackerId ?? "", ub);
       }
       // [追加伤害]：时间上在主伤害之后，排在最后记账
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
-      await ClashManager._flushTakeAgg();
+      const takes = await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       // 反应检查：延后到伤害落地之后，前置条件读到的才是结算后的数值
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
       // 容量扩散：打出伤害的一方攻击容量 >=2 时，在扣血后发出扩散承受卡
-      const ws = flags.weightSpread;
-      if (ws && (ws.weight ?? 1) >= 2) {
-        const atkActor = game.actors.get(ws.attackerId);
-        const tgt      = game.actors.get(targetActorId);
-        await ClashManager._sendWeightSpreadCard(ws, atkActor, tgt ? {
-          actorId: tgt.id, name: tgt.name, dmg: damage, note: "拼点命中",
-        } : null);
-      }
+      await ClashManager.startWeightSpread(flags.weightSpread, targetActorId, damage, takes?.get(targetActorId));
     });
     // 理智变化折叠行
-    html.find(".limbus-sanity-toggle-row").on("click", function () {
-      const $sec = $(this).next(".limbus-sanity-section");
-      const open = $sec.toggle().is(":visible");
-      $(this).find(".limbus-sanity-toggle").text(open ? "▲ 理智" : "▼ 理智");
-    });
+    onClick(".limbus-sanity-toggle-row", event => toggleChatSection(event.currentTarget, "sanity"));
   }
 
   // ── 反击聊天框：双方承受按钮 ──
   if (flags.type === "clash-counter") {
     // 反击是一次交锋两边同时挨打，结算就该是一下——和拼点对抗一样，
     // 一个【结算结果】把双方的伤害一起落地，不再拆成两个按钮各点各的
-    html.find(".clash-btn-settle").on("click", async () => {
+    onClick(".clash-btn-settle", async () => {
       ClashManager._beginTakeAgg();
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
       // 反击是一次交锋两边同时挨打：各自的伤害来源就是对面
-      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "");
-      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "");
+      await ClashManager.handleApplyDamage(flags.defActorId, flags.damageToDefActor ?? 0, [], flags.atkActorId ?? "", flags.hitDef);
+      await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "", flags.hitAtk);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
-      await ClashManager._flushTakeAgg();
+      const takes = await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
+      await ClashManager.startWeightSpread(flags.spreadToDef, flags.defActorId, flags.damageToDefActor, takes?.get(flags.defActorId));
+      await ClashManager.startWeightSpread(flags.spreadToAtk, flags.atkActorId, flags.damageToAtkActor, takes?.get(flags.atkActorId));
     });
-    html.find(".clash-btn-redo").on("click", async () => {
+    onClick(".clash-btn-redo", async () => {
       if (!game.user.isGM) return;
-      const ok = await Dialog.confirm({
+      const ok = await confirmAction({
         title:   "重新骰掷",
         content: "<p>把这一场对抗从头再打一遍？</p>"
                + "<p style='color:#B84444;font-size:.85rem;'>上一次已经发生的效果不会回滚"
@@ -614,30 +693,32 @@ Hooks.on("renderChatMessage", (_message, html, _data) => {
 
   // ── 格挡聊天框：承受按钮 ──
   if (flags.type === "clash-block") {
-    html.find(".clash-btn-apply-damage").on("click", async (e) => {
+    onClick(".clash-btn-apply-damage", async (e) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       ClashManager._beginTakeAgg();
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
       await ClashManager.settleBleed(flags.bleedMsgs ?? []);
-      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "");
+      await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "", flags);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
-      await ClashManager._flushTakeAgg();
+      const takes = await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
       if (flags.reactionCheck) await ClashManager.runReactionCheck(flags.reactionCheck);
+      await ClashManager.startWeightSpread(flags.weightSpread, targetActorId, damage, takes?.get(targetActorId));
     });
   }
 });
 
 
-/* ─── 角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
+/* ─── 仅 V13 旧数据的角色卡 <-> 场上 Token 双向同步（非链接 Token） ─────────────────────── */
 
 Hooks.on("updateActor", async (actor, changed, options) => {
-  if (actor.type !== "character") return;
-  if (options?.fromTokenSync) return;
+  if (!isUnit(actor)) return;
+  // V14 由核心管理未链接副本，禁止把整份 system 写到其他场景或原型。
+  if (coreGeneration() !== 13 || !isPrimaryGM() || actor.isToken || options?.fromTokenSync) return;
 
   const hasActorDataChange =
     ("system" in changed) ||
@@ -669,11 +750,11 @@ Hooks.on("updateActor", async (actor, changed, options) => {
 });
 
 Hooks.on("updateToken", async (token, changed, options) => {
-  if (options?.fromActorSync) return;
+  if (coreGeneration() !== 13 || !isPrimaryGM() || options?.fromActorSync) return;
   if (token.actorLink) return; // 链接 Token 会自动写回 Actor
 
   const baseActor = game.actors?.get(token.actorId);
-  if (!baseActor || baseActor.type !== "character") return;
+  if (!isUnit(baseActor)) return;
 
   const hasSystemDelta =
     Boolean(changed?.delta?.system) ||
@@ -695,7 +776,8 @@ Hooks.on("controlToken", () => {
 });
 
 /** Actor 数据变化 → 刷新 HUD（若追踪的就是该 actor） */
-Hooks.on("updateActor", (actor) => {
+Hooks.on("updateActor", (actor, changed, options) => {
+  LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
   QuickActionHUD.onActorUpdate(actor);
   SquadHUD.onActorUpdate(actor);
 });
@@ -704,7 +786,7 @@ Hooks.on("updateActor", (actor) => {
 const _refreshOpenCampSheets = (item) => {
   if (item?.parent?.type !== "character") return;
   for (const app of Object.values(ui.windows)) {
-    if (app instanceof LimbusCampSheet) app.render(false);
+    if (app instanceof LimbusCampSheet) app._scheduleInventoryRefresh();
   }
 };
 Hooks.on("createItem", _refreshOpenCampSheets);
@@ -712,9 +794,10 @@ Hooks.on("deleteItem", _refreshOpenCampSheets);
 Hooks.on("updateItem", _refreshOpenCampSheets);
 
 /** Token 数据变化（非链接 Token）→ 也刷新 HUD */
-Hooks.on("updateToken", (token) => {
+Hooks.on("updateToken", (token, changed, options) => {
   const actor = token.actor;
   if (actor) {
+    LimbusActorSheet.syncCombatBag(actor, options?.lcConvertedSlots);
     QuickActionHUD.onActorUpdate(actor);
     SquadHUD.onActorUpdate(actor);
   }
@@ -738,12 +821,13 @@ for (const hook of ["createCombatant", "updateCombatant", "deleteCombatant"]) {
 Hooks.on("combatStart", (combat) => {
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    // 开战长休会回满体力，不应复活已经作为战利品的 NPC。
+    if (!isUnit(actor) || !actor.isOwner || isRemains(actor)) continue;
     actor.longRest().then(async () => {
       // longRest 已重置 HP/理智/AP/混乱阈值
       // 但战斗开始时不重置 HP，仅重置其他值
       await actor.update({
-        "system.sanity.value":         50,
+        "system.sanity.value":         SANITY.base,
         "system.ap.value":             3,
         "system.chaosThresholds":      actor.system.getDefaultChaosThresholds?.() ?? [],
         "system.panicCounters.fear":    0,
@@ -779,7 +863,7 @@ Hooks.on("combatStart", (combat) => {
 
 /** 战斗结束（删除 Combat 文档）：重置遭遇战触发次数计数 */
 Hooks.on("deleteCombat", async (combat) => {
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
     if (!actor) continue;
@@ -788,7 +872,7 @@ Hooks.on("deleteCombat", async (combat) => {
     // 每回合 BUFF 获得额度（maxGainPerRound）重置
     await actor.unsetFlag("limbusCompany_FVTT", "buffRoundGain");
     await actor.unsetFlag("limbusCompany_FVTT", "lowMoraleFiredEncounter");
-    if (actor.type === "character") {
+    if (isUnit(actor)) {
       await actor.update({ "system.panicCounters.fear": 0, "system.panicCounters.resolve": 0 });
     }
   }
@@ -807,7 +891,7 @@ const _processedRoundKey = new Map();
 Hooks.on("updateCombat", async (combat, changed) => {
   // ── 每轮（round）结束：统一清 BUFF + 燃烧/充能/呼吸衰减（仅 GM 执行） ──
   if (!("round" in changed)) return;
-  if (!game.user.isGM) return;
+  if (!isPrimaryGM()) return;
 
   // 同一场战斗同一 round 只处理一次（防止批量更新先攻引发二次触发）
   const dedupKey = `${combat.id}:${combat.round}`;
@@ -829,7 +913,7 @@ Hooks.on("updateCombat", async (combat, changed) => {
 
   for (const combatant of combat.combatants) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "character") continue;
+    if (!isUnit(actor)) continue;
     const buffs = actor.system.buffs ?? [];
 
     // 每轮重置拼点胜利计数 & 每回合效果触发次数
@@ -881,18 +965,18 @@ Hooks.on("updateCombat", async (combat, changed) => {
     const updatedBuffs = [...mergedMap.values()];
     await actor.update({ "system.buffs": updatedBuffs });
 
-    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 50
-    if (panicWasActive && !panicActivating) {
-      await actor.update({ "system.sanity.value": 50 });
+    // 恐慌结束（上回合有恐慌，且本轮没有新的下回合恐慌）：恢复理智至 0
+    if (!isCreature(actor) && panicWasActive && !panicActivating) {
+      await actor.update({ "system.sanity.value": SANITY.base });
       endMsgs.push({
         trigger: "回合结束时", itemName: "恐慌结束",
-        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>50</strong>`],
+        msgs: [`<strong>${actor.name}</strong> 恢复神志，理智恢复至 <strong>0</strong>`],
       });
     }
 
     // 恐慌 BUFF 本回合首次激活：公告并触发恐慌卡效果
     // （具体效果如清空 AP 由恐慌卡的「恐慌触发时」activities 配置）
-    if (panicActivating) {
+    if (!isCreature(actor) && panicActivating) {
       endMsgs.push({
         trigger: "回合结束时", itemName: "陷入恐慌",
         msgs: [`<strong>${actor.name}</strong>【陷入恐慌】！无法使用基础及守备技能，`
@@ -911,8 +995,8 @@ Hooks.on("updateCombat", async (combat, changed) => {
     }
 
 
-    // 陷入恐慌：理智 ≤10 时，回合结束自动做一次坚定/恐慌鉴定
-    if ((actor.system.sanity?.value ?? 50) <= 10) {
+    // 陷入恐慌：理智 ≤-40 时，回合结束自动做一次坚定/恐慌鉴定
+    if ((actor.system.sanity?.value ?? SANITY.base) <= SANITY.panicCheck) {
       await actor.performPanicCheck?.();
     }
 
@@ -1043,23 +1127,20 @@ Hooks.on("updateCombat", async (combat, changed) => {
   ClashManager._ambientActMsgs = _prevAmbient;
   await ClashManager._flushPanicAgg();
 
-  // 回合结束/开始的触发汇总不再各发一条，统一并进下面那张先攻骰掷卡。
-  // 没有先攻卡可挂时（第 0→1 轮、或全场没有 character）才退回单独发。
-  const _hasInitCard = (changed.round ?? 0) > 1;
-  if (!_hasInitCard) {
+  const round = changed.round ?? 0;
+  if (round < 1 || !Array.from(combat.combatants).some(c => isUnit(c.actor))) {
     await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
     await ClashManager._flushActMsgs(startMsgs, null, { title: "回合开始时" });
+    return;
   }
 
-  // ── 一轮结束进入下一轮：重掷所有角色先攻 ──────────────────────────────
-  // 第 0 → 1 轮跳过（战斗开始时已由 combatStart 钩子处理），之后每轮重掷
-  // 先全部骰好并发聊天，最后一次性批量写入先攻值，只触发一次排序
-  if ((changed.round ?? 0) > 1) {
+  // 第 1 回合由追踪器或角色卡掷先攻，保留已掷出的结果。后续每轮仍只批量重掷一次。
+  const initiativeRows = [];
+  if (round > 1) {
     const initiativeUpdates = [];
-    const initiativeRows    = [];
     for (const combatant of combat.combatants) {
       const actor = combatant.actor;
-      if (!actor || actor.type !== "character") continue;
+      if (!isUnit(actor)) continue;
       const roll = await actor.rollSpeedInitiative({ updateCombatant: false, chatMessage: false });
       const finalTotal = roll.finalTotal ?? roll.total;
       initiativeUpdates.push({ _id: combatant.id, initiative: finalTotal });
@@ -1067,9 +1148,8 @@ Hooks.on("updateCombat", async (combat, changed) => {
         id:       combatant.id,
         img:      actor.img,
         name:     actor.name,
-        speedMin: roll.speedMin ?? 0,
-        speedMax: roll.speedMax ?? 0,
-        finalTotal,
+        formula:  `${roll.speedMin ?? 0}–${roll.speedMax ?? 0}`,
+        value:    finalTotal,
       });
     }
     if (initiativeUpdates.length > 0) {
@@ -1097,40 +1177,21 @@ Hooks.on("updateCombat", async (combat, changed) => {
       // 全体先攻汇总为一张卡：按战斗跟踪器重排后的真实顺序列出（含序号）
       const turnOrder = new Map(combat.turns.map((t, i) => [t.id, i]));
       initiativeRows.sort((a, b) => (turnOrder.get(a.id) ?? 0) - (turnOrder.get(b.id) ?? 0));
-      const rowsHtml = initiativeRows.map(r => `
-        <div style="display:flex;align-items:center;gap:8px;margin:4px 0;">
-          <span style="color:#E8C9A2;opacity:.6;font-size:.8rem;min-width:1.2em;text-align:right;">${(turnOrder.get(r.id) ?? 0) + 1}</span>
-          <img src="${r.img}" alt="${r.name}"
-               style="width:30px;height:30px;object-fit:cover;border-radius:50%;border:2px solid #3A5A1A;">
-          <span style="color:#E8C9A2;font-size:.85rem;flex:1;">${r.name}</span>
-          <span class="initiative-speed-range">${r.speedMin}–${r.speedMax}</span>
-          <span class="initiative-arrow">→</span>
-          <span class="initiative-total">${r.finalTotal}</span>
-        </div>`).join("");
-      // 上回合结束 / 本回合开始的触发效果并进来，各自折叠
-      const endFold = ClashManager._buildDetailsFold(endMsgs,   { label: "上回合结束" });
-      const startFold = ClashManager._buildDetailsFold(startMsgs, { label: "回合开始" });
-      await ChatMessage.create({
-        content: `
-          <div class="limbus-initiative-card" style="padding:10px 12px 8px;">
-            <div class="ic-title" style="font-size:20px;">第 ${changed.round} 回合 · 先攻骰掷</div>
-            <div style="height:30px;"></div>
-            <div class="ic-gold-divider"></div>
-            ${rowsHtml}
-            <div class="ic-gold-divider"></div>
-            ${endFold}
-            ${endFold ? '<div style="height:30px;"></div>' : ""}
-            ${startFold}
-            ${startFold ? '<div style="height:30px;"></div>' : ""}
-            ${(endFold || startFold) ? '<div class="ic-gold-divider"></div>' : ""}
-          </div>`,
-      });
-    } else {
-      // 没人可骰先攻 → 没有卡可挂，触发汇总照旧单独发
-      await ClashManager._flushActMsgs(endMsgs,   null, { title: "回合结束时" });
-      await ClashManager._flushActMsgs(startMsgs, null, { title: "回合开始时" });
     }
   }
+
+  const endFold = ClashManager._buildDetailsFold(endMsgs, {
+    label: round === 1 ? "回合结束" : "上回合结束", labelTrigger: "回合结束时",
+  });
+  const startFold = ClashManager._buildDetailsFold(startMsgs, {
+    label: "回合开始", labelTrigger: "回合开始时",
+  });
+  // 没有触发信息时，首轮的公开先攻本身就会生成榜单，无需额外发送空卡。
+  if (!initiativeRows.length && !endFold && !startFold) return;
+  await ChatMessage.create({
+    content: initiativeReport(round, initiativeRows, endFold, startFold),
+    ...(round === 1 ? { flags: { limbusCompany_FVTT: { initiativeOpening: openingContext(combat) } } } : {}),
+  });
 });
 
 
@@ -1150,7 +1211,7 @@ function _installTokenDoubleClickOpenActorSheet() {
       const baseActorId = this.document?.actorId ?? tokenActor?.id;
       const baseActor = game.actors?.get(baseActorId) ?? tokenActor;
 
-      if (baseActor?.type === "character" && baseActor.testUserPermission(game.user, "OBSERVER")) {
+      if (isUnit(baseActor) && (baseActor.testUserPermission(game.user, "OBSERVER") || isCreature(baseActor) || isRemains(baseActor))) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
         this.release?.();
@@ -1183,7 +1244,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 自带一份 actor 副本，type 一样，但取原型更稳）
   const _isFacility = (tokenObj) => {
     const base = game.actors?.get(tokenObj.document?.actorId) ?? tokenObj.actor;
-    return ["loot", "camp", "merchant"].includes(base?.type);
+    return ["loot", "camp", "merchant"].includes(base?.type) || isCreature(base) || isRemains(base);
   };
   tokenProto.__limbusIsFacility = _isFacility;
 
@@ -1235,9 +1296,7 @@ function _installTokenDoubleClickOpenActorSheet() {
   // 这就是"根本点不到那个 Token"。每次刷新后把设施 Token 重新打开成可交互。
   Hooks.on("refreshToken", (token) => {
     try {
-      if (!_isFacility(token)) return;
-      if (token.eventMode === "none") token.eventMode = "static";
-      token.cursor = "pointer";
+      _wireFacilityToken(token);
     } catch { /* 刷新期取不到 actor 就算了，下一帧还会再来 */ }
   });
 
@@ -1251,12 +1310,30 @@ function _installTokenDoubleClickOpenActorSheet() {
    * 所以这里连回调带权限一起换成我们自己的。
    */
   const _wireFacilityToken = (t) => {
-    if (!_isFacility(t)) return;
+    if (!_isFacility(t)) {
+      // NPC 复活或切回普通模式后，交回原有控制与双击权限。
+      t.mouseInteractionManager?.__limbusUnwireNPC?.();
+      return;
+    }
+    const { eventMode, cursor } = t;
     if (t.eventMode === "none") t.eventMode = "static";
     t.cursor = "pointer";
 
     const mim = t.mouseInteractionManager;
     if (!mim || mim.__limbusFacilityWired) return;
+    if (isUnit(t.actor)) {
+      const keys = ["clickLeft", "clickLeft2", "hoverIn", "dragStart"];
+      const permissions = keys.map(k => mim.permissions?.[k]);
+      const doubleClick = mim.callbacks?.clickLeft2;
+      mim.__limbusUnwireNPC = () => {
+        if (mim.permissions) keys.forEach((k,i) => { mim.permissions[k] = permissions[i]; });
+        if (mim.callbacks) mim.callbacks.clickLeft2 = doubleClick;
+        t.eventMode = eventMode;
+        t.cursor = cursor;
+        delete mim.__limbusFacilityWired;
+        delete mim.__limbusUnwireNPC;
+      };
+    }
     if (mim.permissions) {
       mim.permissions.clickLeft  = () => true;
       mim.permissions.clickLeft2 = () => true;
@@ -1280,6 +1357,11 @@ function _installTokenDoubleClickOpenActorSheet() {
     mim.__limbusFacilityWired = true;
   };
 
+  Hooks.on("updateActor", (actor, changed) => {
+    if (!isUnit(actor) || !(changed.system?.hp || changed.flags?.limbusCompany_FVTT?.npcCreature != null || changed.flags?.core)) return;
+    for (const token of actor.getActiveTokens(false)) _wireFacilityToken(token);
+  });
+
   // 进场景时先扫一遍：refreshToken 只在"有变化"时触发，
   // 已经画好躺在那儿的设施 Token 等不到它。
   Hooks.on("canvasReady", () => {
@@ -1301,14 +1383,14 @@ function _installTokenDoubleClickOpenActorSheet() {
 /* ─── Token linked 迁移（GM 启动时自动修复）────────────────────────────── */
 
 /**
- * 将所有 character 类型 Actor 的 prototypeToken.actorLink 置为 true，
+ * 将所有玩家与 NPC 类型 Actor 的 prototypeToken.actorLink 置为 true，
  * 并对所有场景中已放置的非 linked Token 做同样处理。
  * 幂等：已经是 linked 的不会重复写入。
  */
 async function _migrateTokenLinks() {
   // ── 1. 修复角色原型 Token ─────────────────────────────────────────────
   const actorUpdates = game.actors.contents
-    .filter(a => a.type === "character" && !a.prototypeToken?.actorLink)
+    .filter(a => isUnit(a) && !a.prototypeToken?.actorLink)
     .map(a => ({ _id: a.id, "prototypeToken.actorLink": true }));
 
   if (actorUpdates.length > 0) {
@@ -1320,7 +1402,7 @@ async function _migrateTokenLinks() {
   let tokenFixed = 0;
   for (const scene of game.scenes.contents) {
     const tokenUpdates = scene.tokens.contents
-      .filter(t => t.actorId && !t.actorLink)
+      .filter(t => !t.actorLink && isUnit(game.actors.get(t.actorId)))
       .map(t => ({ _id: t.id, actorLink: true }));
 
     if (tokenUpdates.length > 0) {
@@ -1354,7 +1436,8 @@ function _registerSettings() {
   // 拼点 TOTAL 演出开关（每个玩家各自设置）
   game.settings.register("limbusCompany_FVTT", "clashTotalFx", {
     name:    "拼点 TOTAL 演出",
-    hint:    "双方确定技能开骰时播放全屏 TOTAL 动画；关闭后只保留骰子动画。",
+    onChange: enabled => { if (!enabled) ClashTotalFX.clear(); },
+    hint:    "拼点时显示上下金线和技能面板，伤害结算时在对角显示 TOTAL。关闭后保留掷骰和 Token 动作。",
     scope:   "client",
     config:  true,
     type:    Boolean,
@@ -1365,7 +1448,7 @@ function _registerSettings() {
   game.settings.register("limbusCompany_FVTT", "knockbackMode", {
     name:    "击退模式",
     hint:    "开启后，贴身拼点每次分出胜负都会按胜方点数把对手击退（10/20/30 点 → 1/2/3 格），"
-           + "胜方随即瞬移追击；被击退的一方背后若是墙则撞墙，触发【震颤引爆】。"
+           + "胜方随即贴地追击；被击退的一方背后若是墙则撞墙，触发【震颤引爆】。"
            + "关闭则双方始终原地对拼。由 GM 设定，对全场生效。",
     scope:   "world",
     config:  true,
@@ -1400,7 +1483,10 @@ function _registerSettings() {
     type:    String,
     choices: { full: "完整", lite: "简化", off: "关闭" },
     default: "full",
-    onChange: () => VfxStage.clear(),
+    onChange: () => {
+      VfxStage.clear();
+      TokenActions.refreshEffects();
+    },
   });
 
   // 震动是**特效自己抖**，不动镜头——接 canvas.stage.pivot 会跟玩家平移打架，
@@ -1455,7 +1541,7 @@ function _registerSettings() {
 
   game.settings.register("limbusCompany_FVTT", "clashTotalFxSpeed", {
     name:    "拼点 TOTAL 演出节奏",
-    hint:    "缩放演出各阶段的时长（不含骰子动画本身——那取决于 Dice So Nice 的动画速度设置）。",
+    hint:    "同步调整 TOTAL、Token 动作、击退和追击的时长（不含骰子动画本身——那取决于 Dice So Nice 的动画速度设置）。",
     scope:   "client",
     config:  true,
     type:    String,
@@ -1483,9 +1569,11 @@ async function _preloadTemplates() {
   const templatePaths = [
     // Actor sheets
     "systems/limbusCompany_FVTT/templates/actor/merchant-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-merchant.hbs",
     "systems/limbusCompany_FVTT/templates/actor/character-sheet.hbs",
     "systems/limbusCompany_FVTT/templates/actor/fullscreen-character.hbs",
     "systems/limbusCompany_FVTT/templates/actor/camp-sheet.hbs",
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-camp.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/header.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-items.hbs",
     "systems/limbusCompany_FVTT/templates/actor/parts/tab-skills.hbs",
@@ -1503,6 +1591,9 @@ async function _preloadTemplates() {
     "systems/limbusCompany_FVTT/templates/apps/level-up-dialog.hbs",
     "systems/limbusCompany_FVTT/templates/apps/learn-points-dialog.hbs",
     "systems/limbusCompany_FVTT/templates/apps/csv-import.hbs",
+    // 全屏角色卡独立窗口
+    "systems/limbusCompany_FVTT/templates/apps/fullscreen-background.hbs",
+    "systems/limbusCompany_FVTT/templates/apps/fullscreen-learning.hbs",
     // Partials
     "systems/limbusCompany_FVTT/templates/partials/title-card.hbs",
     "systems/limbusCompany_FVTT/templates/partials/activity-editor.hbs",
@@ -1514,9 +1605,11 @@ async function _preloadTemplates() {
     // Squad HUD
     "systems/limbusCompany_FVTT/templates/squad-hud.hbs",
     // Loot sheet
+    "systems/limbusCompany_FVTT/templates/actor/fullscreen-loot.hbs",
     "systems/limbusCompany_FVTT/templates/actor/loot-sheet.hbs",
   ];
-  return loadTemplates(templatePaths);
+  const load = foundry.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates;
+  return load(templatePaths);
 }
 
 /**

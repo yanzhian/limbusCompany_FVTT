@@ -1,0 +1,24 @@
+/* 离线预览的更多菜单。FVTT 使用原窗口菜单。 */
+.lc-item-ui .item-sheet .window-tools #window-menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 1px);
+  right: 8px;
+  background: #160f0b;
+  border: 1px solid #755331;
+  box-shadow: 0 6px 15px #000a;
+  padding: 4px;
+}
+.lc-item-ui .item-sheet .window-tools #window-menu button {
+  display: flex;
+  justify-content: flex-start;
+  font-size: 13px;
+  width: 100%;
+  height: 32px;
+  padding: 0 14px;
+  color: #ebc996;
+}
+.lc-item-ui .item-sheet .window-tools #window-menu button:is(:hover, :focus-visible) {
+  background: #422c18;
+  color: #ffe3a8;
+}

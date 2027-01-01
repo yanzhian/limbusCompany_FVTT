@@ -1,0 +1,24 @@
+[
+  {
+    "name": "[攻击前] 若你未拥有【子弹】，则本骰不造成伤害",
+    "trigger": "攻击前",
+    "preconditions": [
+      { "type": "noBuff", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }
+    ],
+    "costs": [],
+    "effects": [{ "type": "noDamage" }],
+    "limit": { "type": "unlimited", "count": 0 }
+  },
+  {
+    "name": "[命中时] 消耗 1 层【子弹】，为目标添加 5 级【流血】",
+    "trigger": "命中时",
+    "preconditions": [],
+    "costs": [
+      { "type": "forced", "target": "self", "buff": "bullet", "intensity": 0, "stacks": 1 }
+    ],
+    "effects": [
+      { "type": "addBuff", "target": "target", "buff": "bleed", "intensity": 5, "stacks": 0, "round": "本回合" }
+    ],
+    "limit": { "type": "unlimited", "count": 0 }
+  }
+]

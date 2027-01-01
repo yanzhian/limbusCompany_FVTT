@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token 生命环 · 离线预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#110e0d;color:#eed6b5;font:15px/1.5 "Microsoft YaHei",sans-serif;color-scheme:dark}
+main{display:grid;grid-template-columns:1fr 320px;height:100dvh}
+section{position:relative;min-width:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+aside{padding:22px 23px;background:linear-gradient(120deg,#221911,#100d0c 65%);border-left:1px solid #7b5537;overflow:auto;scrollbar-width:thin}
+h1{font-size:23px;margin:0;color:#ffe2b5}
+h2{font-size:15px;margin:22px 0 10px;border-bottom:1px solid #704a29;padding-bottom:7px;color:#d9a96b}
+label,.bar{display:flex;align-items:center;gap:9px;margin:10px 0}
+label>span{width:70px;flex:none}
+button,select,.upload,input[type=number]{background:#322319;border:1px solid #845d38;border-radius:2px;font:inherit;color:inherit;padding:6px 10px;min-width:0}
+button,select,.upload{cursor:pointer}
+button:hover,.upload:hover,button[aria-pressed=true]{border-color:#ffcc6d;color:#ffcc6d;background:#462915}
+input{accent-color:#edab52;margin:0}input[type=range],select,.bar>*{flex:1;min-width:0}
+input[type=number]{width:64px;padding:3px;text-align:center}
+small{display:block;color:#bb9e7c;font-size:13px}
+.upload{justify-content:center;margin:0}#file{display:none}
+.tools{position:absolute;top:18px;left:18px;display:flex;gap:8px;flex-wrap:wrap}
+.tools button{background:#100b08dc;box-shadow:0 2px 6px #0005}
+#read{position:absolute;bottom:16px;left:18px;background:#110d0bda;color:#ffd693;font:13px monospace;padding:8px;pointer-events:none}
+[hidden]{display:none!important}
+body.clean main{grid-template-columns:1fr}
+body.clean aside,body.clean .tools button:not(#clean){display:none}
+body.clean .tools:not(:hover){opacity:0}
+@media(max-width:750px){main{grid-template-columns:1fr;grid-template-rows:55dvh 45dvh}aside{border-top:1px solid #80552c}body.clean main{grid-template-rows:1fr}.tools{top:6px;left:6px;font-size:12px}}
+</style>
+<main>
+<section>
+<canvas aria-label="生命环预览"></canvas>
+<div class="tools">
+<button id="guide" aria-pressed="false">定位辅助 · G</button>
+<button id="map" aria-pressed="false">灰色网格</button>
+<button id="clean">纯预览 · H</button>
+</div>
+<div id="read" hidden></div>
+</section>
+<aside>
+<h1>Token 生命环</h1>
+<small>离线预览　/　每格基准 100 px</small>
+<div class="bar"><label class="upload">导入 Token<input type="file" id="file" accept="image/png,image/webp,image/jpeg"></label><button id="reset">恢复默认</button></div>
+<h2>战斗数值</h2>
+<div id="stats"></div>
+<label><span>混乱阈值</span><select id="marks"><option>50%</option><option>60% / 30%</option><option>80% / 50% / 20%</option></select></label>
+<label><span>状态行</span><select id="buff"><option>单个状态 · 1 / 0</option><option>四个状态</option><option>七个状态 · 换行</option><option>隐藏</option></select></label>
+<h2>场景与投影</h2>
+<div id="view"></div>
+<label><input id="front" type="checkbox">生命环前置</label>
+<h2>位置校准</h2>
+<label><span>调整对象</span><select id="part"><option value="ring">生命环</option><option value="hp">生命数字</option><option value="san">理智徽章</option><option value="buff">状态行</option></select></label>
+<div class="bar"><label>X <input id="x" type="number" step="0.5"></label><label>Y <input id="y" type="number" step="0.5"></label></div>
+<small>G 显示基准格和定位点，拖动彩色点微调。以 Token 中心为原点，向右、向下为正。</small>
+<div class="bar"><button id="save">导出参数</button><button id="shot">保存画面</button></div>
+<small id="msg" role="status">H 隐藏或显示面板。图片仅在本地使用。</small>
+</aside>
+</main>
+<script type="module">
+/* projection */
+/* preview */
+</script>
+</html>

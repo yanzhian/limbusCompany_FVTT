@@ -1,3 +1,4 @@
+import { Application } from "../helpers/sheet-bases.mjs";
 /**
  * learn-points-dialog.mjs —— 学习等级
  *

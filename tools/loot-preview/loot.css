@@ -1,0 +1,326 @@
+#lootGrid .tile img {
+  --fit: 0.78;
+}
+#lootGrid .tile b {
+  font-size: 16px;
+}
+#lootGrid .large strong {
+  font-size: 13px;
+}
+#lootGrid .grade {
+  font-size: clamp(12px, 17cqmin, 21px);
+}
+#lootGrid .unknown {
+  background: radial-gradient(ellipse at 50% 6%, #423226, #1e1712 85%);
+  border: 2px solid #16100c;
+  box-shadow: inset 0 0 0 1px #775436;
+}
+#lootGrid .unknown img {
+  filter: brightness(0) opacity(0.68);
+}
+#lootGrid .unknown:hover,
+#lootGrid .busy {
+  border-color: #f9c574;
+}
+@keyframes reveal {
+  from {
+    filter: sepia(1) brightness(2.8);
+  }
+}
+#lootGrid .empty {
+  position: absolute;
+  inset: 42% 0 auto;
+  font-size: 26px;
+  color: var(--bright);
+  background: #140e08da;
+  pointer-events: none;
+}
+#enter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#form .field {
+  width: 235px;
+}
+#form .thumb img {
+  width: 100%;
+  height: 100%;
+}
+#toast {
+  bottom: 14px;
+}
+#stage .ghost {
+  object-fit: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  #loot * {
+    animation: none;
+    transition: none;
+  }
+}
+body {
+  background: #0e0b0c;
+}
+#stage {
+  background: transparent;
+}
+#customer {
+  background: #0e0b0c;
+}
+#loot {
+  position: relative;
+  background: #0e0b0c;
+}
+#menu {
+  left: 148px;
+}
+#lock[aria-pressed='true'] {
+  color: var(--gold);
+}
+#scene {
+  height: 480px;
+  top: auto;
+  bottom: 0;
+  cursor: default;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#19151344, #19151344), var(--floor);
+  mask-image:
+    linear-gradient(transparent, #000 14% 78%, transparent),
+    linear-gradient(90deg, transparent 2%, #000 10% 89%, transparent 98%);
+}
+#stage {
+  --floor:
+    linear-gradient(#0004 2px, transparent 2px) 0 0/144px 144px,
+    linear-gradient(90deg, #0004 2px, transparent 2px) 0 0/144px 144px,
+    radial-gradient(ellipse at 50% 35%, #756958, #35322d 80%);
+}
+#crate {
+  width: 150px;
+  height: 150px;
+  filter: drop-shadow(0 10px 7px #000b);
+}
+#contents {
+  position: absolute;
+  top: 114px;
+  left: 127px;
+  width: 780px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+#title {
+  font-size: 54px;
+  color: #efcda0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lootView {
+  margin: 16px auto 0;
+  overflow: auto;
+}
+#contents .bevel,
+#supply .bevel {
+  width: 174px;
+  height: 49px;
+  font-size: 21px;
+  letter-spacing: 1px;
+  flex: none;
+}
+#currency {
+  margin-top: 16px;
+}
+#currency button {
+  width: 144px;
+  height: 44px;
+}
+#currency #take {
+  width: 95px;
+}
+#coins {
+  margin-right: auto;
+  font-size: 27px;
+}
+.busy:before,
+.busy:after {
+  content: '';
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  width: 46px;
+  animation: decode 0.8s linear infinite;
+}
+.busy:before {
+  background: repeating-conic-gradient(#ffc466 0 12deg, transparent 12deg 20deg);
+  mask: radial-gradient(closest-side, transparent 80%, black 82%);
+  filter: drop-shadow(0 0 4px orange);
+}
+.busy:after {
+  width: 33px;
+  border: 2px solid #fff0bb;
+  border-inline-color: transparent;
+  animation-direction: reverse;
+  animation-duration: 0.55s;
+}
+@keyframes decode {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.reveal {
+  animation: reveal 0.45s ease-out;
+}
+#stage.gm {
+  background: var(--floor);
+}
+.gm #loot {
+  background: linear-gradient(#0e0b0c 56%, transparent 63%);
+}
+.gm #scene {
+  background: none;
+}
+.gm #currency button,
+.gm #menu :is([data-do='actor'], [data-do='sort']) {
+  display: none;
+}
+#supply,
+#catalogue {
+  position: absolute;
+  top: 60px;
+  bottom: 60px;
+  background: #120d0af7;
+  border: 1px solid #866442;
+  padding: 32px;
+  box-shadow: 0 10px 35px #0007;
+}
+#supply {
+  left: 1038px;
+  width: 558px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#supply h2 {
+  font-size: 36px;
+}
+#supply h3 {
+  font-size: 24px;
+  color: #e4bb86;
+}
+#tables,
+#entries,
+#goods {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+#tables button,
+#entries label,
+#goods button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 16px;
+  font-size: 21px;
+  padding: 4px 12px;
+  background: #241912;
+}
+#tables button {
+  height: 66px;
+  border: 1px solid #805d3b;
+  clip-path: var(--clip);
+  background: linear-gradient(110deg, #382614, #0f0b09);
+}
+#tables button[aria-pressed='true'] {
+  border-color: #ffce68;
+  color: #ffda86;
+  background: linear-gradient(110deg, #6f4619, #231509);
+}
+#tables small {
+  margin-left: auto;
+}
+#entries,
+#goods {
+  overflow: auto;
+  flex: 1;
+}
+#entries img,
+#tables img,
+#goods img {
+  width: 51px;
+  height: 51px;
+}
+#entries input,
+#supplies input,
+#query {
+  width: 84px;
+  margin-left: auto;
+  text-align: center;
+  font-size: 21px;
+  background: #080605;
+  border: 1px solid #85603a;
+  padding: 5px;
+}
+#supplies {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  border-top: 1px solid #8d6739;
+  padding-top: 18px;
+}
+#supplies label {
+  display: flex;
+  align-items: center;
+  font-size: 23px;
+  margin-bottom: 14px;
+}
+#supplies input {
+  width: 138px;
+}
+#supplies .bevel {
+  width: 100%;
+  height: 62px;
+  font-size: 25px;
+}
+#catalogToggle {
+  font-size: 20px;
+  height: 46px;
+}
+#catalogue {
+  right: 22px;
+  width: 390px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#query {
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+}
+#catalogue small {
+  font-size: 18px;
+  color: var(--dim);
+}
+#goods button {
+  cursor: grab;
+}
+#goods button:hover,
+#tables button:hover {
+  background: #563619;
+}
+#lootGrid.dropping,
+#entries.dropping {
+  outline: 3px solid var(--gold);
+  outline-offset: -3px;
+}
+#lootGrid .unknown[aria-pressed='true'] {
+  border-color: #ffcc00;
+}

@@ -15,6 +15,8 @@
  * 那样会把属性值当成"物品名"误替换，破坏原有 HTML 结构。
  */
 
+import { resolveBuffMeta } from "./buff-display.mjs";
+
 const TRIGGER_COLORS = { "激活": "blue", "拼点胜利": "orange", "拼点失败": "red" };
 
 /**
@@ -28,10 +30,12 @@ export function linkifyHtml(raw) {
   const triggerSet = new Set([...(CONFIG.LIMBUSCOMPANY?.ACTIVITY_TRIGGERS ?? []), "激活"]);
   const pattern = /【([^【】]+)】|"([^"]+)"|\[([^\[\]]+)\]/g;
 
-  const container = document.createElement("div");
+  // 在惰性模板中拼装，避免序列化前就发起一次图标请求。
+  const container = document.createElement("template");
   container.innerHTML = s;
 
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+  const doc = container.content.ownerDocument;
+  const walker = doc.createTreeWalker(container.content, NodeFilter.SHOW_TEXT, null);
   const textNodes = [];
   let n;
   while ((n = walker.nextNode())) textNodes.push(n);
@@ -40,21 +44,31 @@ export function linkifyHtml(raw) {
     const text = textNode.nodeValue;
     if (!/[【"\[]/.test(text)) continue; // 快速跳过不含任何目标符号的文本节点
 
-    const frag = document.createDocumentFragment();
+    const frag = doc.createDocumentFragment();
     let lastIndex = 0;
     let m;
     pattern.lastIndex = 0;
     while ((m = pattern.exec(text))) {
-      if (m.index > lastIndex) frag.appendChild(document.createTextNode(text.slice(lastIndex, m.index)));
+      if (m.index > lastIndex) frag.appendChild(doc.createTextNode(text.slice(lastIndex, m.index)));
 
       if (m[1] !== undefined) {
-        const span = document.createElement("span");
+        const span = doc.createElement("span");
         span.className = "desc-buff-chip";
-        span.dataset.buffName = m[1];
-        span.textContent = `【${m[1]}】`;
+        const meta = resolveBuffMeta(m[1]);
+        span.dataset.buffName = meta.label;
+        if (meta.icon) {
+          const icon = doc.createElement("img");
+          icon.className = "desc-buff-icon";
+          icon.dataset.buffIcon = "";
+          icon.alt = "";
+          icon.draggable = false;
+          span.appendChild(icon);
+          icon.setAttribute("src", meta.icon);
+        }
+        span.appendChild(doc.createTextNode(meta.label));
         frag.appendChild(span);
       } else if (m[2] !== undefined) {
-        const span = document.createElement("span");
+        const span = doc.createElement("span");
         span.className = "desc-item-chip";
         span.dataset.itemName = m[2];
         span.textContent = `"${m[2]}"`;
@@ -62,17 +76,17 @@ export function linkifyHtml(raw) {
       } else {
         const trimmed = m[3].trim();
         if (triggerSet.has(trimmed)) {
-          const span = document.createElement("span");
+          const span = doc.createElement("span");
           span.className = `desc-trigger-chip trigger-${TRIGGER_COLORS[trimmed] ?? "green"}`;
           span.textContent = `[${m[3]}]`;
           frag.appendChild(span);
         } else {
-          frag.appendChild(document.createTextNode(m[0])); // 未知方括号内容：原样保留
+          frag.appendChild(doc.createTextNode(m[0])); // 未知方括号内容：原样保留
         }
       }
       lastIndex = pattern.lastIndex;
     }
-    if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+    if (lastIndex < text.length) frag.appendChild(doc.createTextNode(text.slice(lastIndex)));
     textNode.parentNode.replaceChild(frag, textNode);
   }
 

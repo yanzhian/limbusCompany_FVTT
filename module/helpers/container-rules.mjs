@@ -173,3 +173,17 @@ export async function equipFromContainer(actor, item, containerId, slot) {
   const contents = container.system.contents.filter(p => p.uuid !== item.uuid);
   await container.update({ "system.contents": contents });
 }
+
+// 角色容器以所属 Actor 的嵌入物品为准。独立容器仍按原数组下标处理拖放，
+// 所以失效记录先留空位，只有不依赖旧下标的布局才压缩数组。
+export function containerPlacements(box) {
+  const list = box.system.contents ?? [];
+  const items = box.parent?.items;
+  if (!items) return list;
+  return list.map(p => {
+    if (!p || p.itemData) return p;
+    if (!p.uuid || p.uuid === box.uuid) return null;
+    const item = items.get(p.uuid.split(".").pop());
+    return item?.uuid === p.uuid ? p : null;
+  });
+}

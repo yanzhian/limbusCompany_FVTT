@@ -53,7 +53,9 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
       </div>
       <svg id="segments" viewBox="0 0 246 240" aria-hidden="true"></svg>
       <div id="ring"><div id="red"></div><i></i><i></i></div>
-      <button id="face" aria-label="轻点角色卡，长按 E.G.O" aria-controls="ego" aria-expanded="false" title="长按头像　·　E.G.O"></button>
+      <button id="face" aria-label="展开快捷栏，长按打开 E.G.O" aria-controls="skills ego" aria-expanded="false">
+        <img id="avatar" alt=""><img id="defense" alt="" hidden>
+      </button>
       <button id="hp" aria-label="体力">0</button>
       <button id="sp" aria-label="理智值">0</button>
     </div>
@@ -63,7 +65,7 @@ export const markup = `<svg class="symbols" xmlns="http://www.w3.org/2000/svg" a
       <button data-pane="gear"><svg><use href="#i-gear"/></svg>装备</button>
     </nav>
     <div class="system">
-      <button id="pin" aria-label="锁定 HUD 展开" aria-pressed="false">
+      <button id="pin" aria-label="锁定 HUD，保持不透明" aria-pressed="false">
         <svg viewBox="0 0 40 40" aria-hidden="true">
           <path class="shackle" fill="none" stroke="currentColor" stroke-width="4" d="M12 19V12a8 8 0 0 1 16 0v7"/>
           <path fill="currentColor" fill-rule="evenodd" d="M7 16H33V35H7ZM18 27a3.5 3.5 0 1 1 4 0v4h-4Z"/>

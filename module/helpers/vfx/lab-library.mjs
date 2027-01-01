@@ -1,3 +1,4 @@
+import { loadVideoEffect } from "./skill-video.mjs";
 import { PRESETS, presetById } from "./lab-presets.mjs";
 import { parseProject } from "./lab-project.mjs";
 import { prepareRenderer } from "./lab-renderer.mjs";
@@ -34,6 +35,8 @@ export async function loadEffect(ref, category, item) {
   if (ref?.id?.startsWith("custom-")) {
     const source = item ?? fromUuidSync(ref.uuid);
     custom = source?.system?.vfxProjects?.find(p => p.id === ref.id);
+    // 同一素材可以连续抽中。只让浏览器缓存文件，不复用正在播放的实例。
+    if (custom?.webm?.src) return loadVideoEffect(custom.webm);
     if (!custom?.json) return null;
   }
   const id = ref.id === "auto" ? category + "-1" : ref.id;

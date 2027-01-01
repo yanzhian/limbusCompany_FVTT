@@ -77,7 +77,7 @@ class LegacyBladeVFX {
     if(this.destroyed)return;
     this.preview=null;
     // Bound simultaneous sequences to keep repeated touch/click input responsive.
-    if(this.effects.length>=5)this.effects.shift();
+    if(this.effects.length>=5)this.effects.shift().project?.dispose?.();
     this.effects.push(this.build(mode,x,y,roll));
     if(this.onActivity)this.onActivity(true);
     if(!this.raf){this.last=performance.now();this.raf=requestAnimationFrame(this.tick);}
@@ -86,6 +86,7 @@ class LegacyBladeVFX {
     this.clear();this.preview=this.build(mode,this.width*.48,this.height*.48);this.draw();
   }
   clear(){
+    for (const e of this.effects) e.project?.dispose?.();
     cancelAnimationFrame(this.raf);this.raf=0;this.effects=[];this.preview=null;
     this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);if(this.onActivity)this.onActivity(false);
   }
@@ -725,7 +726,11 @@ class GarnishFX extends AttackVFX {
       if (this.time - e.start >= ge.at) { ge.fired = true; this.onContact(e, ge); }
     }
 
-    this.effects = this.effects.filter(e => this.time - e.start < e.duration);
+    this.effects = this.effects.filter(e => {
+      if (this.time - e.start < e.duration && !e.project?.video?.ended) return true;
+      e.project?.dispose?.();
+      return false;
+    });
     this.bursts  = this.bursts.filter(b => this.time - b.t0 < b.life);
     this.draw();
 

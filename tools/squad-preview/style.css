@@ -1,0 +1,45 @@
+body { margin: 0; overflow: hidden; background: #232127; user-select: none }
+#station { position: fixed; inset: 0; width: 100%; height: 100%; object-fit:cover }
+body.grid {
+  background-color: #949494;
+  background-image: linear-gradient(#0003 1px, transparent 1px), linear-gradient(90deg,#0003 1px,transparent 1px);
+  background-size: 100px 100px;
+}
+.grid #station { display: none }
+.tools {
+  display: flex; align-items: center; position: fixed; top: 18px; right: 20px; padding: 5px;
+  z-index: 3; font-size: 13px; border-radius: 3px; gap: 3px;
+}
+.tools button, .counter { display: flex; gap: 6px; align-items: center; justify-content: center; min-height: 31px; padding: 0 11px }
+.tools button:is([aria-pressed=true],[aria-expanded=true],:hover),
+footer button:is(:hover,:focus-visible,[aria-expanded=true]) { color: var(--selected) }
+.counter { gap: 0; padding: 0 9px 0 0; border-right: 1px solid #7c613e87 }
+.counter button { font-size: 18px; padding: 0; width: 30px; line-height: 1; color: var(--amber) }
+.counter output { min-width: 45px; text-align: center; font-weight: bold }
+
+.panel label {
+  display:flex; align-items:center; gap:12px; min-height:43px; font-size:13px;
+  border-bottom: 1px solid #eaba7319; cursor: pointer;
+}
+input { accent-color:var(--amber); cursor:pointer; margin:0 0 0 auto }
+input[type=range] { width: 48% }
+input[type=checkbox] { width:17px; height:17px }
+.panel output { min-width:47px; text-align:right; color:var(--amber); font:bold 14px Arial }
+.user, .network { display:flex; align-items:center; gap:9px; min-height:36px; font-size:13px }
+.user strong { flex:1 }
+.user small { text-align:right; font-size:12px; max-width:105px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.user button,.user em { font-size:12px; font-style:normal; color:#a8dc9e; width:48px; text-align:center }
+.user button { background:#28301f; border: 1px solid #515f37; padding: 3px 0 }
+.user.off { color:#ae9f8d }
+.user.off button { background:#1e1b19; color:#c0b3a4; border-color:#584839 }
+.user.off .dot { background:#615953; box-shadow:none; border:none }
+.user button:hover { color:#ffe3a9; border-color:#ffd594 }
+.network { border-top:1px solid #645138; padding-top: 10px; font-size:12px }
+.network b { color:#c69ce3 }
+.network span { margin-left:auto; color:#aec790 }
+@media(max-width:650px) {
+  .tools { top:10px; right:10px }
+  .tools button span { display:none }
+  .tools button { min-width: 31px; padding:0 6px }
+  #options, #squad-two { top:65px; right:12px }
+}

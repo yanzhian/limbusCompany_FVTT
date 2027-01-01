@@ -1,3 +1,5 @@
+import { SPREAD_MODES } from "../helpers/weight-spread.mjs";
+
 /**
  * item.mjs — 边狱巴士都市规则 Item 文档类
  *
@@ -218,6 +220,15 @@ export class SkillData extends foundry.abstract.TypeDataModel {
         name: new fields.StringField({ required: true, blank: false }),
         presetId: new fields.StringField({ blank: true, initial: "" }),
         json: new fields.StringField({ blank: true, initial: "" }),
+        // 视频只保存服务器路径和演出参数。偏移以目标宽度的百分比计。
+        webm: new fields.SchemaField({
+          src: new fields.StringField({ required: true, blank: false }),
+          x: new fields.NumberField({ initial: 0, min: -500, max: 500 }),
+          y: new fields.NumberField({ initial: 0, min: -500, max: 500 }),
+          scale: new fields.NumberField({ initial: 200, min: 10, max: 800 }),
+          speed: new fields.NumberField({ initial: 1, min: 0.25, max: 4 }),
+          hitMs: new fields.NumberField({ initial: 0, min: 0 }),
+        }, { nullable: true, initial: null }),
       }), { required: true, initial: [] }),
 
       // 技能类型：basic / defense / ego
@@ -270,7 +281,7 @@ export class SkillData extends foundry.abstract.TypeDataModel {
         // 侵蚀形态可以单独开【无差别攻击】（null = 沿用觉醒形态的设置）
         indiscriminate: new fields.BooleanField({ required: false, nullable: true, initial: null }),
         // 侵蚀形态可以单独设扩散方式 / 范围（null = 沿用觉醒形态的设置）
-        // 不给 choices：这里合法值是 null / "chain" / "spray"，而 choices 数组里混 null
+        // 不给 choices：这里合法值是 null 或扩散方式，而 choices 数组里混 null
         // 会让校验把 null 判成非法，整条 corrode 更新被丢掉（症状：怎么改都存不进去）
         spreadMode:  new fields.StringField({ required: false, nullable: true, initial: null }),
         spreadRange: new fields.NumberField({ required: false, nullable: true, integer: true,
@@ -303,9 +314,9 @@ export class SkillData extends foundry.abstract.TypeDataModel {
       // 攻击容量：命中后还能往外扩散几个目标（守备技能同样可用）
       weight: new fields.NumberField({ required: true, integer: true, min: 0, initial: 1 }),
 
-      // 攻击容量 > 2 时的扩散方式与范围（范围以格为半径：1 → 7.5ft，2 → 12.5ft）
+      // 攻击容量 ≥ 2 时的扩散方式与范围（范围以格为半径：1 → 7.5ft，2 → 12.5ft）
       spreadMode:  new fields.StringField({ required: false, initial: "chain",
-        choices: ["chain", "spray"] }),
+        choices: Object.keys(SPREAD_MODES) }),
       spreadRange: new fields.NumberField({ required: false, integer: true, min: 1, max: 6, initial: 1 }),
 
       // 【无差别攻击】：容量扩散时敌我不分，范围内的友方（含队友）同样会被打到。
@@ -446,6 +457,8 @@ export class ConsumableData extends foundry.abstract.TypeDataModel {
       // 可堆叠：这件东西才有「数量」的说法（丹药、弹药、饮料这类）。
       // 关掉就是一件即一件——买卖时不问数量，货架上也不显示 ×N。
       stackable: new fields.BooleanField({ required: true, initial: true }),
+      // 留空时沿用旧物品的不限量行为。
+      stackLimit: new fields.NumberField({ required: false, nullable: true, integer: true, min: 1, initial: null }),
       reusable: new fields.BooleanField({ required: true, initial: false }),
       infinite: new fields.BooleanField({ required: true, initial: false }),
       tags:     new fields.StringField({ required: false, initial: "" }),
@@ -666,7 +679,7 @@ export class PanicData extends foundry.abstract.TypeDataModel {
       description: new fields.HTMLField({ required: false, initial: "" }),
       tags:        new fields.StringField({ required: false, initial: "" }),
       // 恐慌类型：这张卡是给哪个槽位用的。
-      //   lowMorale 士气低落 —— 理智首次跌破 30 时触发，一场遭遇战只触发一次
+      //   lowMorale 士气低落 —— 理智首次降至 -20 或以下 时触发，一场遭遇战只触发一次
       //   panic     陷入恐慌 —— 走坚定/恐慌鉴定那一套，规则另计
       // 空字符串＝未指定（老数据）：两个槽位都能选，避免历史恐慌卡凭空消失
       // blank:true 必须显式给出——StringField 一旦带 choices，Foundry 默认

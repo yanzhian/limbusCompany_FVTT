@@ -30,6 +30,20 @@ export function collapseWindowHeader(app) {
   if (!header) return;
 
   root.classList.add("lc-hd-collapsed");
+  // V1 重绘只换 window-content。把已绑定监听的编辑锁、卡种和 E.G.O 切换
+  // 移到原生拖动栏，保留右侧文档 ID、模块菜单和关闭按钮的原始节点。
+  if (root.classList.contains("lc-item-ui")) {
+    const bar = root.querySelector(".window-content .item-sheet-titlebar");
+    if (bar) {
+      header.querySelector(".item-sheet-titlebar")?.remove();
+      header.prepend(bar);
+      for (const type of ["pointerdown", "mousedown", "dblclick"]) {
+        bar.addEventListener(type, event => {
+          if (event.target.closest('[role="button"]')) event.stopPropagation();
+        });
+      }
+    }
+  }
 
   // 模块的按钮可能比我们晚一点才插进来：搬完之后再看一眼有没有新的
   const run = () => {
@@ -44,7 +58,8 @@ export function collapseWindowHeader(app) {
     }
 
     const buttons = [...header.querySelectorAll("a.header-button, .header-control")]
-      .filter(el => !el.dataset.lcCollapsed && !_isClose(el) && !el.classList.contains("lc-hd-dots"));
+      .filter(el => !el.dataset.lcCollapsed && !_isClose(el) &&
+        !el.matches(".lc-hd-dots, .document-id-link, [data-action='copyUuid']"));
     if (!buttons.length) return;
 
     let menu = root.querySelector(`.${MENU_CLASS}`);

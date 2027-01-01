@@ -19,6 +19,9 @@
  *   VfxStage.clear()      清场（脱战 / 关闭演出）
  */
 
+import { ClashTotalFX } from "../clash-total-fx.mjs";
+import { currentTempo } from "../clash-tempo.mjs";
+import { TokenActions } from "../token-actions.mjs";
 import { loadEffect } from "./lab-library.mjs";
 import { AttackVFX, sinFilter } from "./attack-vfx.mjs";
 
@@ -99,6 +102,7 @@ export class VfxStage {
   }
 
   static clear() {
+    TokenActions.clear();
     this._generation++;
     for (const { engine } of this._decks.values()) {
       engine.clear();
@@ -107,6 +111,7 @@ export class VfxStage {
   }
 
   static destroy() {
+    TokenActions.clear();
     this._generation++;
     for (const { engine } of this._decks.values()) engine.destroy();
     this._decks.clear();
@@ -122,16 +127,17 @@ export class VfxStage {
     try {
       return await loadEffect(ref, category);
     } catch (err) {
-      console.warn("VFX LAB 工程读取失败，使用原版演出", err);
+      console.warn("技能特效读取失败，使用原版演出", err);
       return null;
     }
   }
 
   static _play(project, sin, category, x, y, aim, tokenScale = 1, roll) {
-    // LAB 工程保留作者配色，避开罪孽画布的整层色相旋转。
+    // 自定义特效保留作者配色，避开罪孽画布的整层色相旋转。
     const { engine } = this._deck(project ? "" : sin);
     engine.scale = this.scale;
     engine.aim = aim;
+    engine.speed = 1 / currentTempo();
     engine.vfxLevel = this.level;
     engine.g.shake.amp = this.shakeOn ? 7 : 0;
     if (project) engine.playProject(project, x, y, aim, tokenScale);
@@ -140,35 +146,67 @@ export class VfxStage {
   }
 
   /** 在目标世界坐标连挥，编辑器圆形 Token 的直径对应目标宽度。 */
-  static async strike({ sin, category = "slash", x, y, aim = 0, swings = 1, fx, tokenScale = 1 }) {
+  static async strike({ sin, category = "slash", x, y, aim = 0, swings = 1, fx, tokenScale = 1, motion, onContact }) {
     if (!this.enabled) return;
     const generation = this._generation;
     const n = Math.max(1, Math.min(8, swings | 0));
     // 兼容旧版单个引用。新版每次挥击单独抽取，所有客户端按相同顺序播放。
     const refs = Array.from({ length: n }, (_, j) => Array.isArray(fx) ? fx[j] : fx);
+    // 多骰的斩击特效逐道播放，但独立命中动作属于整次伤害结算。
+    const singleHit = motion && TokenActions.hasHit(motion.a);
     const projects = await Promise.all(refs.map(ref => this._resolve(ref, category)));
-    const swing = j => {
+    const tempo = currentTempo();
+    const spacing = this.level === "lite" ? 90 : 135;
+    let finish = 0;
+    for (let j = 0; j < n; j++) {
+      if (j) await this._wait(spacing * tempo);
+      if (generation !== this._generation || !this.enabled) {
+        for (const fx of projects.slice(j)) fx?.dispose?.();
+        return;
+      }
+      // 手动定位的视频每击对准同一个锚点，原版刀光保留错开效果。
+      const k = projects[j]?.video ? 0 : (j - (n - 1) / 2) * 13 * this.scale;
+      const {hit} = this._play(projects[j], sin, category, x + Math.sin(aim) * k,
+        y - Math.cos(aim) * k, aim, tokenScale, refs[j]?.roll);
+      if (motion && (!singleHit || j === 0)) {
+        TokenActions.pair({...motion, attack: (motion.attack ?? 0) + j}, hit, tempo);
+      }
+      finish = Math.max(finish, j * spacing + hit);
+    }
+    if (motion) {
+      await this._wait((finish - (n - 1) * spacing) * tempo);
       if (generation !== this._generation || !this.enabled) return;
-      const k = (j - (n - 1) / 2) * 13 * this.scale;
-      this._play(projects[j], sin, category, x + Math.sin(aim) * k, y - Math.cos(aim) * k, aim, tokenScale, refs[j]?.roll);
-    };
-    swing(0);
-    for (let j = 1; j < n; j++) setTimeout(() => swing(j), j * (this.level === "lite" ? 90 : 135));
+      onContact?.();
+      await this._wait(160 * tempo);
+    }
   }
 
+  static _wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
   /** 双方同时起手，按各自工程中的命中时间安排火花与破币。 */
-  static async clash({ sinA, sinD, catA = "slash", catD = "slash", fxA, fxD, x, y, aim = 0, coin = false }) {
+  static async clash({ sinA, sinD, catA = "slash", catD = "slash", fxA, fxD, x, y, aim = 0, coin = false, motion, onContact }) {
     if (!this.enabled) return;
     const generation = this._generation;
     const [atk, def] = await Promise.all([this._resolve(fxA, catA), this._resolve(fxD, catD)]);
-    if (generation !== this._generation || !this.enabled) return;
+    if (generation !== this._generation || !this.enabled) {
+      atk?.dispose?.();
+      def?.dispose?.();
+      return;
+    }
     const a = this._play(atk, sinA, catA, x, y, aim, 1, fxA?.roll);
     const d = this._play(def, sinD, catD, x, y, aim + Math.PI, 1, fxD?.roll);
-    setTimeout(() => {
-      if (generation !== this._generation || !this.enabled) return;
-      a.engine.clashAt(x, y, aim, { side: -1, power: 1.05 });
-      d.engine.clashAt(x, y, aim, { side: 1, coin, power: 0.95 });
-    }, Math.max(a.hit, d.hit));
+    const tempo = currentTempo();
+    const hit = Math.max(a.hit, d.hit);
+    if (motion) {
+      ClashTotalFX.holdForMotion((hit + 160) * tempo);
+      TokenActions.pair(motion, hit, tempo, true);
+    }
+    await this._wait(hit * tempo);
+    if (generation !== this._generation || !this.enabled) return;
+    onContact?.();
+    a.engine.clashAt(x, y, aim, { side: -1, power: 1.05 });
+    d.engine.clashAt(x, y, aim, { side: 1, coin, power: 0.95 });
+    if (motion) await this._wait(160 * tempo);
   }
 
   /** 这一发实际打中的时刻（毫秒）。招式各不相同，火花必须踩在那一帧上 */
@@ -193,9 +231,12 @@ class WorldAttackVFX extends AttackVFX {
 
   // 复用 AttackVFX 的帧循环、清场和世界坐标变换。每一击独立保存朝向。
   playProject(project, x, y, aim, tokenScale) {
-    if (this.effects.length >= 12) this.effects.shift();
+    if (this.effects.length >= 12) this.effects.shift().project?.dispose?.();
+    project.play?.(this.speed).catch(err => {
+      if (err.name !== "AbortError") console.warn("技能视频播放失败", err);
+    });
     this.effects.push({
-      project, x, y, aim, start: this.time, duration: 1000,
+      project, x, y, aim, start: this.time, duration: project.duration ?? 1000,
       scale: this.scale * 100 * tokenScale / project.size,
     });
     if (!this.raf) {
@@ -209,7 +250,9 @@ class WorldAttackVFX extends AttackVFX {
     const c = this.ctx;
     c.save();
     c.translate(e.x, e.y);
-    c.rotate(e.aim);
+    // WebM 默认向右，反向时只水平镜像，保持画面直立。
+    if (e.project.video) c.scale(Math.cos(e.aim) < -1e-6 ? -1 : 1, 1);
+    else c.rotate(e.aim);
     c.scale(e.scale, e.scale);
     const transform = c.getTransform();
     e.project.render(c, age, Math.hypot(transform.a, transform.b), this.g.shake.amp > 0);

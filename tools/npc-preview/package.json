@@ -1,0 +1,6 @@
+{
+  "name": "npc-sheet-preview",
+  "private": true,
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "handlebars": "^4.7.9" }
+}

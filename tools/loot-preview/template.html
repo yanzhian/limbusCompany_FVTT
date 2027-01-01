@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>战利品 · 离线预览</title>
+<link rel="stylesheet" href="inventory-grid.css">
+<link rel="stylesheet" href="merchant.css">
+<link rel="stylesheet" href="loot.css">
+<link rel="stylesheet" href="item-menu.css">
+</head>
+<body class="lc-camp">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <pattern id="camp-stripe" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="18" fill="#886121"/>
+    </pattern>
+  </defs>
+</svg>
+<div id="stage" class="framed">
+  <main id="sheet">
+    <section id="loot" aria-label="战利品">
+      <div class="controls">
+        <button id="leave" class="square" data-icon="close" title="关闭"></button>
+        <button id="lock" class="square" data-do="refill" title="解锁补货"></button>
+        <button id="more" class="square" title="更多">⋮</button>
+        <nav id="menu" hidden>
+          <button data-do="chat">聊天框</button>
+          <button data-do="actor">切换玩家</button>
+          <button data-do="sort">整理背包</button>
+          <button data-do="settings">战利品设置</button>
+          <button data-do="refill" id="mode">补货模式</button>
+          <button data-do="reset">重置演示</button>
+        </nav>
+      </div>
+      <div id="scene" title="双击关闭"><img id="crate" alt="场景中的战利品 Token"></div>
+      <section id="contents">
+        <div class="bar"><h1 id="title"></h1>
+          <button id="scan" class="bevel"></button>
+          <button id="config" class="bevel" data-do="settings" hidden>战利品设置</button>
+        </div>
+        <div id="lootView" class="viewport"><div id="lootGrid" data-side="loot"></div></div>
+        <div class="bar" id="currency">
+          <span id="coins" class="cash" title="箱内的眼"></span>
+          <button class="bevel" id="split">一键平分</button>
+          <button class="bevel" id="take">拿走</button>
+        </div>
+      </section>
+    </section>
+    <!-- player -->
+    <section id="supply" hidden>
+      <div class="bar"><h2>补货模式</h2><button class="bevel" data-do="refill">退出补货</button></div>
+      <h3>随机表</h3>
+      <div id="tables"></div>
+      <div class="bar"><h3 id="poolTitle"></h3><span>权重</span></div>
+      <div id="entries"></div>
+      <div id="supplies">
+        <form id="roll"><label>次数<input type="number" required min="1" max="50" value="3"></label><button class="bevel">补充战利品</button></form>
+        <form id="fund"><label>眼<input type="number" required min="1" max="9999999" value="500"></label><button class="bevel">补充眼</button></form>
+      </div>
+      <button id="catalogToggle" class="action" aria-expanded="false">物品目录</button>
+    </section>
+    <aside id="catalogue" hidden>
+      <div class="bar"><h2>物品目录</h2><button id="hideCatalog" data-icon="close" title="收起目录"></button></div>
+      <input id="query" type="search" placeholder="搜索物品" aria-label="搜索物品">
+      <small>拖至左侧格子，或拖入随机表</small>
+      <div id="goods"></div>
+    </aside>
+  </main>
+  <button class="bevel" id="enter" hidden>打开战利品</button>
+  <div id="veil" hidden><section role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <div class="dialogHead"><h2 id="dialogTitle"></h2><button data-do="dismiss" data-icon="close" aria-label="取消"></button></div>
+    <form id="form"></form>
+  </section></div>
+  <div id="toast" role="status" hidden></div>
+</div>
+<script src="catalog.js"></script>
+<script src="engine.js"></script>
+<script src="icons.js"></script>
+<script src="images.js"></script>
+<script src="item-menu.js"></script>
+<script src="preview-box.js"></script>
+<script src="market.js"></script>
+<script src="loot.js"></script>
+</body></html>

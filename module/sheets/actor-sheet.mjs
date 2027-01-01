@@ -1,3 +1,8 @@
+import { confirmAction, showSystemDialog } from "../helpers/system-dialog.mjs";
+import { ActorSheet } from "../helpers/sheet-bases.mjs";
+import { dragEventData } from "../helpers/foundry-compat.mjs";
+import { SANITY, sanityColors, sanityPercent } from "../helpers/sanity.mjs";
+import { bindInventoryBox, inventoryMenu, renderContextMenu } from "./inventory-ui.mjs";
 /**
  * actor-sheet.mjs — 角色卡界面
  * LimbusActorSheet extends ActorSheet
@@ -11,11 +16,13 @@
  */
 
 import { ClashManager } from "../helpers/clash.mjs";
+import { resolveBuffMeta } from "../helpers/buff-display.mjs";
+import { CombatBag } from "../helpers/combat-bag.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, normalizeBuffType } from "../helpers/custom-buffs.mjs";
 import { BAG_COLS, BAG_ROWS, getBagItems, packBagGrid } from "../helpers/bag-grid.mjs";
 import { GridDnD } from "../helpers/grid-dnd.mjs";
 import { autoPlace, canPlace, makeLockedSet } from "../helpers/grid-layout.mjs";
-import { canContainerAccept, wouldNest, unequipStoredItem, equipFromContainer } from "../helpers/container-rules.mjs";
+import { containerPlacements, canContainerAccept, wouldNest, unequipStoredItem, equipFromContainer } from "../helpers/container-rules.mjs";
 import { buildItemTitleCard, closeTitleCardUnlessLocked, toggleTitleCardLock } from "./item-sheet.mjs";
 import { ClashVFX } from "../helpers/clash-vfx.mjs";
 import { QuickActionHUD } from "./quick-action-hud.mjs";
@@ -94,8 +101,9 @@ export class LimbusActorSheet extends ActorSheet {
     // 护盾条宽度 = min(shieldStacks, max) / max * 100，右移 = hpPercent
     context.shieldWidth   = Math.min(shieldStacks, effectiveMax) / effectiveMax * 100;
     context.shieldOffset  = context.hpPercent; // 护盾条从HP末端开始
-    context.sanityPercent = ((system.sanity.value - 5) / 90) * 100;
-    context.isInPanic     = system.sanity.value <= 5;
+    context.sanityPercent = sanityPercent(system.sanity.value);
+    context.sanityColor = sanityColors(system.sanity.value).bg;
+    context.isInPanic     = system.sanity.value <= SANITY.min;
 
     // ── 属性列表 ──────────────────────────────────────────────────────────
     context.attributes = cfg.ATTRIBUTES.map(key => ({
@@ -261,7 +269,7 @@ export class LimbusActorSheet extends ActorSheet {
     // ── BUFF 列表（战斗 Tab） ─────────────────────────────────────────────
     context.buffs = (system.buffs ?? []).map(b => ({
       ...b,
-      icon:        _buffIconPath(b.type, b.name),
+      icon:        resolveBuffMeta(b).icon,
       description: CustomBuffRegistry.get(b.type)?.description ?? "",
     }));
     context.buffIcons = _buildBuffIconMap();
@@ -501,40 +509,13 @@ export class LimbusActorSheet extends ActorSheet {
   }
 
   _calcEquippedStellarCost() {
-    const sys = this.actor.system;
-    let total = 0;
-
-    for (const itemId of Object.values(sys.equipment ?? {})) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    for (const itemId of (sys.skills?.basic ?? [])) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    const defenseId = sys.skills?.defense ?? null;
-    const defense = defenseId ? this.actor.items.get(defenseId) : null;
-    total += defense?.getStellarCost?.() ?? 0;
-
-    for (const itemId of Object.values(sys.skills?.ego ?? {})) {
-      const item = itemId ? this.actor.items.get(itemId) : null;
-      total += item?.getStellarCost?.() ?? 0;
-    }
-
-    return total;
+    return this.actor._calcEquippedStellarCost();
   }
 
-  /** 读取 footer-stellar-val 判断剩余星芒是否能负担 item 的费用 */
-  _checkStellarBudget(item) {
-    const remaining = parseInt(this.element?.find(".footer-stellar-val").text()) || 0;
-    const cost = item.getStellarCost?.() ?? 0;
-    if (cost > remaining) {
-      ui.notifications.warn(`星芒不足：需要 ${cost}，当前剩余 ${remaining}`);
-      return false;
-    }
-    return true;
+  _skillSlot({ slotType, slotIndex, grade }) {
+    if (slotType === "basic") return { kind: "basic", idx: Number(slotIndex) };
+    if (slotType === "ego") return { kind: "ego", grade };
+    if (slotType === "defense") return { kind: "defense" };
   }
 
   /**
@@ -568,7 +549,6 @@ export class LimbusActorSheet extends ActorSheet {
         const grade = item.system?.egoDiceRating;
         if (!grade || sys.skills?.ego?.[grade]) return;      // 对应等级已占 → 不执行
       } else return;
-      if (!this._checkStellarBudget(item)) return;
       return this.actor.equipSkill(itemId);
     }
 
@@ -583,7 +563,6 @@ export class LimbusActorSheet extends ActorSheet {
     // 找第一个空格；没有空格就不执行
     const freeSlot = [...Array(9).keys()].find(i => !sys.equipment?.[`slot${i}`]);
     if (freeSlot === undefined) return;
-    if (!this._checkStellarBudget(item)) return;
     return this.actor.equipToGrid(itemId, freeSlot);
   }
 
@@ -684,7 +663,7 @@ export class LimbusActorSheet extends ActorSheet {
     });
     html.find(".skill-slot-wrap[data-item-id]").on("dblclick", (ev) => {
       const itemId = ev.currentTarget.dataset.itemId;
-      if (itemId) this.actor.unequipSkill(itemId);
+      if (itemId) this.actor.unequipSkill(itemId, this._skillSlot(ev.currentTarget.dataset));
     });
 
     // 图标本身也能中键锁定 Title 卡，不必先把鼠标挪到卡片上
@@ -712,6 +691,16 @@ export class LimbusActorSheet extends ActorSheet {
     if (this._combatBagState) this._renderCombatSlots(html);
 
     // ── 非 GM/非编辑：只读分支结束 ────────────────────────────────────────
+    const inventory = html.find(".tab-items-inner")[0];
+    if (inventory) {
+      bindInventoryBox(this, inventory, inventory.querySelector(".equip-panel"), this.actor,
+        ".bag-cg .cg-item-tile,.item-row[data-item-id]");
+      inventory.addEventListener("contextmenu", e => {
+        const tile = e.target.closest(".bag-cg .cg-item-tile,.item-row[data-item-id]");
+        const item = tile && this.actor.items.get(tile.dataset.itemId);
+        if (item) inventoryMenu(e, item, { remove: this.isEditable ? () => item.deleteDialog() : null });
+      });
+    }
     if (!this.isEditable) return;
 
     // ── 锁状态切换 ────────────────────────────────────────────────────────
@@ -735,7 +724,7 @@ export class LimbusActorSheet extends ActorSheet {
       });
     });
     html.find(".sanity-reset").on("click", () => {
-      this.actor.update({ "system.sanity.value": 50 });
+      this.actor.update({ "system.sanity.value": SANITY.base });
     });
 
     // ── 物品行操作 ────────────────────────────────────────────────────────
@@ -777,7 +766,7 @@ export class LimbusActorSheet extends ActorSheet {
       const id   = this.actor.system.panicSlots?.[slot] ?? "";
       if (!id) return;
       const item = this.actor.items.get(id);
-      const confirmed = await Dialog.confirm({
+      const confirmed = await confirmAction({
         title:   "移除恐慌卡",
         content: `<p>确定移除【${item?.name ?? "恐慌卡"}】？（将从角色身上删除）</p>`,
       });
@@ -977,6 +966,7 @@ export class LimbusActorSheet extends ActorSheet {
         type:              "Item",
         uuid:              item.uuid,
         fromSkillSlotType: slotType,
+        fromSkillGrade:    skillSlotEl.dataset.grade,
         fromSkillSlot:     slotType === "basic" ? slotIndex : -1,
       }));
       return;
@@ -987,7 +977,7 @@ export class LimbusActorSheet extends ActorSheet {
 
   async _onDrop(event) {
     event.preventDefault();
-    const data = TextEditor.getDragEventData(event);
+    const data = dragEventData(event);
 
     if (data.type === "Item") return this._onDropItem(event, data);
     return super._onDrop(event, data);
@@ -1096,7 +1086,6 @@ export class LimbusActorSheet extends ActorSheet {
       }
 
       // 常规拖入：按装备逻辑处理（含星芒消耗）
-      if (!this._checkStellarBudget(owned)) return;
       await this.actor.equipToGrid(owned.id, slotIdx);
       return;
     }
@@ -1127,12 +1116,12 @@ export class LimbusActorSheet extends ActorSheet {
         const owned      = ownedItem ?? await this._importItemToActor(item);
         const targetSlot = parseInt(skillSlotWrap.data("slotIndex") ?? "0");
         const fromSlot   = parseInt(data.fromSkillSlot ?? "-1");
-        if (owned && this._checkStellarBudget(owned)) await this.actor.equipSkillToSlot(owned.id, targetSlot, isNaN(fromSlot) ? -1 : fromSlot);
+        if (owned) await this.actor.equipSkillToSlot(owned.id, targetSlot, isNaN(fromSlot) ? -1 : fromSlot);
       }
       // ── EGO / 守备：按类型自动匹配槽位 ──────────────────────────────
       else {
         const owned = ownedItem ?? await this._importItemToActor(item);
-        if (owned && this._checkStellarBudget(owned)) await this.actor.equipSkill(owned.id);
+        if (owned) await this.actor.equipSkill(owned.id);
       }
       return;
     }
@@ -1146,7 +1135,9 @@ export class LimbusActorSheet extends ActorSheet {
       }
       // 从技能槽拖回技能列表 = 快速卸下
       if (data.fromSkillSlotType) {
-        if (ownedItem) await this.actor.unequipSkill(ownedItem.id);
+        if (ownedItem) await this.actor.unequipSkill(ownedItem.id, this._skillSlot({
+          slotType: data.fromSkillSlotType, slotIndex: data.fromSkillSlot, grade: data.fromSkillGrade,
+        }));
         return;
       }
       // 已在角色中则不重复导入
@@ -1174,7 +1165,7 @@ export class LimbusActorSheet extends ActorSheet {
         ui.notifications.warn(`容器「${container.name}」容量空间已满，无法存入「${owned.name}」。`);
         return;
       }
-      const contents = foundry.utils.deepClone(container.system.contents ?? []);
+      const contents = foundry.utils.deepClone(containerPlacements(container).filter(Boolean));
       contents.push({
         uuid: owned.uuid,
         x: slot.x, y: slot.y,
@@ -1233,35 +1224,9 @@ export class LimbusActorSheet extends ActorSheet {
     const cols = sys.gridSize?.width  ?? 5;
     const rows = sys.gridSize?.height ?? 5;
 
-    // 构建已占用格子集合
-    const occupied = new Set();
-    for (const p of (sys.contents ?? [])) {
-      const pw = p.w ?? 1, ph = p.h ?? 1;
-      for (let dy = 0; dy < ph; dy++)
-        for (let dx = 0; dx < pw; dx++)
-          occupied.add(`${p.x + dx},${p.y + dy}`);
-    }
-
-    const fits = (x, y, w, h) => {
-      if (x + w > cols || y + h > rows) return false;
-      for (let dy = 0; dy < h; dy++)
-        for (let dx = 0; dx < w; dx++)
-          if (occupied.has(`${x + dx},${y + dy}`)) return false;
-      return true;
-    };
-
-    // 不旋转：行优先扫描
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < cols; x++)
-        if (fits(x, y, itemW, itemH)) return { x, y, rotated: false };
-
-    // 旋转（仅当 w≠h）
-    if (itemW !== itemH)
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++)
-          if (fits(x, y, itemH, itemW)) return { x, y, rotated: true };
-
-    return null;
+    return autoPlace(containerPlacements(container), itemW, itemH, cols, rows, {
+      lockedSet: makeLockedSet(sys.lockedCells),
+    });
   }
 
   /* ─── 鉴定对话框 ────────────────────────────────────────────────────────── */
@@ -1314,7 +1279,7 @@ export class LimbusActorSheet extends ActorSheet {
       {
         name: "删除", icon: "<i class='fas fa-trash'></i>",
         callback: async () => {
-          const confirmed = await Dialog.confirm({
+          const confirmed = await confirmAction({
             title:   "移除背景",
             content: "<p>确定要移除当前角色的背景吗？此操作不会删除背景物品本身，也不会撤销已获得的属性点/物品，仅解除角色与该背景的关联。</p>",
           });
@@ -1422,6 +1387,7 @@ export class LimbusActorSheet extends ActorSheet {
   _onItemOpen(event) {
     const itemId = event.currentTarget.closest("[data-item-id]")?.dataset.itemId;
     const item   = this.actor.items.get(itemId);
+    if (item?.type === "container" && event.currentTarget.closest(".tab-items-inner")) return;
     item?.sheet?.render(true);
   }
 
@@ -1435,13 +1401,10 @@ export class LimbusActorSheet extends ActorSheet {
     if (!item) return;
 
     const slotIdx = parseInt(slot.dataset.slot);
-    const menuItems = [
-      { name: "卸下",      icon: "<i class='fas fa-times'></i>",     callback: () => this.actor.unequipFromGrid(slotIdx) },
-      { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",      callback: () => item.sheet.render(true) },
-      { name: "激活",      icon: "<i class='fas fa-bolt'></i>",      callback: () => this._activateItem(item) },
-      { name: "发送聊天框",icon: "<i class='fas fa-comment'></i>",   callback: () => item.sendToChat?.() },
-    ];
-    this._renderContextMenu(event, menuItems);
+    inventoryMenu(event, item, { extra: [
+      ["卸下", "times", () => this.actor.unequipFromGrid(slotIdx)],
+      ["激活", "bolt", () => this._activateItem(item)],
+    ] });
   }
 
   _onSkillSlotContextMenu(event) {
@@ -1452,7 +1415,7 @@ export class LimbusActorSheet extends ActorSheet {
     if (!item) return;
 
     const menuItems = [
-      { name: "卸下",      icon: "<i class='fas fa-times'></i>",   callback: () => this.actor.unequipSkill(itemId) },
+      { name: "卸下",      icon: "<i class='fas fa-times'></i>",   callback: () => this.actor.unequipSkill(itemId, this._skillSlot(wrap.dataset)) },
       { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",    callback: () => item.sheet.render(true) },
       { name: "发起对抗",  icon: "<i class='fas fa-swords'></i>",  callback: () => {
           this._showClashDialog(item, -2);
@@ -1463,31 +1426,11 @@ export class LimbusActorSheet extends ActorSheet {
   }
 
   _showItemContextMenu(event, item) {
-    const menuItems = [
-      { name: "查看/编辑", icon: "<i class='fas fa-edit'></i>",    callback: () => item.sheet.render(true) },
-      { name: "发送聊天框",icon: "<i class='fas fa-comment'></i>", callback: () => item.sendToChat?.() },
-      { name: "删除",      icon: "<i class='fas fa-trash'></i>",   callback: () => item.delete() },
-    ];
-    this._renderContextMenu(event, menuItems);
+    inventoryMenu(event, item, { remove: () => item.deleteDialog() });
   }
 
   _renderContextMenu(event, items) {
-    // 移除已有菜单
-    $(".limbus-context-menu").remove();
-
-    const menu = $('<nav class="limbus-context-menu context-menu"></nav>');
-    for (const item of items) {
-      const li = $(`<li class="context-item">${item.icon} ${item.name}</li>`);
-      li.on("click", (e) => { e.stopPropagation(); menu.remove(); item.callback(); });
-      menu.append(li);
-    }
-
-    menu.css({ position: "fixed", left: event.clientX, top: event.clientY, zIndex: 99999 });
-    $("body").append(menu);
-
-    // 点击其他区域关闭
-    const close = (e) => { if (!$(e.target).closest(".limbus-context-menu").length) { menu.remove(); $(document).off("click", close); } };
-    setTimeout(() => $(document).on("click", close), 10);
+    renderContextMenu(event, items);
   }
 
   /* ─── 搜索 & 过滤 ───────────────────────────────────────────────────────── */
@@ -1585,56 +1528,21 @@ export class LimbusActorSheet extends ActorSheet {
     this._renderCombatSlots(this.element);
   }
 
-  /**
-   * 相关技能转换后，把 6-bag 状态里所有引用旧技能 ID 的位置原地换成新技能 ID
-   * （equipped/slots/pool 三个数组逐一替换，位置/顺序保持不变，不重新洗牌）。
-   * 6-bag 状态是本客户端本地的临时抽卡进度（不持久化到角色数据），只有当前
-   * 正在查看该角色卡的客户端才需要同步；未打开该角色卡或尚未开始抽卡时静默跳过。
-   * @param {string} oldId
-   * @param {string} newId
-   */
-  _replaceCombatBagSkill(oldId, newId, limit = Infinity) {
-    const state = this._combatBagState;
-    if (!state || !oldId || !newId || oldId === newId) return;
-
-    // limit：最多替换几处。临时技能转换的**还原**是一条记录对应一个槽位，
-    // 必须传 1——基础槽与守备槽同时换成同一个强化形态时，无限制地全量替换
-    // 会把 6 袋与 HUD 里另一格也一起写成对方的原技能。
-    let left = Math.max(0, limit);
-    let changed = false;
-    for (const key of ["equipped", "slots", "pool"]) {
-      const arr = state[key];
-      if (!Array.isArray(arr)) continue;
-      for (let i = 0; i < arr.length && left > 0; i++) {
-        if (arr[i] === oldId) { arr[i] = newId; changed = true; left--; }
-      }
-      if (left <= 0) break;
-    }
-    if (changed) {
-      this._renderCombatSlots(this.element);
-      // 快捷操作 HUD 读的是同一份 _combatBagState，得跟着重画
-      import("./quick-action-hud.mjs")
-        .then(({ QuickActionHUD }) => QuickActionHUD.onActorUpdate?.(this.actor))
-        .catch(() => {});
-    }
+  // 在文档更新钩子里同步每个客户端自己的抽牌进度（包括由 GM 代写的转换）。
+  // 守备和 E.G.O 不进基础技能袋，即使强化形态的 ID 相同也不会串位。
+  static syncCombatBag(actor, indices) {
+    if (!indices?.length) return;
+    const bag = _globalBagState.get(actor.id);
+    if (!bag?.syncSlots(actor.system.skills.basic, indices)) return;
+    const sheet = actor.sheet;
+    if (sheet?.rendered && sheet.element?.length) sheet._renderCombatSlots?.(sheet.element);
   }
 
   _syncCombatSlots(html) {
     if (!this._combatBagState) {
-      // 初始化 6-bag：从已装备的基础技能随机打乱，分配到0-5槽
-      const basicIds = (this.actor.system.skills?.basic ?? []).filter(Boolean);
-      if (!basicIds.length) return;
-
-      // 第一包：显示用（6个槽位）
-      const bag1 = [...basicIds].sort(() => Math.random() - 0.5);
-      // 第二包：预备池（用于补充）
-      const bag2 = [...basicIds].sort(() => Math.random() - 0.5);
-
-      this._combatBagState = {
-        equipped:    basicIds,          // 装备的6个技能 ID
-        slots:       bag1.slice(0, 6), // 当前6个显示槽 [0..5]
-        pool:        bag2,             // 预备池（下一轮抽取来源）
-      };
+      const basic = this.actor.system.skills?.basic ?? [];
+      if (!basic.some(Boolean)) return;
+      this._combatBagState = new CombatBag(basic);
     }
     this._renderCombatSlots(html);
   }
@@ -1661,13 +1569,14 @@ export class LimbusActorSheet extends ActorSheet {
     }
 
     const ap = this.actor.system.ap?.value ?? 0;
+    const slotIds = state.slots;
 
     basicSlots.each((i, wrap) => {
       const $wrap   = $(wrap);
       const $slot   = $wrap.find(".combat-skill-slot");
       const $dot    = $wrap.find(".slot-state-dot");
       const $name   = $wrap.find(".combat-slot-name");
-      const id      = state.slots[i] ?? null;
+      const id      = slotIds[i] ?? null;
 
       // 主技能
       const mainItem = id ? this.actor.items.get(id) : null;
@@ -1869,17 +1778,6 @@ export class LimbusActorSheet extends ActorSheet {
     });
   }
 
-  // 从 pool 中取下一张牌补充到 slots[5]
-  _drawNextFromPool() {
-    const state = this._combatBagState;
-    if (!state) return null;
-    if (state.pool.length === 0) {
-      // pool 耗尽，重新洗牌 equipped
-      state.pool = [...state.equipped].sort(() => Math.random() - 0.5);
-    }
-    return state.pool.shift() ?? null;
-  }
-
   /**
    * 丢弃战斗槽中的技能
    *
@@ -1899,14 +1797,15 @@ export class LimbusActorSheet extends ActorSheet {
     if (!state) return { discardedIds: [], slotIndices: [] };
 
     // 与消耗预检查共用同一套定位规则，避免"检查通过但实际丢不掉"
+    const slotIds = state.slots;
     const slots = ClashManager._findDiscardSlots(
-      this.actor, state.slots,
+      this.actor, slotIds,
       { discardMode: mode, discardLevel: level },
       currentItemId ?? "", declaredIdx
     );
     if (!slots.length) return { discardedIds: [], slotIndices: [] };
 
-    const discardedIds = slots.map(i => state.slots[i]).filter(Boolean);
+    const discardedIds = slots.map(i => slotIds[i]).filter(Boolean);
     // 从后往前丢，免得前一张的左移把后面的下标搞错
     for (const idx of [...slots].reverse()) {
       if (state.slots[idx]) await this._animateDiscardSkill(idx);
@@ -1946,8 +1845,8 @@ export class LimbusActorSheet extends ActorSheet {
 
     await new Promise(r => setTimeout(r, 260));
 
-    state.slots.splice(slotIndex, 1);
-    state.slots.push(this._drawNextFromPool());
+    if (this._combatBagState !== state) return;
+    this._advanceBagState(slotIndex);
 
     // 重渲染前把上一轮残留的内联样式清掉
     _wraps()?.each((_, el) => {
@@ -1973,11 +1872,7 @@ export class LimbusActorSheet extends ActorSheet {
 
   // 推进 bag 状态（无论角色卡是否打开都必须执行）
   _advanceBagState(slotIndex) {
-    const state = this._combatBagState;
-    if (!state || !state.slots[slotIndex]) return;
-    state.slots.splice(slotIndex, 1);
-    const nextId = this._drawNextFromPool();
-    state.slots.push(nextId);
+    this._combatBagState?.advance(slotIndex);
   }
 
   // 带动画地使用指定激活槽技能（仅 slotIndex = 0 或 1）
@@ -2156,7 +2051,7 @@ export class LimbusActorSheet extends ActorSheet {
         </div>
       </div>`;
 
-    const dlg = new Dialog({
+    showSystemDialog({
       title: "添加新的状态BUFF",
       content,
       buttons: {
@@ -2173,15 +2068,13 @@ export class LimbusActorSheet extends ActorSheet {
             const name = inputName || "自定义";
 
             await this.actor.addBuff({ type, name, intensity, stacks, whenAdded,
-              icon: _buffIconPath(type, name) });
+              icon: resolveBuffMeta({ type, name }).icon });
           },
         },
         cancel: { label: "取消" },
       },
       default: "add",
     });
-
-    dlg.render(true);
   }
 
   async _onBuffTrigger(event) {
@@ -2227,17 +2120,17 @@ export class LimbusActorSheet extends ActorSheet {
         break;
       }
 
-      // ── 沉沦：理智 -强度，层数 -1 ────────────────────────────────────────
       case "sinking": {
-        const oldSan = actor.system.sanity?.value ?? 50;
-        const newSan = Math.max(5, oldSan - intensity);
-        await actor.setSanity(oldSan - intensity);
-        await actor.reduceBuffStacks("sinking");
+        if (stacks <= 0 || buff.whenAdded === "下回合") return;
+        await ClashManager._reduceBuffStacks(actor, "sinking");
+        const { sanityDmg, sinkingGloomDmg, oldSan, newSan } = await ClashManager.applySinking(actor, intensity);
+        const details = [];
+        if (sanityDmg) details.push(`理智 -${sanityDmg}（${oldSan} → ${newSan}）`);
+        if (sinkingGloomDmg || !sanityDmg) details.push(`受到 ${sinkingGloomDmg} 点【忧郁】伤害`);
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: `<div class="limbuscompany chat-clash">
-            <strong>${actor.name}</strong>【沉沦】触发：理智 -${intensity}。
-            （理智 ${oldSan} → ${newSan}）
+            <strong>${actor.name}</strong>【沉沦】触发，${details.join("，")}。
           </div>`,
         });
         break;
@@ -2472,7 +2365,7 @@ export class LimbusActorSheet extends ActorSheet {
     const itemId = event.currentTarget.dataset.itemId ?? "";
     const book   = this.actor.items.get(itemId);
     if (!book || book.type !== "skillbook") return;
-    const confirmed = await Dialog.confirm({
+    const confirmed = await confirmAction({
       title:   "学习技能",
       content: `<p>确定学习技能书「${book.name}」中的全部技能？技能书将被消耗。</p>`,
     });
@@ -2620,7 +2513,7 @@ export class LimbusActorSheet extends ActorSheet {
     // 容器内自动寻位（首适应 + 旋转）
     const gw       = container.system.gridSize?.width  ?? 3;
     const gh       = container.system.gridSize?.height ?? 3;
-    const contents = foundry.utils.deepClone(container.system.contents ?? []);
+    const contents = foundry.utils.deepClone(containerPlacements(container).filter(Boolean));
     // 已在该容器内则不重复放入
     if (contents.some(p => p.uuid === dragged.uuid)) return unequipStoredItem(container, dragged);
     const cap = dragged.system?.capacity ?? { w: 1, h: 1 };
@@ -2716,23 +2609,3 @@ function _buffLabel(type) {
   if (handler?.label) return handler.label;
   return type;
 }
-
-function _buffIconPath(type, name = "") {
-  const base = "systems/limbusCompany_FVTT/assets/icons/Buff_icon/";
-  const map  = { strong:"强壮", weak:"虚弱", endure:"忍耐", breach:"破绽",
-    swift:"迅捷", bind:"束缚", guard:"守护", fragile:"易损",
-    clashPowerUp:"拼点威力提升", clashPowerDown:"拼点威力降低",
-    atkLevelUp:"攻击等级提升",   atkLevelDown:"攻击等级降低",
-    defLevelUp:"防御等级提升",   defLevelDown:"防御等级降低",
-    burn:"烧伤", bleed:"流血", tremor:"震颤", rupture:"破裂",
-    sinking:"沉沦", breathing:"呼吸法", charge:"充能",
-    chaos:"陷入混乱", panic:"陷入恐慌" };
-  if (map[type]) return `${base}${map[type]}.webp`;
-  // 注册表自定义 BUFF：图标在 Custom_buffs/ 子目录，使用中文标签作为文件名
-  const regHandler = CustomBuffRegistry.get(type);
-  if (regHandler?.label) return `${base}Custom_buffs/${regHandler.label}.webp`;
-  // 其他自定义（type="custom" 或未知类型）：尝试用 name 在 Custom_buffs/ 中查找
-  const customName = name || type;
-  return customName ? `${base}Custom_buffs/${customName}.webp` : "";
-}
-

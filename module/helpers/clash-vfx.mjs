@@ -1,3 +1,4 @@
+import { viewedLevelId } from "./scene-level.mjs";
 /**
  * clash-vfx.mjs — 拼点小特效（破币 / 瞬移）
  *
@@ -10,6 +11,8 @@
  * 三者都由某一台机器（多数时候是 GM）驱动，需要广播给所有人。
  */
 
+import { currentTempo } from "./clash-tempo.mjs";
+import { TokenActions } from "./token-actions.mjs";
 import { VfxStage } from "./vfx/vfx-stage.mjs";
 
 export class ClashVFX {
@@ -21,6 +24,8 @@ export class ClashVFX {
   static ENABLED = true;
 
   static _emit(payload) {
+    const levelId = viewedLevelId();
+    if (levelId) payload = { ...payload, sceneId: canvas.scene?.id, levelId };
     try { game.socket?.emit?.(this.SOCKET, payload); } catch (err) { /* 单机或断线时忽略 */ }
   }
 
@@ -221,7 +226,7 @@ export class ClashVFX {
   /** 瞬移特效 + 广播给其他客户端 */
   static broadcastDash(from, to) {
     this.dash(from, to);
-    this._emit({ type: "clashVfx", kind: "dash", from, to });
+    this._emit({ type: "clashVfx", kind: "dash", sceneId: canvas.scene?.id, from, to });
   }
 
   /* ─── 容量扩散：累计 TOTAL 与 +N ────────────────────────────────────── */
@@ -265,6 +270,57 @@ export class ClashVFX {
 
   /* ─── ③ 攻击特效（招式本体，见 vfx/attack-vfx.mjs）──────────────────── */
 
+  static _motion(a, b, opt) {
+    const source = this._tokenOf(a), target = this._tokenOf(b);
+    if (!source || !target) return;
+    return {
+      a: source.id, b: target.id, attack: opt.attack ?? 0,
+      loser: opt.loser === "atk" ? source.id : opt.loser === "def" ? target.id : null,
+      defense: opt.defense, rangedA: !!opt.rangedA, rangedB: !!opt.rangedB,
+    };
+  }
+
+  // 网络只传场景和 Token ID、动作序号与已经算好的位移。动作图由各端读取本地文档。
+  static _broadcast(kind, data) {
+    const msg = { type: "clashVfx", sceneId: canvas.scene?.id, kind, data };
+    this._emit(msg);
+    return this._play(msg);
+  }
+
+  static async _play({kind, data}) {
+    try {
+      if (kind === "face") TokenActions.preparePair(data);
+      else if (kind === "slide") TokenActions.slide(data);
+      else if (kind === "reaction" && VfxStage.enabled) {
+        const tempo = currentTempo();
+        TokenActions.pair(data, 145, tempo);
+        await VfxStage._wait((data.defense === "dodge" ? 405 : 305) * tempo);
+      }
+      else if (kind === "clashHit" || kind === "strike") {
+        const onContact = data.burst ? () => this.burst(data.burst) : null;
+        if (kind === "clashHit") await VfxStage.clash({...data, onContact});
+        else await VfxStage.strike({...data, onContact});
+      }
+    } catch (err) {
+      console.warn("Token 演出失败，继续结算", err);
+    }
+  }
+
+  static broadcastFacing(first, second) {
+    if (!first || !second || !VfxStage.enabled) return;
+    return this._broadcast("face", { a: first.id, b: second.id });
+  }
+
+  static broadcastMove(token, to, kind, ms) {
+    return this._broadcast("slide", {id:token.id, from:{x:token.center.x,y:token.center.y},to,kind,ms});
+  }
+
+  static broadcastReaction(attacker, defender, defense, rangedA) {
+    if (!VfxStage.enabled) return;
+    const data = this._motion(attacker,defender,{defense,rangedA});
+    if (data) return this._broadcast("reaction", data);
+  }
+
   /**
    * 一次交锋：攻守双方同时朝中点挥出，兵器在那里撞上。
    * 破币默认只在对抗**结束**那一次——规则书里赢家是在对抗结束时才砸掉输家一枚币。
@@ -280,8 +336,9 @@ export class ClashVFX {
       fxA: opt.fxA, fxD: opt.fxD,
       coin: !!opt.coin,
     };
-    VfxStage.clash(payload);
-    this._emit({ type: "clashVfx", kind: "clashHit", data: payload });
+    if (opt.burst) payload.burst = point;
+    payload.motion = this._motion(atkActor, defActor, opt);
+    return this._broadcast("clashHit", payload);
   }
 
   /**
@@ -298,8 +355,9 @@ export class ClashVFX {
       swings: opt.swings ?? 1, fx: opt.fx,
       tokenScale: (to.w || canvas.grid.size) / canvas.grid.size,
     };
-    VfxStage.strike(payload);
-    this._emit({ type: "clashVfx", kind: "strike", data: payload });
+    if (opt.burst) payload.burst = this.midPoint(atkActor,tgtActor);
+    payload.motion = this._motion(atkActor, tgtActor, {...opt, loser: "def"});
+    return this._broadcast("strike", payload);
   }
 
   /** 攻方 → 目标的朝向；取不到 token 时朝右，至少不会画反 */
@@ -317,19 +375,18 @@ export class ClashVFX {
 
   static _tokenOf(actor) {
     if (!actor || !canvas?.ready) return null;
-    const tokens = canvas.tokens?.placeables?.filter(t => t.actor?.id === actor.id) ?? [];
-    return tokens.find(t => t.controlled) ?? tokens[0];
+    return TokenActions.tokenOf(actor);
   }
 
   /* ─── socket ──────────────────────────────────────────────────────────── */
 
   static handleSocketMsg(msg) {
-    if (msg?.type !== "clashVfx") return;
+    if (msg?.type !== "clashVfx" || (msg.sceneId && msg.sceneId !== globalThis.canvas?.scene?.id)) return;
+    if (msg.levelId && msg.levelId !== viewedLevelId()) return;
     if (msg.kind === "burst") this.burst(msg.point);
     else if (msg.kind === "dash") this.dash(msg.from, msg.to);
     else if (msg.kind === "pan") this.panTo(msg.point);
     else if (msg.kind === "plus") this.plus(msg.point, msg.value);
-    else if (msg.kind === "clashHit") VfxStage.clash(msg.data ?? {});
-    else if (msg.kind === "strike") VfxStage.strike(msg.data ?? {});
+    else if (msg.data) return this._play(msg);
   }
 }
