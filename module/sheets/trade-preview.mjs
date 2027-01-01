@@ -1,5 +1,6 @@
 import { tradeDrop, tradeSize } from "../helpers/trade-position.mjs";
 import { canPlace } from "../helpers/grid-layout.mjs";
+import { GRID_DRAG_THRESHOLD, startGridGhost, moveGridGhost, rotateGridGhost } from "../helpers/grid-ghost.mjs";
 import { TradeTable, TRADE_GOODS, TRADE_TYPES, sampleWallet, tradeGrid } from "../helpers/trade-preview.mjs";
 import { sanityColors } from "../helpers/sanity.mjs";
 
@@ -14,6 +15,11 @@ const tradeSymbol = kind => {
   return `<svg class="tx-icon ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[kind]}"/></svg>`;
 };
 const statPct = (v, max) => max > 0 ? Math.max(0, Math.min(100, v * 100 / max)) : 0;
+const insideBag = (bag, pointer) => {
+  const rect = bag.getBoundingClientRect();
+  return pointer.clientX >= rect.left && pointer.clientX < rect.right &&
+    pointer.clientY >= rect.top && pointer.clientY < rect.bottom;
+};
 const tradeTags = {
   fire:["烙印工坊-晨炎","十字剑","烙印工坊"], pistol:["庄严哀悼","手枪","工坊"],
   blade:["W公司-次元刀","长刀","W公司"], dawn:["黎明事务所-风衣","防具","黎明事务所"],
@@ -37,6 +43,10 @@ export class TradeWindow {
       if (e.key === "Escape") {
         e.preventDefault();
         if (!e.repeat) this.back();
+      } else if (this.drag?.ghost && this.table.stage === "draft" && (e.key === "r" || e.key === "R") &&
+          !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) this.rotateDrag();
       } else if (e.key === "Enter" && e.target.name === "amount") {
         e.preventDefault();
         this.q('[data-action="save"]').click();
@@ -83,37 +93,39 @@ export class TradeWindow {
       const {w,h} = tradeSize(item,rotated === "true");
       const rect = el.getBoundingClientRect();
       const grab = (offset,length,cells) => Math.max(0,Math.min(cells-1,Math.ceil(offset/length*cells)-1));
-      this.drag = {id, source, el, item, w, h, rotated:rotated === "true", pointer:e.pointerId,
+      const dragWindow = el.ownerDocument.defaultView;
+      this.drag = {id, source, el, item, w, h, dragWindow, rotated:rotated === "true", pointer:e.pointerId,
+        tray:this.q(".tx-mine"), bag:this.q(".tx-bag"),
         startX:e.clientX, startY:e.clientY, grabX:grab(e.clientX-rect.left,rect.width,w),
         grabY:grab(e.clientY-rect.top,rect.height,h)};
       el.setPointerCapture(e.pointerId);
+      dragWindow.addEventListener("blur",this.cancelDrag);
     };
     dialog.onpointermove = e => {
       const drag = this.drag;
       if (!drag || drag.pointer !== e.pointerId) return;
       if (!drag.ghost) {
-        if (Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY) < 4) return;
+        if (Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY) < GRID_DRAG_THRESHOLD) return;
         this.moved = true;
+        // 模态窗口位于顶层，拖影也必须挂在窗口内才能沿用背包样式并跟随指针。
+        startGridGhost(drag,drag.el,dialog,"tx-ghost");
+        drag.ghost.inert = true;
+        drag.ghost.setAttribute("aria-hidden","true");
+        drag.ghost.style.fontSize = getComputedStyle(drag.el).fontSize;
         if (this.table.stage === "draft") {
           const note = this.q(".tx-note");
           drag.note = note.dataset.hint;
-          note.textContent = "拖到自己交易栏的空格放入，拖回背包移出";
+          note.textContent = "拖回背包可移出　·　R 旋转　·　Esc 取消拖动";
+          drag.preview = document.createElement("div");
+          drag.preview.className = "tx-drop";
+          drag.preview.hidden = true;
+          drag.tray.append(drag.preview);
         }
         dialog.classList.add("tx-dragging");
         drag.el.classList.add("tx-held");
-        drag.ghost = document.createElement("div");
-        drag.ghost.className = "tx-ghost";
-        drag.ghost.setAttribute("aria-hidden","true");
-        drag.ghost.innerHTML = this.art(drag.item);
-        dialog.append(drag.ghost);
       }
-      const rect = this.q(".tx-mine").getBoundingClientRect();
-      const target = this.table.stage === "draft" && tradeDrop(rect,e,drag);
-      const unit = rect.width / 5;
-      const left = target ? rect.left + target.x*unit : e.clientX - (drag.grabX+.5)*unit;
-      const top = target ? rect.top + target.y*unit : e.clientY - (drag.grabY+.5)*unit;
-      Object.assign(drag.ghost.style, {left:left+"px", top:top+"px", width:unit*drag.w+"px", height:unit*drag.h+"px"});
-      drag.ghost.classList.toggle("tx-blocked",!!target && !this.fits(drag,target));
+      this.previewDrop(drag,e);
+      moveGridGhost(drag,e.clientX,e.clientY);
     };
     dialog.onpointerup = e => {
       if (e.pointerId !== this.drag?.pointer) return;
@@ -127,10 +139,9 @@ export class TradeWindow {
         if (!this.fits(drag,target)) return this.notice("这里放不下，请换一个空位。");
         if (source !== "mine") return this.offer(id,target);
         const tile = this.table.layout[this.side].find(p => p.id === id);
-        if (tile && (tile.x !== target.x || tile.y !== target.y)) this.change(id,tile.count,target);
-      } else if (source === "mine") {
-        const bag = this.q(".tx-bag").getBoundingClientRect();
-        if (e.clientX < bag.left || e.clientX >= bag.right || e.clientY < bag.top || e.clientY >= bag.bottom) return;
+        if (tile && (tile.x !== target.x || tile.y !== target.y || !!tile.rotated !== target.rotated))
+          this.change(id,tile.count,target);
+      } else if (source === "mine" && insideBag(this.q(".tx-bag"),e)) {
         if (this.table.stage === "claim") this.take(id);
         else this.change(id,0);
       }
@@ -138,6 +149,35 @@ export class TradeWindow {
     dialog.onpointercancel = dialog.onlostpointercapture = e => {
       if (this.drag?.pointer === e.pointerId) this.endDrag();
     };
+  }
+
+  cancelDrag = () => this.endDrag();
+
+  rotateDrag() {
+    const drag = this.drag;
+    drag.rotated = !drag.rotated;
+    Object.assign(drag,tradeSize(drag.item,drag.rotated));
+    drag.grabX = drag.grabY = 0;
+    drag.ghost.dataset.rotated = drag.rotated;
+    rotateGridGhost(drag);
+    this.previewDrop(drag,{clientX:drag.lastX,clientY:drag.lastY});
+  }
+
+  previewDrop(drag,pointer) {
+    if (drag.source === "mine") drag.bag.classList.toggle("tx-return",insideBag(drag.bag,pointer));
+    if (!drag.preview) return;
+    const target = tradeDrop(drag.tray.getBoundingClientRect(),pointer,drag);
+    if (!target) {
+      if (!drag.preview.hidden) drag.preview.hidden = true;
+      return;
+    }
+    // 同一落点内只平移拖影。跨格或旋转时才更新占位与碰撞提示。
+    const last = drag.target;
+    if (!drag.preview.hidden && last?.x === target.x && last.y === target.y && last.rotated === target.rotated) return;
+    drag.target = target;
+    drag.preview.hidden = false;
+    drag.preview.style.gridArea = `${target.y+1}/${target.x+1}/span ${drag.h}/span ${drag.w}`;
+    drag.preview.classList.toggle("tx-blocked",!this.fits(drag,target));
   }
 
   fits(drag,target) {
@@ -149,7 +189,10 @@ export class TradeWindow {
     const drag = this.drag;
     if (!drag) return;
     this.drag = null;
+    drag.dragWindow?.removeEventListener("blur",this.cancelDrag);
     if (drag.ghost && drag.note != null) this.notice(drag.note);
+    drag.preview?.remove();
+    drag.bag?.classList.remove("tx-return");
     drag.ghost?.remove();
     drag.el.classList.remove("tx-held");
     this.dialog.classList.remove("tx-dragging");
@@ -195,7 +238,7 @@ export class TradeWindow {
           <button data-action="close">${t.stage === "draft" ? "取消交易" : "返回队伍"}</button></div>`);
         return;
       }
-      case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}将物品拖到自己交易栏的空格，也可以双击或点「放入」自动找空位。栏内可拖动换位，点击可改数量或移出。点击「放入眼」或金额，输入后按回车或点「确定」。锁定可防止误改。</p>
+      case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}将物品拖到自己交易栏的空格，也可以双击或点「放入」自动找空位。拖动时按 R 旋转，按 Esc 取消。绿色表示可放，红色表示放不下。栏内可拖动换位，点击可改数量或移出。点击「放入眼」或金额，输入后按回车或点「确定」。锁定可防止误改。</p>
         <p>双方各点一次「交易」，两栏内容互换。点击自己栏内的物品或眼即可取走。交换前关窗取消交易，交换后关窗可从同一队友的头像继续领取。</p>
         <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p>`);
       case "portrait": {

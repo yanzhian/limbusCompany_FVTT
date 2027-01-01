@@ -36,15 +36,13 @@
  */
 
 import { canPlace } from "./grid-layout.mjs";
+import { GRID_DRAG_THRESHOLD, startGridGhost, moveGridGhost, rotateGridGhost } from "./grid-ghost.mjs";
 
 /** root 元素 → adapter */
 const _grids = new Map();
 
 /** 当前拖动状态（全局唯一，跨 Sheet 共享） */
 let _drag = null;
-
-/** 起拖阈值：按下后移动超过这么多像素才算拖动，否则算点击 */
-const DRAG_THRESHOLD = 4;
 
 export const GridDnD = {
 
@@ -179,10 +177,10 @@ function _onPointerMove(ev) {
   if (!_drag) return;
 
   if (_drag.phase === "pending") {
-    if (Math.hypot(ev.clientX - _drag.startX, ev.clientY - _drag.startY) < DRAG_THRESHOLD) return;
+    if (Math.hypot(ev.clientX - _drag.startX, ev.clientY - _drag.startY) < GRID_DRAG_THRESHOLD) return;
     _beginDrag();
   }
-  _moveGhost(ev.clientX, ev.clientY);
+  moveGridGhost(_drag, ev.clientX, ev.clientY);
   _updateHover(ev.clientX, ev.clientY);
 }
 
@@ -190,44 +188,16 @@ function _onPointerMove(ev) {
 function _beginDrag() {
   _drag.phase = "active";
 
-  const tile  = _drag.tile;
-  const rect  = tile.getBoundingClientRect();
-  const ghost = tile.cloneNode(true);
-  // 系统样式全部写在 .limbuscompany 作用域下；幽灵挂在 body 上，
-  // 不带这个类的话名称、数量这些子元素会丢掉全部样式（只剩图片）
-  ghost.classList.add("cg-drag-ghost", "limbuscompany");
-  ghost.classList.remove("cg-hidden");
-  // 脱离卡片后，按钮会重新套用 Foundry 的过渡样式。拖影必须在指针事件当帧定位。
-  ghost.style.setProperty("transition", "none", "important");
-  ghost.style.setProperty("animation", "none", "important");
-  ghost.style.left = ghost.style.top = "0";
-  ghost.style.willChange = "transform";
-  ghost.style.width  = `${rect.width}px`;
-  ghost.style.height = `${rect.height}px`;
-  document.body.appendChild(ghost);
-
-  _drag.ghost  = ghost;
-  _drag.ghostW = rect.width;
-  _drag.ghostH = rect.height;
-  // 落点按格计算，拖影保留按下时的实际抓取点。
-  _drag.anchorX = _drag.startX - rect.left;
-  _drag.anchorY = _drag.startY - rect.top;
-
-  tile.classList.add("cg-dragging");
+  // 挂在 body 上的拖影要保留系统作用域，名称和数量才能沿用原样式。
+  startGridGhost(_drag, _drag.tile, document.body, "cg-drag-ghost", "limbuscompany");
+  _drag.ghost.classList.remove("cg-hidden");
+  _drag.tile.classList.add("cg-dragging");
   document.body.classList.add("cg-dragging-active");
-}
-
-function _moveGhost(clientX, clientY) {
-  const g = _drag.ghost;
-  if (!g) return;
-  g.style.transform = `translate3d(${clientX - _drag.anchorX}px,${clientY - _drag.anchorY}px,0)`;
 }
 
 /** 刷新落点预览（绿可放 / 红不可放） */
 function _updateHover(clientX, clientY) {
   _clearPreview();
-  _drag.lastX = clientX;
-  _drag.lastY = clientY;
 
   const hit = _gridAt(clientX, clientY);
   if (!hit) { _drag.hover = null; return; }
@@ -315,16 +285,8 @@ function _onDragKey(ev) {
   _drag.offX = 0;                    // 旋转后原抓取偏移失去意义，回到左上角
   _drag.offY = 0;
 
-  const g = _drag.ghost;
-  if (g) {
-    [_drag.ghostW, _drag.ghostH] = [_drag.ghostH, _drag.ghostW];
-    g.style.width  = `${_drag.ghostW}px`;
-    g.style.height = `${_drag.ghostH}px`;
-    _drag.anchorX  = _drag.ghostW / (_drag.w * 2);
-    _drag.anchorY  = _drag.ghostH / (_drag.h * 2);
-    _moveGhost(_drag.lastX, _drag.lastY);
-    _updateHover(_drag.lastX, _drag.lastY);
-  }
+  rotateGridGhost(_drag);
+  _updateHover(_drag.lastX, _drag.lastY);
 }
 
 function _onPointerUp(ev) {

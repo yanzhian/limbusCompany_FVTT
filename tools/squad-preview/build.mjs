@@ -29,7 +29,7 @@ const tradeCSS = read('../../styles/secondary-dialog.css') + read('../../styles/
 const code = [
   'const tradeArt = ' + JSON.stringify(tradeArt) + ';',
   'const startWithTrade = ' + process.argv.includes('--trade') + ';',
-  ...['helpers/grid-layout','helpers/trade-position','helpers/trade-preview','sheets/squad-actions','sheets/trade-preview'].map(path =>
+  ...['helpers/grid-layout','helpers/grid-ghost','helpers/trade-position','helpers/trade-preview','sheets/squad-actions','sheets/trade-preview'].map(path =>
     read('../../module/' + path + '.mjs').replace(/^import [^;]+;$/gm, '').replace(/^export /gm, '')),
   'const icons = ' + JSON.stringify(icons) + ';',
   'const TokenRingHUD = { CFG: ' + JSON.stringify(TokenRingHUD.CFG) + ' };',

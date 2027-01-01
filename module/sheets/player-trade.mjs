@@ -1,5 +1,6 @@
 import { TradeWindow } from "./trade-preview.mjs";
 import { tradeInventory } from "../helpers/trade-inventory.mjs";
+import { tradeSize } from "../helpers/trade-position.mjs";
 import { TRADE_SYSTEM as SYSTEM, TradeGM, primaryDealer, tradeSetting } from "../helpers/player-trade.mjs";
 import { isPrimaryGM } from "../helpers/foundry-compat.mjs";
 
@@ -60,6 +61,9 @@ export class PlayerTradeWindow extends TradeWindow {
   release() {
     clearTimeout(this.timer);
     this.busy = null;
+    this.placement?.source.classList.remove("tx-held");
+    this.placement?.preview.remove();
+    this.placement = null;
     this.dialog.classList.remove("tx-wait");
   }
 
@@ -164,6 +168,19 @@ export class PlayerTradeWindow extends TradeWindow {
     if (!this.editable()) return;
     if (item === null) this.request("eyes",{eyes:count});
     else this.request("edit",{item,count,target});
+    // 等待主 GM 时把单件和栏内换位停在落点，避免物品先闪回原格。只改显示，不改草稿。
+    if (!target || !count || !this.busy || this.q(".tx-shade")) return;
+    const source = this.q(`[data-move=true][data-id="${CSS.escape(item)}"]`);
+    if (!source) return;
+    const {w,h} = tradeSize(this.item(item,source.dataset.source),target.rotated);
+    const preview = source.cloneNode(true);
+    preview.inert = true;
+    preview.classList.add("tx-tile","tx-pending");
+    preview.dataset.rotated = target.rotated;
+    preview.style.gridArea = `${target.y+1}/${target.x+1}/span ${h}/span ${w}`;
+    this.q(".tx-mine").append(preview);
+    source.classList.add("tx-held");
+    this.placement = {source,preview};
   }
 
   take(item = "all") { this.request("take",{item}); }
