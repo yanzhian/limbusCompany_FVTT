@@ -49,7 +49,6 @@ const html = read('template.html')
     '/* styles */',
     () =>
       read('../../styles/squad-hud.css')
-        .replace('@import url("./trade-preview.css");', '')
         .replace(':host {', ':root {')
         .replace(/  all: initial;.*\n/, '')
         .replace('.panel {', '.tools, .panel {') + read('style.css') + tradeCSS,

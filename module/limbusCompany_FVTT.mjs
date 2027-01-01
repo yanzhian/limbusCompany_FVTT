@@ -44,6 +44,7 @@ import { LimbusFullscreenLootSheet } from "./sheets/fullscreen-loot.mjs";
 import { LimbusLootSheet }    from "./sheets/loot-sheet.mjs";
 import { setProximityDebug, isWithinInteractRange } from "./helpers/proximity.mjs";
 import { GMConsole }          from "./sheets/gm-console.mjs";
+import { PlayerTrade } from "./sheets/player-trade.mjs";
 import { SquadHUD }           from "./sheets/squad-hud.mjs";
 import { ClashManager }     from "./helpers/clash.mjs";
 import { CustomBuffRegistry, resolveBuffHandler, FieldResourceRegistry } from "./helpers/custom-buffs.mjs";
@@ -287,6 +288,7 @@ Hooks.once("init", async () => {
 
   // 注册小队 HUD 世界设置
   SquadHUD.init();
+  PlayerTrade.init();
 
   // Token 生命环 HUD（客户端开关）
   TokenRingHUD.init();

@@ -198,3 +198,18 @@ dialog.trade-ui {
     & .tx-vitals {width:92%; left:5%; gap:4%}
   }
 }
+
+/* 与商人栏一致，隐藏立绘后左上角透出当前场景。 */
+dialog.trade-ui {
+  & .tx-picture {transition:opacity .22s}
+  & .tx-tools [data-action=portrait][aria-pressed=true] {color:var(--sand); border-color:#8f8065}
+  &.tx-map:has(.tx-board), &.tx-map .tx-scene {background:transparent}
+  &.tx-map::backdrop {background:transparent; backdrop-filter:none}
+  &.tx-map .tx-left {background:linear-gradient(transparent 28%,#100c0c 54%),linear-gradient(90deg,transparent 82%,#100c0c)}
+  &.tx-map .tx-picture {opacity:0}
+  &.tx-wait button {cursor:progress}
+  @media(max-width:400px) {
+    & .tx-switch span {display:none}
+    & .tx-inviter strong {font-size:18px}
+  }
+}

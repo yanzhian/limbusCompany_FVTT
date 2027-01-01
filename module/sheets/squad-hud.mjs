@@ -1,5 +1,5 @@
 import { memberActions, positionActions } from "./squad-actions.mjs";
-import { OfflineTrade } from "./trade-preview.mjs";
+import { PlayerTrade } from "./player-trade.mjs";
 import { squadRoster, canShowStats, memberState, droppedActorId } from "../helpers/squad-roster.mjs";
 import { squadFlow } from "../helpers/squad-vitals.mjs";
 import { SquadTransition } from "../helpers/squad-motion.mjs";
@@ -393,25 +393,7 @@ export class SquadHUD {
     this.showPanel("");
     if (!canShowStats(actor, game.user)) return;
     if (kind === "sheet") return actor.sheet.render(true);
-    const self = game.user.character;
-    if (self?.id === actor.id) return;
-    const profile = (a) => ({
-      id: a?.id ?? "local", name: a?.name ?? game.user.name,
-      stats: {
-        hp: Number(a?.system?.hp?.value) || 0, max: Number(a?.system?.hp?.max) || 0,
-        san: a?.hasSanity === false ? null : Number(a?.system?.sanity?.value) || 0,
-        level: Number(a?.system?.level) || 1, xp: Number(a?.system?.xp?.value) || 0,
-        next: Number(a?.system?.xp?.next) || 0, origin: a?.system?.background?.name || "离线交易 · 模拟背包",
-      },
-      face() {
-        const img = element("img");
-        img.alt = "";
-        img.src = a?.img || game.user.avatar || "icons/svg/mystery-man.svg";
-        return img;
-      },
-    });
-    this.trade ??= new OfflineTrade(this.root);
-    this.trade.open(profile(self), profile(actor));
+    PlayerTrade.open(actor);
   }
 
   positionPanel() {
@@ -446,7 +428,10 @@ export class SquadHUD {
     if (!this.actions.hidden) {
       const actor = game.actors.get(this.anchor?.dataset.actorId);
       if (!canShowStats(actor, game.user)) return this.showPanel("");
-      this.actions.lastElementChild.disabled = game.user.character?.id === actor.id;
+      const button = this.actions.lastElementChild;
+      const mine = game.user.character?.id === actor.id;
+      button.lastChild.textContent = mine ? "领取" : "交易";
+      button.title = mine ? "继续领取已交换的物品和眼" : "向队友发起交易";
     }
     panel.hidden = !this.panel || this.panel === "actions" || !!(this.panel === "players" && this.native);
     if (panel.hidden) return this.positionPanel();
@@ -571,7 +556,6 @@ export class SquadHUD {
   }
 
   destroy() {
-    if (this.trade?.dialog.open) this.trade.close();
     this.events.abort();
     for (const [hook, id] of this.hooks) Hooks.off(hook, id);
     this.observer?.disconnect();
