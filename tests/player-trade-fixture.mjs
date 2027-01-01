@@ -44,7 +44,7 @@ export function fixture() {
   const gm = {id:"gm",name:"GM",isGM:true,isActiveGM:true,active:true};
   users.set(gm.id,gm);
   users.activeGM=gm;
-  const game = {actors,users,journal,user:gm,system:{version:"1.0.19"},
+  const game = {actors,users,journal,user:gm,system:{version:"1.0.20"},
     settings:{get:(s,k)=>settings.get(k),set:async (s,k,v)=>settings.set(k,v),
       register:(s,k,c)=>{ if (!settings.has(k)) settings.set(k,c.default); }}};
   const foundry = {utils:{randomID,escapeHTML:s=>s},documents:{

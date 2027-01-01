@@ -1,3 +1,4 @@
+import { tradeSlot } from "./trade-position.mjs";
 import { autoPlace } from "./grid-layout.mjs";
 
 // 离线交易只操作这里创建的样例账户，不接收 Actor、Item 或 Socket。
@@ -115,15 +116,19 @@ export class TradeTable {
     this.wallets[side].equipped = gear;
   }
 
-  put(side, id, count) {
+  put(side, id, count, target) {
     this.checkSide(side, "draft");
     check(tradeAllowed(TRADE_GOODS[id]), "该物品不能交易");
     check(amount(count) && count <= (this.wallets[side].stock[id] ?? 0), "数量超出持有范围");
-    if (count === (this.trays[side].get(id) ?? 0)) return;
+    if (!target && count === (this.trays[side].get(id) ?? 0)) return;
     const changed = new Map(this.trays[side]);
     if (count) changed.set(id, count);
     else changed.delete(id);
-    this.layout[side] = tradeGrid(changed, 6, this.layout[side]);
+    if (target && count) {
+      const others = this.layout[side].filter(tile => tile.id !== id);
+      const slot = tradeSlot(others,TRADE_GOODS[id],target);
+      this.layout[side] = [...others,{...slot,id,count}];
+    } else this.layout[side] = tradeGrid(changed, 6, this.layout[side]);
     this.trays[side] = changed;
     this.accepted.fill(false);
   }

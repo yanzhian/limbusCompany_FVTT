@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { tradeDrop } from "../module/helpers/trade-position.mjs";
 import { TradeTable, TRADE_GOODS, tradeAllowed, sampleWallet } from "../module/helpers/trade-preview.mjs";
 
 const deal = () => new TradeTable(sampleWallet(0), sampleWallet(1));
@@ -169,4 +170,33 @@ test("交换和分批取走保留大件的原有位置，移出小件不会挤�
   t.take(1);
   assert.deepEqual(t.layout,[[],[]]);
   assert.equal(t.stage,"done");
+});
+
+test("交易栏按可见区域换算格子，保留抓取偏移，边缘容纳多格物品", () => {
+  const rect = {left:19.5,top:101.75,width:250,height:300};
+  const drag = {w:2,h:2,grabX:0,grabY:0,rotated:false};
+  const drop = (x,y,d=drag) => tradeDrop(rect,{clientX:rect.left+x,clientY:rect.top+y},d);
+  assert.deepEqual(drop(160,70),{x:3,y:1,rotated:false});
+  assert.deepEqual(drop(160,70,{...drag,grabX:1,grabY:1}),{x:2,y:0,rotated:false});
+  assert.deepEqual(drop(249,299),{x:3,y:4,rotated:false});
+  assert.deepEqual(drop(0,0),{x:0,y:0,rotated:false});
+  for (const [x,y] of [[-1,20],[250,120],[40,-1],[40,300]]) assert.equal(drop(x,y),null);
+});
+
+test("离线拖放、栏内换位及改数量保留指定格子，碰撞不改动原有交易", () => {
+  const t = deal();
+  t.put(0,"med",1,{x:4,y:0});
+  t.put(0,"case",1,{x:3,y:1});
+  t.put(0,"med",2);
+  t.agree(1);
+  const before = structuredClone(t.layout);
+  assert.throws(() => t.put(0,"case",1,{x:3,y:0}),/放不下/);
+  assert.deepEqual(t.layout,before);
+  assert.deepEqual(t.accepted,[false,true]);
+  t.put(0,"case",1,{x:1,y:4});
+  assert.deepEqual(t.accepted,[false,false]);
+  assert.deepEqual(t.layout[0].map(p => [p.id,p.x,p.y,p.count]),[["med",4,0,2],["case",1,4,1]]);
+  t.agree(1);
+  t.agree(0);
+  assert.deepEqual(t.layout[1].map(p => [p.id,p.x,p.y]),[["med",4,0],["case",1,4]]);
 });

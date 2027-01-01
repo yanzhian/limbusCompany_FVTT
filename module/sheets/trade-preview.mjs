@@ -1,3 +1,5 @@
+import { tradeDrop, tradeSize } from "../helpers/trade-position.mjs";
+import { canPlace } from "../helpers/grid-layout.mjs";
 import { TradeTable, TRADE_GOODS, TRADE_TYPES, sampleWallet, tradeGrid } from "../helpers/trade-preview.mjs";
 import { sanityColors } from "../helpers/sanity.mjs";
 
@@ -30,13 +32,28 @@ export class TradeWindow {
     dialog.addEventListener("cancel", e => { e.preventDefault(); this.back(); });
     dialog.onkeydown = e => {
       e.stopPropagation();
-      if (e.key === "Enter" && e.target.name === "amount") {
+      if (e.isComposing) return;
+      // 连续 Escape 时浏览器的 dialog cancel 事件可能不可取消，先关闭当前编辑层。
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!e.repeat) this.back();
+      } else if (e.key === "Enter" && e.target.name === "amount") {
         e.preventDefault();
         this.q('[data-action="save"]').click();
       }
     };
+    dialog.onkeyup = e => e.stopPropagation();
+    dialog.oninput = e => {
+      if (e.target.name === "amount") this.notice("");
+    };
     dialog.onclick = e => {
+      if (this.moved && e.detail) return;
       const btn = e.target.closest("button");
+      if (this.q(".tx-cash-pad") && !e.target.closest(".tx-cash-pad")) {
+        if (btn?.dataset.action === "cash") return this.q("[name=amount]").select();
+        this.dismiss();
+        if (btn?.dataset.action === "agree") return;
+      }
       if (this.q(".tx-menu") && !btn?.closest(".tx-menu,[data-action=menu]")) this.q(".tx-menu").remove();
       if (e.target.matches(".tx-shade")) return this.dismiss();
       if (!btn || btn.disabled || this.busy) return;
@@ -44,28 +61,99 @@ export class TradeWindow {
       catch (error) { this.notice(error.message); }
     };
     dialog.ondblclick = e => {
-      const item = e.target.closest('[data-action="select"][draggable=true]');
+      if (this.moved || this.q(".tx-cash-pad")) return;
+      const item = e.target.closest('[data-action="select"][data-move=true]');
       if (item) this.offer(item.dataset.id);
     };
-    dialog.ondragstart = e => {
-      const item = e.target.closest("[draggable=true]");
-      if (!item) return e.preventDefault();
-      this.drag = item.dataset;
-      e.dataTransfer.setData("text/plain", this.item(this.drag.id,this.drag.source).name);
-      e.dataTransfer.effectAllowed = "move";
-      this.q(this.drag.source === "mine" ? ".tx-bag" : ".tx-mine").classList.add("target");
+    this.bindDrag(dialog);
+  }
+
+  // 不用原生 DataTransfer，避免画布截走交易窗口里的拖放。
+  bindDrag(dialog) {
+    dialog.ondragstart = e => e.preventDefault();
+    dialog.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      this.moved = false;
+      const el = e.target.closest("[data-move=true]");
+      if (!el || this.busy || this.drag) return;
+      if (this.q(".tx-cash-pad")) this.dismiss();
+      e.stopPropagation();
+      const {id, source, rotated} = el.dataset;
+      const item = this.item(id,source);
+      const {w,h} = tradeSize(item,rotated === "true");
+      const rect = el.getBoundingClientRect();
+      const grab = (offset,length,cells) => Math.max(0,Math.min(cells-1,Math.ceil(offset/length*cells)-1));
+      this.drag = {id, source, el, item, w, h, rotated:rotated === "true", pointer:e.pointerId,
+        startX:e.clientX, startY:e.clientY, grabX:grab(e.clientX-rect.left,rect.width,w),
+        grabY:grab(e.clientY-rect.top,rect.height,h)};
+      el.setPointerCapture(e.pointerId);
     };
-    dialog.ondragover = e => { if (this.drag && e.target.closest(".target")) e.preventDefault(); };
-    dialog.ondragend = () => { this.drag = null; this.q(".target")?.classList.remove("target"); };
-    dialog.ondrop = e => {
-      e.preventDefault();
-      if (!this.drag || !e.target.closest(".target")) return;
-      const {id,source} = this.drag;
-      dialog.ondragend();
-      if (source !== "mine") return this.offer(id);
-      if (this.table.stage === "claim") this.take(id);
-      else this.change(id, 0);
+    dialog.onpointermove = e => {
+      const drag = this.drag;
+      if (!drag || drag.pointer !== e.pointerId) return;
+      if (!drag.ghost) {
+        if (Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY) < 4) return;
+        this.moved = true;
+        if (this.table.stage === "draft") {
+          const note = this.q(".tx-note");
+          drag.note = note.dataset.hint;
+          note.textContent = "拖到自己交易栏的空格放入，拖回背包移出";
+        }
+        dialog.classList.add("tx-dragging");
+        drag.el.classList.add("tx-held");
+        drag.ghost = document.createElement("div");
+        drag.ghost.className = "tx-ghost";
+        drag.ghost.setAttribute("aria-hidden","true");
+        drag.ghost.innerHTML = this.art(drag.item);
+        dialog.append(drag.ghost);
+      }
+      const rect = this.q(".tx-mine").getBoundingClientRect();
+      const target = this.table.stage === "draft" && tradeDrop(rect,e,drag);
+      const unit = rect.width / 5;
+      const left = target ? rect.left + target.x*unit : e.clientX - (drag.grabX+.5)*unit;
+      const top = target ? rect.top + target.y*unit : e.clientY - (drag.grabY+.5)*unit;
+      Object.assign(drag.ghost.style, {left:left+"px", top:top+"px", width:unit*drag.w+"px", height:unit*drag.h+"px"});
+      drag.ghost.classList.toggle("tx-blocked",!!target && !this.fits(drag,target));
     };
+    dialog.onpointerup = e => {
+      if (e.pointerId !== this.drag?.pointer) return;
+      const drag = this.drag;
+      this.endDrag();
+      if (!drag.ghost || this.busy || !this.table) return;
+      e.stopPropagation();
+      const {id,source} = drag;
+      const target = tradeDrop(this.q(".tx-mine").getBoundingClientRect(),e,drag);
+      if (target && this.table.stage === "draft") {
+        if (!this.fits(drag,target)) return this.notice("这里放不下，请换一个空位。");
+        if (source !== "mine") return this.offer(id,target);
+        const tile = this.table.layout[this.side].find(p => p.id === id);
+        if (tile && (tile.x !== target.x || tile.y !== target.y)) this.change(id,tile.count,target);
+      } else if (source === "mine") {
+        const bag = this.q(".tx-bag").getBoundingClientRect();
+        if (e.clientX < bag.left || e.clientX >= bag.right || e.clientY < bag.top || e.clientY >= bag.bottom) return;
+        if (this.table.stage === "claim") this.take(id);
+        else this.change(id,0);
+      }
+    };
+    dialog.onpointercancel = dialog.onlostpointercapture = e => {
+      if (this.drag?.pointer === e.pointerId) this.endDrag();
+    };
+  }
+
+  fits(drag,target) {
+    const tiles = this.table.layout[this.side];
+    return canPlace(tiles,target.x,target.y,drag.w,drag.h,5,6,{excludeIdx:tiles.findIndex(p => p.id === drag.id)});
+  }
+
+  endDrag() {
+    const drag = this.drag;
+    if (!drag) return;
+    this.drag = null;
+    if (drag.ghost && drag.note != null) this.notice(drag.note);
+    drag.ghost?.remove();
+    drag.el.classList.remove("tx-held");
+    this.dialog.classList.remove("tx-dragging");
+    if (drag.el.hasPointerCapture(drag.pointer)) drag.el.releasePointerCapture(drag.pointer);
   }
 
   q = selector => this.dialog.querySelector(selector);
@@ -85,7 +173,8 @@ export class TradeWindow {
   }
 
   back() {
-    if (this.q(".tx-shade")) return this.dismiss();
+    if (this.drag) return this.endDrag();
+    if (this.q(".tx-shade,.tx-cash-pad")) return this.dismiss();
     if (this.q(".tx-menu")) return this.q(".tx-menu").remove();
     this.close();
   }
@@ -106,7 +195,7 @@ export class TradeWindow {
           <button data-action="close">${t.stage === "draft" ? "取消交易" : "返回队伍"}</button></div>`);
         return;
       }
-      case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}双击背包物品、拖入右侧交易栏，或选中后点「放入」。点击已放入的物品可改数量或移出。锁定可防止误改。</p>
+      case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}将物品拖到自己交易栏的空格，也可以双击或点「放入」自动找空位。栏内可拖动换位，点击可改数量或移出。点击「放入眼」或金额，输入后按回车或点「确定」。锁定可防止误改。</p>
         <p>双方各点一次「交易」，两栏内容互换。点击自己栏内的物品或眼即可取走。交换前关窗取消交易，交换后关窗可从同一队友的头像继续领取。</p>
         <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p><button data-action="dismiss">知道了</button>`);
       case "portrait": {
@@ -130,15 +219,21 @@ export class TradeWindow {
         if (this.editable()) this.edit(null);
         return;
       case "dismiss": return this.dismiss();
-      case "preset": this.q("[name=amount]").value = value; return;
-      case "plus": this.q("[name=amount]").stepUp(); return;
-      case "minus": this.q("[name=amount]").stepDown(); return;
+      case "preset": this.q("[name=amount]").value = value; this.notice(""); return;
+      case "plus": case "minus": {
+        const input = this.q("[name=amount]");
+        this.notice("");
+        const n = Number(input.value.normalize("NFKC"));
+        input.value = Math.max(0,Math.min(Number(input.max),(Number.isSafeInteger(n) ? n : 0) + (action === "plus" ? 1 : -1)));
+        return;
+      }
       case "remove": return this.change(this.editId, 0);
       case "save": {
         const input = this.q("[name=amount]");
-        if (!input.value || !input.validity.valid || !Number.isSafeInteger(input.valueAsNumber))
-          return this.notice(`请填写 ${input.min} 至 ${input.max} 的整数`);
-        return this.change(this.editId, input.valueAsNumber);
+        const value = input.value.normalize("NFKC").trim(), count = Number(value);
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(count) || count > Number(input.max))
+          return this.notice(`请填写 0 至 ${input.max} 的整数`);
+        return this.change(this.editId, count, this.editTarget);
       }
       case "take": return this.take(id);
       default: return;
@@ -153,10 +248,10 @@ export class TradeWindow {
     return false;
   }
 
-  offer(id) {
+  offer(id,target) {
     if (!this.editable()) return;
-    if (this.table.wallets[this.side].stock[id] === 1) return this.change(id,1);
-    this.edit(id,false);
+    if (this.table.wallets[this.side].stock[id] === 1) return this.change(id,1,target);
+    this.edit(id,false,target);
   }
 
   popup(title, content) {
@@ -169,26 +264,36 @@ export class TradeWindow {
 
   dismiss() {
     this.q(".tx-shade")?.remove();
+    this.q(".tx-cash-pad")?.remove();
     this.q(".tx-board").inert = false;
   }
 
-  edit(id, placed) {
+  edit(id, placed, target) {
+    this.editTarget = target;
     this.editId = id;
     const t = this.table, s = this.side, wallet = t.wallets[s];
     const max = id ? wallet.stock[id] ?? 0 : wallet.eyes;
     const current = id ? t.trays[s].get(id) ?? 0 : t.eyes[s];
     const initial = !id || placed ? current : Math.min(max, current + 1);
-    this.popup(id ? safeText(this.item(id,placed ? "mine" : "bag").name) : "放入眼", `
+    const controls = `
       <div class="tx-limit">栏内${id ? "数量" : "金额"} <span>持有 ${max}${id ? " 件" : " 眼"}</span></div>
       <div class="tx-step"><button data-action="minus" aria-label="减少">−</button>
-        <input type="number" name="amount" aria-label="放入数量" min="0" max="${max}" step="1" value="${initial}">
+        <input type="text" inputmode="numeric" autocomplete="off" name="amount" aria-label="${id ? "放入数量" : "放入眼"}" max="${max}" value="${initial}">
         <button data-action="plus" aria-label="增加">＋</button></div>
       <div class="tx-limit">
         ${current ? '<button data-action="remove">全部移出</button>' : '<span></span>'}
         <button data-action="preset" data-value="${max}">全部放入</button>
       </div><span class="tx-error" role="status"></span>
-      <div class="tx-buttons"><button data-action="save">确定</button><button data-action="dismiss">取消</button></div>`);
-    this.q("[name=amount]").select();
+      <div class="tx-buttons"><button data-action="save">确定</button><button data-action="dismiss">取消</button></div>`;
+    if (id === null) {
+      this.q(".tx-mine").parentElement.insertAdjacentHTML("beforeend",
+        `<section class="tx-cash-pad" role="dialog" aria-label="放入眼">${controls}</section>`);
+    } else {
+      this.popup(safeText(this.item(id,placed ? "mine" : "bag").name),controls);
+    }
+    const input = this.q("[name=amount]");
+    input.focus({preventScroll:true});
+    input.select();
   }
 
   grid(source, layout) {
@@ -196,10 +301,10 @@ export class TradeWindow {
     const canDrag = (source === "mine" && t.stage === "claim") ||
       (source !== "other" && t.stage === "draft" && !this.locked[this.side]);
     const action = source === "mine" ? "mine" : "select";
-    const cells = layout.map(({id, count, x, y, w, h}) => {
+    const cells = layout.map(({id, count, x, y, w, h, rotated}) => {
       const item = this.item(id,source);
       const label = safeText(item.name) + " ×" + count;
-      return `<button data-action="${action}" data-source="${source}" data-id="${safeText(id)}" draggable="${canDrag}"
+      return `<button data-action="${action}" data-source="${source}" data-id="${safeText(id)}" draggable="false" data-move="${canDrag}" data-rotated="${!!rotated}"
         class="tx-tile tx-tier-${item.tier}" title="${label}" aria-label="${label}"
         style="grid-area:${y+1}/${x+1}/span ${h}/span ${w}">
         ${this.art(item)}${w > 1 ? `<small>${safeText(item.name)}</small>` : ""}
@@ -214,8 +319,10 @@ export class TradeWindow {
     const header = !mine ? (edit ? "另付眼" : "对方收到") :
       edit ? '<button class="tx-bevel" data-action="cash">＋ 放入眼</button>' :
       t.eyes[i] ? '<button class="tx-bevel" data-action="take" data-id="eyes">取走眼</button>' : "我方收到";
+    const amount = this.eye(t.eyes[i]);
+    const value = mine && edit ? `<button data-action="cash" aria-label="修改眼的数量">${amount}</button>` : amount;
     return `<section class="tx-tray">
-      <div class="tx-value">${header}${this.eye(t.eyes[i])}</div>
+      <div class="tx-value">${header}${value}</div>
       ${this.grid(mine ? "mine" : "other", t.layout[i])}</section>`;
   }
 
@@ -277,7 +384,7 @@ export class TradeWindow {
       const id = worn[i], item = this.item(id,"gear");
       if (!item) return "<span></span>";
       return `<button data-action="select" data-source="gear" data-id="${safeText(id)}" title="${safeText(item.name)}" aria-label="${safeText(item.name)}"
-        draggable="${t.stage === "draft" && !this.locked[s]}">${this.art(item)}</button>`;
+        draggable="false" data-move="${t.stage === "draft" && !this.locked[s]}">${this.art(item)}</button>`;
     }).join("");
     const money = t.wallets[s].eyes - (t.stage === "draft" ? t.eyes[s] : 0);
     const space = layout.reduce((n, tile) => n + tile.w * tile.h, 0);
@@ -307,6 +414,7 @@ export class TradeWindow {
   }
 
   render() {
+    this.endDrag();
     const s = this.side, other = this.people[1-s], t = this.table;
     this.dialog.classList.toggle("tx-map", !this.portrait);
     const oldBag = this.q(".tx-bag");
@@ -335,6 +443,8 @@ export class TradeWindow {
     const picture = this.q(".tx-picture");
     picture.append(other.portrait?.() ?? other.face());
     this.q(".tx-bag").scrollTop = previous;
+    const note = this.q(".tx-note");
+    note.dataset.hint = note.textContent;
     this.details();
   }
 }
@@ -408,15 +518,15 @@ export class OfflineTrade extends TradeWindow {
 
   close() {
     if (this.table?.stage === "draft") this.table.cancel();
+    this.endDrag();
     this.dialog.close();
     this.dialog.replaceChildren();
-    this.drag = null;
   }
 
-  change(id, quantity) {
+  change(id, quantity, target) {
     if (!this.editable()) return;
     try {
-      if (id) this.table.put(this.side, id, quantity);
+      if (id) this.table.put(this.side, id, quantity, target);
       else this.table.give(this.side, quantity);
       this.render();
     } catch (err) { this.notice(err.message); }

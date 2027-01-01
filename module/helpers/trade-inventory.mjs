@@ -2,6 +2,7 @@
 import { getBagItems, packBagGrid } from "./bag-grid.mjs";
 import { autoPlace } from "./grid-layout.mjs";
 import { campQuantity } from "./camp-inventory.mjs";
+import { tradeSlot } from "./trade-position.mjs";
 import { tradeAllowed } from "./trade-preview.mjs";
 
 const SYSTEM = "limbusCompany_FVTT";
@@ -39,7 +40,7 @@ export function tradeInventory(actor, state, side) {
   });
   const bag = roots.filter(item => available(item.id) > 0 && !worn.includes(item.id));
   const { tiles } = packBagGrid(bag,5,8,actor.system.bagLayout);
-  const layout = tiles.map(({id,x,y,w,h}) => ({id,x,y,w,h,count:available(id)}));
+  const layout = tiles.map(({id,x,y,w,h,rotated}) => ({id,x,y,w,h,rotated,count:available(id)}));
   return {goods, stock, worn, layout, eyes:actor.system.currency};
 }
 
@@ -77,7 +78,7 @@ function snapshot(actor, root, count) {
 }
 
 // 保留格子位置。草稿中的完整快照仅存在 GM 内存中，确认时重新比对属性、数量和容器内容。
-export function editOffer(draft, actor, side, id, count) {
+export function editOffer(draft, actor, side, id, count, target) {
   const state = draft.state;
   ensure(amount(count), "数量或金额必须为非负整数。");
   if (id === null) {
@@ -95,8 +96,10 @@ export function editOffer(draft, actor, side, id, count) {
       const snapshotData = snapshot(actor,item,count);
       const meta = tradeItem(item);
       // 仅缩放超出交易栏边界的展示格，接收时仍按真实容量检查背包。
-      const pos = previous && previous.meta.w === meta.w && previous.meta.h === meta.h
-        ? previous : autoPlace(others,Math.min(5,meta.w),Math.min(6,meta.h),5,6);
+      let pos;
+      if (target != null) pos = tradeSlot(others,meta,target);
+      else if (previous && previous.meta.w === meta.w && previous.meta.h === meta.h) pos = previous;
+      else pos = autoPlace(others,Math.min(5,meta.w),Math.min(6,meta.h),5,6);
       ensure(pos, "物品放不下，请腾出交易栏空间。");
       state.layout[side] = [...others, {...pos, id, count, meta}];
       draft.snapshots[side].set(id, JSON.stringify(snapshotData));

@@ -39,7 +39,7 @@ dialog.trade-ui {
   & .tx-left, & .tx-right {position:relative; height:var(--h); min-width:0; background:var(--ink)}
   & .tx-left {background:linear-gradient(100deg,#100a06,#0f0b0b 15%,#100c0c 85%,#100a06); border-right:1px solid #211710}
   & .tx-tools, & .tx-switch {position:absolute; top:calc(var(--u)*1.45); display:flex; align-items:flex-start}
-  & .tx-tools {left:3%; gap:calc(var(--u)*.55); z-index:2}
+  & .tx-tools {left:1.85%; top:calc(var(--u)*.85); gap:calc(var(--u)*.55); z-index:2}
   & .tx-bevel {
     background:linear-gradient(#474338,#131110 55%,#080707); color:#edd8b2; border:1px solid #b7a584;
     border-radius:3px; box-shadow:inset 0 0 0 2px #16120d, inset 0 0 4px 2px #77664e,0 2px 3px #0008;
@@ -47,7 +47,9 @@ dialog.trade-ui {
     min-height:1.83em; font-size:.96em; font-weight:800;
   }
   & .tx-tools>.tx-bevel {width:2.05em; height:2.05em; padding:0; border-color:#8f8065}
-  & .tx-tools>[data-action=close] {width:3.55em; height:3.55em; margin-right:.65em; border:2px solid var(--sand)}
+  & .tx-tools>:is([data-action=close],[data-action=portrait]) {width:3.7em; height:3.7em; margin-right:.65em; border:2px solid var(--sand)}
+  & .tx-tools>[data-action=portrait] {position:absolute; left:0; top:calc(100% + .5em)}
+  & .tx-icon.toggleArt {width:68%; height:68%}
   & .tx-icon.close {width:90%; height:90%; stroke-width:3.4}
   & .tx-icon.menu {stroke-linecap:round; stroke-width:4}
   & .tx-tools [aria-pressed=true] {color:var(--gold); border-color:var(--gold)}
@@ -86,16 +88,19 @@ dialog.trade-ui {
     background:linear-gradient(90deg,#2d1c11 1px,transparent 1px),linear-gradient(#2d1c11 1px,transparent 1px),#5c3b22;
     background-size:20% var(--unit);
   }
-  & .tx-grid.target {outline:2px solid var(--gold); filter:brightness(1.25)}
   & .tx-tile {position:relative; display:grid; place-items:center; min-width:0; min-height:0; margin:1px;
     background:radial-gradient(ellipse at center,var(--glow,#42301c),#23170f 76%); border:1px solid #2e1d0f; overflow:hidden;
     color:#e6c9a6; box-shadow:inset 0 0 0 1px #a2754938}
-  & [draggable=true] {cursor:grab}
-  & [draggable=true]:active {cursor:grabbing}
+  & [data-move=true] {cursor:grab; touch-action:none; -webkit-user-drag:none}
+  & [data-move=true]:active {cursor:grabbing}
+  &.tx-dragging .tx-held {opacity:.36}
+  &.tx-dragging .tx-board :is(.tx-tile,.tx-slots button) {outline:none; border-color:transparent; filter:none}
+  & .tx-ghost {position:fixed; z-index:10; pointer-events:none; opacity:.86; background:#29190d55}
+  & .tx-ghost.tx-blocked {background:#af25186b; opacity:.65}
   & .tx-tier-4 {--glow:#82561e}
   & .tx-tier-3 {--glow:#563248}
   & .tx-tier-2 {--glow:#334151}
-  & .tx-tile:is(:hover,[aria-pressed=true]) {outline:2px solid var(--gold); outline-offset:-2px; z-index:1}
+  &:not(.tx-dragging) .tx-bag .tx-tile:is(:hover,[aria-pressed=true]) {outline:2px solid var(--gold); outline-offset:-2px; z-index:1}
   & .tx-item {position:absolute; inset:5%; width:90%; height:90%; object-fit:contain; filter:drop-shadow(1px 2px 2px #000c)}
   & .tx-tile :is(small,b) {position:absolute; text-shadow:1px 1px 2px #000,-1px -1px 1px #000; pointer-events:none}
   & .tx-tile small {left:4%; top:3%; font-size:max(10px,.62em); font-weight:700; max-width:95%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
@@ -124,7 +129,7 @@ dialog.trade-ui {
   & .tx-rack {width:47%; height:calc(var(--bag)*8); display:flex; flex-direction:column}
   & .tx-slots {display:grid; grid-template-columns:repeat(3,1fr); grid-auto-rows:1fr; gap:5%; width:90%; max-width:calc(var(--u)*17.7); aspect-ratio:1; flex:none}
   & .tx-slots>* {position:relative; background:#603e23; border-radius:10%; border:2px solid transparent}
-  & .tx-slots button:is(:hover,[aria-pressed=true]) {border-color:var(--gold); background:#3b2514}
+  &:not(.tx-dragging) .tx-slots button:is(:hover,[aria-pressed=true]) {border-color:var(--gold); background:#3b2514}
   & .tx-detail {border-top:calc(.16 * var(--u)) solid #ae753d; margin-top:auto; padding-top:.28em; display:flex; align-items:start; justify-content:space-between; gap:.4em; height:22%}
   & .tx-detail>div:first-child {min-width:0}
   & .tx-detail strong {font-size:1.14em; font-weight:900; white-space:nowrap; display:block; text-overflow:ellipsis; overflow:hidden}
@@ -138,6 +143,14 @@ dialog.trade-ui {
   & .tx-wallet>span:first-child {margin-right:auto}
   & .tx-wallet em {font-style:normal; color:#a26933}
   & .tx-wallet .tx-stat {width:1.4em; height:1.36em; margin-right:.25em}
+  & .tx-tray {position:relative}
+  & .tx-cash-pad {
+    position:absolute; bottom:calc(100% + 4px); right:0; z-index:3; width:min(310px,84vw);
+    padding:16px 18px; font-size:16px; background:#100c0c; border:1px solid #ae895e;
+    box-shadow:0 5px 18px #0009; text-align:center;
+  }
+  & .tx-cash-pad .tx-buttons {gap:12px}
+  & .tx-cash-pad .tx-limit button {padding:3px 6px; background:#382517}
   & .tx-shade {position:fixed; inset:0; background:#0503028f; display:grid; place-items:center; z-index:5}
   & .tx-popup {padding:32px 46px; font-size:16px; text-align:center; max-height:95dvh; overflow:auto}
   & .tx-popup strong {display:block; margin-bottom:1em; font-size:22px}
@@ -147,8 +160,7 @@ dialog.trade-ui {
   & .tx-step {height:42px; margin:10px 0; gap:4px}
   & .tx-step button {height:100%; width:44px; border:1px solid var(--sand); background:#401410; font-size:24px}
   & .tx-step button:last-child {background:#18301b}
-  & .tx-step input {width:70%; height:100%; text-align:center; background:#352415; font-size:21px; user-select:text; appearance:textfield}
-  & .tx-step input::-webkit-inner-spin-button {appearance:none}
+  & .tx-step input {width:70%; height:100%; text-align:center; background:#352415; font-size:21px; user-select:text}
   & .tx-error {display:block; min-height:28px; color:#ffab7b; font-size:13px}
   @media(max-aspect-ratio: 3/2) and (min-width:901px) {
     & .tx-note {bottom:7%}
@@ -170,7 +182,7 @@ dialog.trade-ui {
     & .tx-picture .tx-silver {object-position:50% 0}
     & .tx-picture .tx-smith {object-position:50% 7%}
     & .tx-tools {gap:4px}
-    & .tx-tools>[data-action=close] {width:2.7em; height:2.7em; margin-right:.25em}
+    & .tx-tools>:is([data-action=close],[data-action=portrait]) {width:2.7em; height:2.7em; margin-right:.25em}
     & .tx-center button {width:85%}
     & .tx-center span {font-size:10px}
     & .tx-inventory {gap:6%}

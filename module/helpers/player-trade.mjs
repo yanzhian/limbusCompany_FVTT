@@ -144,9 +144,10 @@ export class TradeGM {
       state.version++;
       return reply(state);
     }
-    if (op === "edit") {
+    if (op === "edit" || op === "eyes") {
       // 双方可独立放物。客户端的修改是单个物品的绝对数量，不覆盖另一侧。
-      editOffer(draft,me,side,req.item,req.count);
+      if (op === "eyes") editOffer(draft,me,side,null,req.eyes);
+      else editOffer(draft,me,side,req.item,req.count,req.target);
       return reply(state);
     }
     if (op === "withdraw") {

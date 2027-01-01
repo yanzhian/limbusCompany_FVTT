@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./player-trade-fixture.mjs";
 import { TradeGM, tradeSetting, TRADE_SYSTEM } from "../module/helpers/player-trade.mjs";
-import { tradeEvent } from "../module/sheets/player-trade.mjs";
+import { PlayerTradeWindow, tradeEvent } from "../module/sheets/player-trade.mjs";
 import { tradeInventory } from "../module/helpers/trade-inventory.mjs";
 
 function world() {
@@ -191,4 +191,81 @@ test("无限使用物不能按次数拆成多个，放入后禁止凭旧库存�
   assert.equal(a.items.has("med"),false);
   await take(1);
   assert.equal(b.items.find(i=>i.name==="止血包").system.quantity,6);
+});
+
+test("GM 按指定格子放置并校验真实尺寸，越界、重叠和非法坐标不会自动补位", async () => {
+  const {accept,run,agree,edit} = world();
+  await accept();
+  const put = target => run(0,"edit",{item:"bag",count:1,target});
+  await run(0,"edit",{item:"med",count:2,target:{x:4,y:0}});
+  const placed = await put({x:3,y:1,w:1,h:1});
+  assert.deepEqual(placed.state.layout[0].map(p=>[p.id,p.x,p.y,p.w,p.h]),[["med",4,0,1,1],["bag",3,1,2,2]]);
+  await agree(1);
+  for (const target of [{x:4,y:0,w:1},{x:3,y:0},{x:3,y:5},{x:-1,y:2},{x:1.5,y:2},
+    {x:"1",y:1},{x:0,y:0,rotated:"false"},{}]) {
+    assert.match((await put(target)).error,/放不下/);
+  }
+  const prior = await run(0,"resume");
+  assert.deepEqual(prior.state.layout,placed.state.layout);
+  assert.deepEqual(prior.state.accepted,[false,true]);
+  assert.equal(prior.state.version,placed.state.version);
+  const moved = await put({x:2,y:2});
+  assert.deepEqual(moved.state.accepted,[false,false]);
+  await edit(0,"med",3);
+  await run(1,"edit",{item:"blade",count:1,target:{x:4,y:2,rotated:true}});
+  await agree(1);
+  const {state} = await agree(0);
+  assert.deepEqual(state.layout[1].map(p=>[p.id,p.x,p.y,p.count]),[["bag",2,2,1],["med",4,0,3]]);
+  const blade = state.layout[0][0];
+  assert.deepEqual([blade.x,blade.y,blade.w,blade.h,blade.rotated],[4,2,1,4,true]);
+});
+
+test("眼可单独放入、更改和移出，GM 校验持有量，领款前只在双方确认时扣款", async () => {
+  const {accept,run,agree,take,a,b,batches} = world();
+  await accept();
+  const setEyes = eyes => run(0,"eyes",{eyes});
+  for (const bad of [501,-1,1.5,"10",null,undefined]) assert.ok((await setEyes(bad)).error);
+  assert.deepEqual((await setEyes(500)).state.eyes,[500,0]);
+  await agree(1);
+  const cleared = await setEyes(0);
+  assert.deepEqual(cleared.state.eyes,[0,0]);
+  assert.deepEqual(cleared.state.accepted,[false,false]);
+  assert.ok((await agree(1)).error);
+  await setEyes(160);
+  await agree(0);
+  assert.equal(batches.length,0);
+  assert.equal(a.system.currency,500);
+  const {state} = await agree(1);
+  assert.deepEqual(state.eyes,[0,160]);
+  assert.deepEqual([a.system.currency,b.system.currency],[340,600]);
+  assert.equal((await take(1,"eyes")).state.stage,"done");
+  assert.ok((await take(1,"eyes")).error);
+  assert.equal(b.system.currency,760);
+});
+
+test("对方连续改金额时只在松手后刷新最新草稿，对方取消则立即清理",async () => {
+  const {accept,run} = world();
+  await accept();
+  const {state} = await run(0,"eyes",{eyes:10});
+  const first = await run(1,"eyes",{eyes:20});
+  const latest = await run(1,"eyes",{eyes:30});
+  game.user = game.users.get("u0");
+  const client = Object.create(PlayerTradeWindow.prototype);
+  const drag = () => ({el:{classList:{remove(){}},hasPointerCapture:()=>false}});
+  let renders = 0;
+  Object.assign(client,{state,drag:drag(),q:()=>null,refresh:()=>renders++,
+    dialog:{open:true,classList:{remove(){}},close(){this.open=false;},replaceChildren(){}}});
+  client.receive(first);
+  client.receive(latest);
+  assert.equal(renders,0);
+  client.endDrag();
+  assert.equal(renders,1);
+  assert.deepEqual(client.state.eyes,[10,30]);
+  client.drag = drag();
+  client.receive({...latest,state:{...latest.state,eyes:[10,0]}});
+  client.receive({closed:state.id});
+  assert.equal(client.state,null);
+  assert.equal(client.drag,null);
+  assert.equal(client.dialog.open,false);
+  assert.equal(renders,1);
 });

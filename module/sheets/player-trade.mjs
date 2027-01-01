@@ -49,7 +49,12 @@ export class PlayerTradeWindow extends TradeWindow {
     },12000);
     // 接受者、角色、物品快照、金额结算均由主 GM 根据发出更新的用户核定。
     channel(REQUEST,{op,gm:gm.id,token:nonce,id:this.state?.id,version:this.state?.version,...data})
-      .catch(err => { if (this.busy === nonce) this.release(); notify(err.message); });
+      .catch(err => {
+        if (this.busy !== nonce) return;
+        this.release();
+        this.notice(err.message);
+        notify(err.message);
+      });
   }
 
   release() {
@@ -63,6 +68,7 @@ export class PlayerTradeWindow extends TradeWindow {
     if (reply) this.release();
     if (error) {
       if (reply && !state && this.state && error.startsWith("交易已结束")) this.hide();
+      if (reply && !state) this.notice(error);
       notify(error);
     }
     if (closed && this.state?.id === closed) {
@@ -73,20 +79,36 @@ export class PlayerTradeWindow extends TradeWindow {
     const i = state.users.indexOf(game.user.id);
     if (i < 0 || state.actors[i] !== game.user.character?.id) return;
     const same = state.id === this.state?.id;
+    // 刷新会移除正在捕获指针的物品。拖动期间只保存对方最新的草稿，取消和结算立即处理。
+    if (same && !reply && state.stage === "draft" && this.drag) {
+      this.drag.pending = state;
+      return;
+    }
     const input = same && !reply && state.stage === "draft" && this.q("[name=amount]");
-    const editing = input && {item:this.editId, value:input.value};
+    const editing = input && {item:this.editId, value:input.value, target:this.editTarget,
+      start:input.selectionStart, end:input.selectionEnd};
     // 不因对方的后续领取而重开已关窗口或覆盖另一笔交易。
     if (!same && !reply && state.stage !== "invite") return;
     if (!same) this.locked = [false,false];
     this.side = i;
     this.state = state;
     this.refresh();
+    if (!this.state) return;
+    if (error) this.notice(error);
     if (!this.dialog.open) this.dialog.showModal();
     // 对方同时放入物品时，保留我方尚未提交的数量。
     if (editing && (!editing.item || this.view.goods[editing.item])) {
-      this.edit(editing.item,this.table.trays[i].has(editing.item));
-      this.q("[name=amount]").value = editing.value;
+      this.edit(editing.item,this.table.trays[i].has(editing.item),editing.target);
+      const field = this.q("[name=amount]");
+      field.value = editing.value;
+      field.setSelectionRange(editing.start,editing.end);
     }
+  }
+
+  endDrag() {
+    const pending = this.drag?.pending;
+    super.endDrag();
+    if (pending && this.state?.stage === "draft" && this.state.id === pending.id) this.receive({state:pending});
   }
 
   refresh() {
@@ -138,9 +160,10 @@ export class PlayerTradeWindow extends TradeWindow {
     if (this.state === state) this.refresh();
   }
 
-  change(item,count) {
+  change(item,count,target) {
     if (!this.editable()) return;
-    this.request("edit",{item,count});
+    if (item === null) this.request("eyes",{eyes:count});
+    else this.request("edit",{item,count,target});
   }
 
   take(item = "all") { this.request("take",{item}); }
@@ -153,7 +176,8 @@ export class PlayerTradeWindow extends TradeWindow {
 
   hide() {
     this.release();
-    this.state = this.table = this.view = this.actor = this.drag = null;
+    this.state = this.table = this.view = this.actor = null;
+    this.endDrag();
     this.dialog.close();
     this.dialog.replaceChildren();
   }
