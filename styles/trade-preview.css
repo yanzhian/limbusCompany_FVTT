@@ -15,7 +15,7 @@ dialog.trade-ui {
   & :is(button,input):focus-visible {outline:2px solid var(--gold); outline-offset:-2px}
   & img {border:0; pointer-events:none}
   & .tx-icon {width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:2; vertical-align:middle}
-  & .tx-invite, & .tx-popup {
+  & .tx-invite {
     position:relative; isolation:isolate; width:min(432px,94vw); padding:38px 65px 34px;
     background:#080605; clip-path:var(--clip); color:var(--sand);
     &::before, &::after {content:""; position:absolute; inset:8px; z-index:-1; background:#ad9680; clip-path:var(--clip)}
@@ -29,7 +29,7 @@ dialog.trade-ui {
   & .tx-inviter b {font-size:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   & .tx-inviter strong {font-size:26px; font-weight:900; white-space:nowrap}
   & .tx-buttons {display:flex; justify-content:space-between; gap:12%}
-  & .tx-buttons button, & .tx-popup>button {flex:1; padding:4px 10px; min-height:34px; font-weight:800; border:2px solid var(--sand); background:#1c1919}
+  & .tx-buttons button {flex:1; padding:4px 10px; min-height:34px; font-weight:800; border:2px solid var(--sand); background:#1c1919}
   & .tx-buttons button:hover {border-color:var(--gold)}
   &:has(.tx-board) {width:100vw; height:100dvh; background:var(--ink)}
   & .tx-board {
@@ -144,16 +144,13 @@ dialog.trade-ui {
   & .tx-wallet em {font-style:normal; color:#a26933}
   & .tx-wallet .tx-stat {width:1.4em; height:1.36em; margin-right:.25em}
   & .tx-tray {position:relative}
-  & .tx-cash-pad {
-    position:absolute; bottom:calc(100% + 4px); right:0; z-index:3; width:min(310px,84vw);
-    padding:16px 18px; font-size:16px; background:#100c0c; border:1px solid #ae895e;
-    box-shadow:0 5px 18px #0009; text-align:center;
+  & section.lc-secondary.tx-cash-pad[role=dialog] {
+    position:absolute; bottom:calc(100% + 4px); right:0; z-index:3; width:min(324px,84vw);
+    --lc-side:21px; --lc-font:15px; padding-block:26px 20px; gap:10px;
   }
-  & .tx-cash-pad .tx-buttons {gap:12px}
-  & .tx-cash-pad .tx-limit button {padding:3px 6px; background:#382517}
+  & .tx-cash-pad .lc-panel-body {padding-bottom:.6em}
+  & .lc-panel-body .tx-limit button {padding:3px 6px; background:#382517}
   & .tx-shade {position:fixed; inset:0; background:#0503028f; display:grid; place-items:center; z-index:5}
-  & .tx-popup {padding:32px 46px; font-size:16px; text-align:center; max-height:95dvh; overflow:auto}
-  & .tx-popup strong {display:block; margin-bottom:1em; font-size:22px}
   & .tx-popup p {line-height:1.65; text-align:left; font-size:14px}
   & .tx-limit, & .tx-step {display:flex; justify-content:space-between; align-items:center}
   & .tx-limit {font-size:14px; color:#d4a467}
@@ -161,7 +158,10 @@ dialog.trade-ui {
   & .tx-step button {height:100%; width:44px; border:1px solid var(--sand); background:#401410; font-size:24px}
   & .tx-step button:last-child {background:#18301b}
   & .tx-step input {width:70%; height:100%; text-align:center; background:#352415; font-size:21px; user-select:text}
-  & .tx-error {display:block; min-height:28px; color:#ffab7b; font-size:13px}
+  & .tx-error:not(:empty) {display:block; margin-top:.45em; color:#ffab7b; font-size:13px}
+  @media (max-width:440px), (max-height:490px) {
+    & section.lc-secondary.tx-cash-pad[role=dialog] {position:fixed; inset:0; margin:auto; height:fit-content !important}
+  }
   @media(max-aspect-ratio: 3/2) and (min-width:901px) {
     & .tx-note {bottom:7%}
     & .tx-market {padding-bottom:5%}

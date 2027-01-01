@@ -53,8 +53,7 @@ export class AttributeCheckDialog {
         default: "roll",
         close: () => { if (!submitted) resolve(); },
       }, {
-        classes: ["dialog", "limbus-check-dialog-window"],
-        width: 416,
+        classes: ["limbus-check-dialog-window"],
       }).catch(reject);
     });
   }

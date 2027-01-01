@@ -4,8 +4,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url));
 const prompt = read("../../module/helpers/check-prompt.mjs").toString()
   .replaceAll("export function", "function");
 const script = prompt + "\n" + read("check.js");
-const promptStyles = read("../../styles/fullscreen-loot.css").toString()
-  .split("/* 共用确认框 */")[1];
+const promptStyles = read("../../styles/secondary-dialog.css").toString();
 if (!promptStyles) throw Error("Missing check dialog styles");
 const html = read("template.html")
   .toString()

@@ -28,17 +28,19 @@ export function requestClashBonus({ item, formula, frame, category, categoryLabe
         ${item.img ? `<img class="clash-art" src="${escape(item.img)}" alt="">` : ""}
         <img class="clash-frame" src="${escape(frame)}" alt="">
       </div>
-      <strong>${escape(item.name)}</strong>
-    </div>
-    <div class="clash-formula">
-      ${category ? `<img src="${escape(category)}" alt="${escape(categoryLabel)}">` : ""}
-      <span>${escape(formula.toUpperCase())}</span>
+      <div class="clash-caption">
+        <strong>${escape(item.name)}</strong>
+        <div class="clash-formula">
+          ${category ? `<img src="${escape(category)}" alt="${escape(categoryLabel)}">` : ""}
+          <span>${escape(formula.toUpperCase())}</span>
+        </div>
+      </div>
     </div>
     ${costPreview(cost)}
     <div class="clash-adjust">
       <span>加值修正</span>
       <button type="button" data-step="-1" aria-label="减少修正">−</button>
-      <input type="number" step="1" name="bonus" aria-label="加值修正" placeholder="± n" autocomplete="off">
+      <input type="number" step="1" name="bonus" aria-label="加值修正" value="0" autocomplete="off">
       <button type="button" data-step="1" aria-label="增加修正">+</button>
     </div>
   </div>`;
@@ -48,6 +50,7 @@ export function requestClashBonus({ item, formula, frame, category, categoryLabe
       title, content, default: action,
       render: html => {
         const input = html[0].querySelector('input[name="bonus"]');
+        input.onfocus = () => input.select();
         for (const btn of html[0].querySelectorAll(".clash-adjust button")) {
           btn.onclick = () => {
             if (btn.dataset.step === "1") input.stepUp();
@@ -71,6 +74,6 @@ export function requestClashBonus({ item, formula, frame, category, categoryLabe
         cancel: { label: "取消", callback: () => resolve(null) },
       },
       close: () => resolve(null),
-    }, { classes: ["dialog", "limbus-clash-prompt"], width: 448 }).catch(reject);
+    }, { classes: ["limbus-clash-prompt"] }).catch(reject);
   });
 }

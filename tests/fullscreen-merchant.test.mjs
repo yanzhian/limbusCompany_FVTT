@@ -470,3 +470,31 @@ test("GM 解锁后可以改店名与商人姓名，立绘左键打开 Tokenizer�
   await selected("late.webp");
   assert.equal(shop.img, "portrait.webp");
 });
+
+test("买卖数量可跳到最少或最多，改动立即重算余额并继续拦截资金不足", () => {
+  for (const buy of [true,false]) {
+    const {shop,player,goods} = market();
+    const quote = {buy,unit:40,qty:1,max:8};
+    const el = Object.fromEntries(["minQty","maxQty","minus","plus","confirm","total","reason","after"].map(id => [id,{}]));
+    el.qty = {value:1,get valueAsNumber() { return Number(this.value); }};
+    Shop.prototype._bindQuote.call({
+      actor:shop, _el:el, _quote:quote, _root:{querySelector:()=>({})},
+      _grids:{bag:{actor:player,key:"bag",cols:5,list:[]},shop:merchantGrid(shop)},
+      _resolve:()=>({item:goods}),
+    });
+    assert.equal(el.minQty.disabled,true);
+    assert.equal(el.confirm.disabled,false);
+    el.maxQty.onclick();
+    assert.equal(quote.qty,8);
+    assert.equal(el.maxQty.disabled,true);
+    assert.equal(el.total.textContent,"320");
+    assert.equal(el.confirm.disabled,true);
+    assert.equal(el.reason.textContent,buy ? "持有的眼不足" : "商人资金不足");
+    el.minQty.onclick();
+    assert.equal(quote.qty,1);
+    assert.equal(el.after.textContent,buy ? "160" : "240");
+    assert.equal(el.confirm.disabled,false);
+    assert.equal(player.system.currency,200);
+    assert.equal(shop.system.merchantCurrency,300);
+  }
+});

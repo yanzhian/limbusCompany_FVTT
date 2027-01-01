@@ -10,21 +10,30 @@ function legacyDialog() {
   return globalThis.foundry?.appv1?.api?.Dialog ?? globalThis.Dialog;
 }
 
+// 只给系统自己的二级窗口设置主题，保留 Foundry 和第三方模组原有的窗口。
+function panelOptions(width = 432, extra = []) {
+  const classes = [...new Set(["dialog", "lc-secondary", ...extra])];
+  return { classes, width };
+}
+
 export async function confirmAction({ title, content, defaultYes = true }) {
   const DialogV2 = dialogV2();
-  if (!DialogV2) return legacyDialog().confirm({ title, content, defaultYes });
+  const { classes, width } = panelOptions();
+  if (!DialogV2) return legacyDialog().confirm({ title, content, defaultYes, options: { classes, width } });
   const answer = await DialogV2.confirm({
+    classes, position: { width },
     window: { title },
     content,
     rejectClose: false,
-    yes: { default: defaultYes },
-    no: { default: !defaultYes },
+    yes: { label: "确认", default: defaultYes },
+    no: { label: "取消", default: !defaultYes },
   });
   // 按 Esc、点右上角、其它关闭结果都不执行删除或重掷。
   return answer === true;
 }
 
-export async function showSystemDialog(data, { width, classes } = {}) {
+export async function showSystemDialog(data, options = {}) {
+  const { width, classes } = panelOptions(options.width, options.classes);
   const DialogV2 = dialogV2();
   if (!DialogV2) {
     const Legacy = legacyDialog();
@@ -32,7 +41,7 @@ export async function showSystemDialog(data, { width, classes } = {}) {
       ...data,
       render: html => data.render?.(html, app),
       close: html => data.close?.(html, app),
-    }, { ...(width && { width }), ...(classes && { classes }) });
+    }, { width, classes });
     return app.render(true);
   }
 
@@ -56,8 +65,7 @@ export async function showSystemDialog(data, { width, classes } = {}) {
   return DialogV2.wait({
     window: { title: data.title },
     modal: false, // 配方等窗口需要从侧边栏拖入物品。
-    ...(width && { position: { width } }),
-    ...(classes && { classes }),
+    classes, position: { width },
     content,
     buttons,
     rejectClose: false,

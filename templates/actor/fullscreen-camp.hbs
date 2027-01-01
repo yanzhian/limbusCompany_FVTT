@@ -154,9 +154,11 @@
       <button type="button" data-act="undo" data-ui="undo" title="撤销上次整理或同一网格内的移动"><i data-icon="undo"></i>撤销布局</button>
     </footer>
     <div data-ui="popup" hidden></div>
-    <div data-ui="veil" hidden>
-      <section data-ui="dialog" role="dialog" aria-modal="true">
-        <h2>营地设置</h2>
+  </div>
+  <div data-ui="veil" hidden>
+    <section data-ui="dialog" class="lc-secondary" role="dialog" aria-modal="true" aria-label="营地设置">
+      <h2 class="lc-ribbon">营地设置</h2>
+      <div class="lc-panel-body">
         {{#if canEditTitle}}
           <label>仓库尺寸 <button type="button" class="small" data-act="defaultSize">12 × 12</button>
             <input data-ui="cols" aria-label="列" type="number" min="1" max="20" value="{{gridCols}}"> ×
@@ -167,8 +169,8 @@
         <label>背包放在左侧<input data-ui="flip" type="checkbox" {{#if flip}}checked{{/if}}></label>
         <label>显示物品名称<input data-ui="labels" type="checkbox" {{#unless noLabels}}checked{{/unless}}></label>
         <div data-ui="native" class="buttons"></div>
-        <div class="buttons"><button type="button" class="small" data-act="dismiss">取消</button><button type="button" class="brass" data-act="apply">应用</button></div>
-      </section>
-    </div>
+      </div>
+      <div class="lc-panel-actions"><button type="button" data-act="dismiss">× 取消</button><button type="button" data-act="apply">✓ 应用</button></div>
+    </section>
   </div>
 </form>

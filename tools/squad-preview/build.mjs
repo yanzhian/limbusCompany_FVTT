@@ -25,7 +25,7 @@ for (const name of ["Health","Sanity","Starlight","bag","眼"]) {
 }
 for (const name of ["dealers","smith"])
   tradeArt[name] = 'data:image/webp;base64,' + file('../merchant-preview/' + name + '.webp').toString('base64');
-const tradeCSS = read('../../styles/trade-preview.css');
+const tradeCSS = read('../../styles/secondary-dialog.css') + read('../../styles/trade-preview.css');
 const code = [
   'const tradeArt = ' + JSON.stringify(tradeArt) + ';',
   'const startWithTrade = ' + process.argv.includes('--trade') + ';',

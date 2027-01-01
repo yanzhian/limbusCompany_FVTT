@@ -38,12 +38,11 @@ function notice(text) {
 }
 const ui = { notifications: { warn: notice } };
 function modal(title, body, confirm, apply = () => {}) {
-  form.innerHTML = `<div class="dialog window-app limbus-check-dialog-window">
+  form.innerHTML = `<div class="dialog window-app lc-secondary limbus-check-dialog-window">
     <div class="window-header"><div class="window-title">${esc(title)}</div><button type="button" class="close" aria-label="关闭"></button></div>
     <div class="window-content"><div class="dialog-content">${body}</div>
     <div class="dialog-buttons"><button type="button" data-button="cancel">取消</button>
       <button data-button="ok" type="submit">${esc(confirm)}</button></div></div></div>`;
-  form.style.setProperty('--action-text', JSON.stringify('✓ ' + confirm));
   form
     .querySelectorAll('button[type=button]:is(.close,[data-button])')
     .forEach((b) => (b.onclick = () => panel.close()));

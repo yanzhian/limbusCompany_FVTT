@@ -273,6 +273,369 @@ input[type=checkbox] { width:17px; height:17px }
   .tools button { min-width: 31px; padding:0 6px }
   #options, #squad-two { top:65px; right:12px }
 }
+/* 系统二级窗口。原生弹窗和全屏卡内的面板共用轮廓，不改变窗口层级或拖动方式。 */
+:is(.dialog.lc-secondary, section.lc-secondary[role="dialog"]) {
+  --lc-paper: #edcca2;
+  --lc-edge: #a38f7d;
+  --lc-font: clamp(14px, 4.15vw, 17px);
+  --lc-cut: 12px;
+  --lc-side: clamp(19px, 7vw, 32px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  min-width: 0;
+  width: min(432px, 96vw);
+  max-width: 96vw;
+  height: auto !important;
+  max-height: 96vh;
+  padding: 28px var(--lc-side) 26px;
+  gap: 14px;
+  background: #0b0909;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--lc-paper);
+  font: 700 var(--lc-font)/1.3 "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  text-shadow: none;
+  &, &::before, &::after {
+    clip-path: polygon(0 var(--lc-cut),var(--lc-cut) 0,calc(100% - var(--lc-cut)) 0,100% var(--lc-cut),
+      100% calc(100% - var(--lc-cut)),calc(100% - var(--lc-cut)) 100%,var(--lc-cut) 100%,0 calc(100% - var(--lc-cut)));
+  }
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    background: var(--lc-edge);
+    z-index: -1;
+    pointer-events: none;
+  }
+  &::after { inset: 10px; --lc-cut: 11px; background: #0b0909; }
+  &.clash-submitted { visibility: hidden; pointer-events: none; }
+  &[role="dialog"]:is(section) { position: relative; }
+
+  /* 保留核心的拖动和关窗区。控件静置时淡出，鼠标和键盘都能唤出。 */
+  .window-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: 28px;
+    min-height: 0;
+    padding: 4px 20px 0 0;
+    margin: 0;
+    gap: 0;
+    overflow: visible;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    cursor: move;
+  }
+  .window-header :is(.window-icon,.window-subtitle) { display: none; }
+  .window-header > :is(a, button, .header-control, .header-button, .close), .lc-dismiss {
+    flex: none;
+    width: 24px;
+    height: 22px;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--lc-paper);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    opacity: .14;
+    cursor: pointer;
+    transition: opacity .12s;
+    &:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; color: #fff1ca; }
+  }
+  .window-header .close { font-size: 0; text-align: center; }
+  .window-header .close::before { content: "×"; font: 700 18px/1 sans-serif; }
+  .lc-dismiss { position: absolute; top: 6px; right: 20px; }
+  .window-header .window-title, > .lc-ribbon {
+    box-sizing: border-box;
+    position: absolute;
+    z-index: 1;
+    top: 16px;
+    left: calc(var(--lc-side) + 10px);
+    display: block;
+    width: max-content;
+    min-width: 7.7em;
+    max-width: calc(100% - var(--lc-side) - 84px);
+    margin: 0;
+    padding: .09em 1.2em .09em .4em;
+    color: var(--lc-paper);
+    font: inherit;
+    line-height: 1.3;
+    text-align: left;
+    text-shadow: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    letter-spacing: normal;
+    overflow: hidden;
+    background: #966336;
+    border: 0;
+    clip-path: polygon(0 0,calc(100% - .75em) 0,100% 100%,0 100%);
+  }
+  .window-content, .dialog-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    gap: 14px;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    background: none;
+    overflow: visible;
+  }
+  .dialog-content, > .lc-panel-body {
+    box-sizing: border-box;
+    min-height: 0;
+    flex: 1 1 auto;
+    padding: 1.35em .8em 1.05em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    scrollbar-color: #a27140 #21160e;
+    scrollbar-width: thin;
+    background: #21160e;
+    border: 1px solid #786750;
+    font: inherit;
+    color: inherit;
+  }
+  .dialog-content > :is(p,div,form):first-child { margin-top: 0; }
+  .dialog-content > :is(p,div,form):last-child { margin-bottom: 0; }
+  .dialog-content :is(select,input[type=text],input[type=number],textarea) {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: .45em;
+    background: #382718;
+    color: var(--lc-paper);
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    &:focus-visible { outline: 1px solid var(--lc-paper); outline-offset: -1px; }
+  }
+  .dialog-content :is(select,input[type=text],input[type=number]) { height: 1.78em; }
+  .dialog-content select option { background: #21160e; color: var(--lc-paper); }
+  .dialog-content > label:has(> input[type=number]) { display: flex; align-items: center; gap: .75em; }
+  .dialog-content > label > input[type=number] { flex: 1; }
+  :is(.dialog-buttons, .form-footer, .lc-panel-actions) {
+    display: flex;
+    justify-content: space-evenly;
+    align-items: center;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    &:empty { display: none; }
+    > button {
+      box-sizing: border-box;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      flex: 0 1 35%;
+      gap: .28em;
+      height: auto;
+      min-height: 1.96em;
+      width: auto;
+      min-width: 0;
+      margin: 0;
+      padding: .1em .25em;
+      background: #1c1a19;
+      border: 2px solid var(--lc-paper);
+      border-radius: 0;
+      color: var(--lc-paper);
+      font: inherit;
+      text-shadow: none;
+      box-shadow: none;
+      cursor: pointer;
+      i { display: none; }
+      &:is(:hover,:focus-visible):enabled { background: #50361e; color: #ffe6b2; border-color: currentColor; }
+      &:disabled { opacity: .44; cursor: default; }
+      &:active:enabled { transform: translateY(1px); }
+    }
+    &:has(> button:nth-child(3)) > button { flex: 1 1 auto; }
+  }
+  &:not(.limbus-clash-prompt) :is(.dialog-buttons,.form-footer) > button {
+    &:is([data-button=cancel],[data-action=cancel],[data-button=no],[data-action=no]) {
+      order: -1;
+      &::before { content: "×"; }
+    }
+    &:is([data-button=ok],[data-action=ok],[data-button=yes],[data-action=yes],
+      [data-button=roll],[data-action=roll],[data-button=save],[data-action=save],[data-button=take],[data-action=take])::before {
+      content: "✓";
+    }
+  }
+}
+
+/* 战利品的三个紧凑表单，名称和金额整行，行列并排。 */
+.dialog.lc-secondary {
+  [data-loot-prompt] { font: inherit; color: inherit; background: transparent; }
+  [data-loot-prompt="share"] {
+    min-height: 6.5em;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    p { margin: 0; color: inherit; font: inherit; }
+    p:last-child {
+      margin-top: 1.25em;
+      color: #bd8957;
+      font: 500 .88em/1.5 "Microsoft YaHei",sans-serif;
+    }
+  }
+  [data-loot-prompt="settings"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    row-gap: .48em;
+    label {
+      margin: 0;
+      display: grid;
+      align-items: center;
+      grid-template-columns: 3.2em minmax(0,1fr);
+      font: inherit;
+      color: inherit;
+    }
+    label:nth-child(-n+2) { grid-column: 1/-1; }
+    input { width: 9em; }
+    input:is([name=width],[name=height]) { width: 3.4em; }
+  }
+  [data-loot-prompt="take"] {
+    display: flex;
+    min-height: 3.1em;
+    align-items: center;
+    label { font: inherit; color: inherit; flex-wrap: wrap; }
+    input { flex: auto; width: 7em; }
+    span { color: #c49360; font-size: .75em; }
+  }
+}
+
+/* 鉴定与对抗共用加值控件。 */
+.dialog.lc-secondary {
+  .check-levels {
+    display: grid;
+    grid-template-columns: repeat(8,minmax(0,1fr));
+    gap: .25em;
+    margin: .5em 0 .7em;
+  }
+  .check-levels button, :is(.check-adjust,.clash-adjust) button {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .check-levels img { display: block; width: 100%; border: 0; }
+  .check-levels button:hover img { transform: translateY(-2px); }
+  .dialog-content :is(.check-adjust,.clash-adjust) {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(max-content,1fr) 1.7em minmax(2em,5em) 1.7em;
+    gap: .18em;
+    padding-inline-end: .9em;
+    button, input[type=number] {
+      box-sizing: border-box;
+      width: 100%;
+      height: 1.32em;
+      margin: 0;
+      padding: 0;
+      color: inherit;
+      font: 700 1.35em/1 sans-serif;
+      text-align: center;
+      box-shadow: none;
+    }
+    input { appearance: textfield; }
+    input::selection { background: #84532f; color: #fff0cd; }
+    input::-webkit-inner-spin-button { appearance: none; }
+    button { border: 1px solid var(--lc-paper); background: #391411; }
+    button[data-step="1"] { background: #172c15; }
+    button:hover, button:focus-visible { filter: brightness(1.45); }
+    button:active { transform: translateY(1px); }
+  }
+}
+
+.dialog.limbus-clash-prompt {
+  .dialog-content { padding: 1.25em 1.42em 1.38em; }
+  .clash-summary img {
+    display: block;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .clash-skill { display: flex; align-items: center; gap: 1.18em; }
+  .clash-caption { min-width: 0; overflow-wrap: anywhere; }
+  .clash-caption strong { display: block; font: 900 1.35em/1.25 "Microsoft YaHei","Noto Sans CJK SC",sans-serif; text-wrap: balance; }
+  .clash-emblem {
+    flex: none;
+    position: relative;
+    width: 3.45em;
+    aspect-ratio: 1;
+    img { position: absolute; }
+    .clash-art {
+      inset: 17%;
+      width: 66%;
+      height: 66%;
+      object-fit: cover;
+      clip-path: polygon(72% 5%, 99% 39%, 89% 81%, 50% 100%, 11% 81%, 1% 39%, 28% 5%);
+    }
+    &:not(.ego) { transform: scale(1.1); }
+    &.ego .clash-art { inset: 8%; width: 84%; height: 84%; clip-path: circle(50%); }
+    .clash-frame { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  }
+  .clash-formula {
+    display: flex;
+    align-items: center;
+    gap: .62em;
+    margin-top: .13em;
+    color: #efbe12;
+    img { width: 1em; height: 1em; object-fit: contain; }
+    span { font: 400 1em/1.15 "Segoe UI",sans-serif; }
+  }
+  .clash-cost {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45em .85em;
+    margin-top: 1em;
+    color: #deb98c;
+    font-size: .8em;
+    line-height: 1.6;
+    .clash-panic { width: 100%; color: #f3b550; }
+    .clash-sin { display: inline-flex; align-items: center; gap: .2em; }
+    img { height: 1.2em; width: 1.2em; }
+    small { color: #baa18b; }
+    .insufficient { color: #ff7663; }
+  }
+  .clash-adjust { margin: 1.02em 0 0 1em; }
+  @media (max-width: 390px) {
+    .dialog-content { padding-inline: .8em; }
+    .clash-adjust { margin-left: 0; }
+    .clash-skill { gap: .7em; }
+  }
+}
 /* 交易邀请与交易界面在队伍的 ShadowRoot 和独立离线页共用。 */
 dialog.trade-ui {
   --sand:#edcda3; --ink:#100c0c; --brass:#a27140; --gold:#ffc320;
@@ -290,7 +653,7 @@ dialog.trade-ui {
   & :is(button,input):focus-visible {outline:2px solid var(--gold); outline-offset:-2px}
   & img {border:0; pointer-events:none}
   & .tx-icon {width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:2; vertical-align:middle}
-  & .tx-invite, & .tx-popup {
+  & .tx-invite {
     position:relative; isolation:isolate; width:min(432px,94vw); padding:38px 65px 34px;
     background:#080605; clip-path:var(--clip); color:var(--sand);
     &::before, &::after {content:""; position:absolute; inset:8px; z-index:-1; background:#ad9680; clip-path:var(--clip)}
@@ -304,7 +667,7 @@ dialog.trade-ui {
   & .tx-inviter b {font-size:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   & .tx-inviter strong {font-size:26px; font-weight:900; white-space:nowrap}
   & .tx-buttons {display:flex; justify-content:space-between; gap:12%}
-  & .tx-buttons button, & .tx-popup>button {flex:1; padding:4px 10px; min-height:34px; font-weight:800; border:2px solid var(--sand); background:#1c1919}
+  & .tx-buttons button {flex:1; padding:4px 10px; min-height:34px; font-weight:800; border:2px solid var(--sand); background:#1c1919}
   & .tx-buttons button:hover {border-color:var(--gold)}
   &:has(.tx-board) {width:100vw; height:100dvh; background:var(--ink)}
   & .tx-board {
@@ -419,16 +782,13 @@ dialog.trade-ui {
   & .tx-wallet em {font-style:normal; color:#a26933}
   & .tx-wallet .tx-stat {width:1.4em; height:1.36em; margin-right:.25em}
   & .tx-tray {position:relative}
-  & .tx-cash-pad {
-    position:absolute; bottom:calc(100% + 4px); right:0; z-index:3; width:min(310px,84vw);
-    padding:16px 18px; font-size:16px; background:#100c0c; border:1px solid #ae895e;
-    box-shadow:0 5px 18px #0009; text-align:center;
+  & section.lc-secondary.tx-cash-pad[role=dialog] {
+    position:absolute; bottom:calc(100% + 4px); right:0; z-index:3; width:min(324px,84vw);
+    --lc-side:21px; --lc-font:15px; padding-block:26px 20px; gap:10px;
   }
-  & .tx-cash-pad .tx-buttons {gap:12px}
-  & .tx-cash-pad .tx-limit button {padding:3px 6px; background:#382517}
+  & .tx-cash-pad .lc-panel-body {padding-bottom:.6em}
+  & .lc-panel-body .tx-limit button {padding:3px 6px; background:#382517}
   & .tx-shade {position:fixed; inset:0; background:#0503028f; display:grid; place-items:center; z-index:5}
-  & .tx-popup {padding:32px 46px; font-size:16px; text-align:center; max-height:95dvh; overflow:auto}
-  & .tx-popup strong {display:block; margin-bottom:1em; font-size:22px}
   & .tx-popup p {line-height:1.65; text-align:left; font-size:14px}
   & .tx-limit, & .tx-step {display:flex; justify-content:space-between; align-items:center}
   & .tx-limit {font-size:14px; color:#d4a467}
@@ -436,7 +796,10 @@ dialog.trade-ui {
   & .tx-step button {height:100%; width:44px; border:1px solid var(--sand); background:#401410; font-size:24px}
   & .tx-step button:last-child {background:#18301b}
   & .tx-step input {width:70%; height:100%; text-align:center; background:#352415; font-size:21px; user-select:text}
-  & .tx-error {display:block; min-height:28px; color:#ffab7b; font-size:13px}
+  & .tx-error:not(:empty) {display:block; margin-top:.45em; color:#ffab7b; font-size:13px}
+  @media (max-width:440px), (max-height:490px) {
+    & section.lc-secondary.tx-cash-pad[role=dialog] {position:fixed; inset:0; margin:auto; height:fit-content !important}
+  }
   @media(max-aspect-ratio: 3/2) and (min-width:901px) {
     & .tx-note {bottom:7%}
     & .tx-market {padding-bottom:5%}
@@ -1250,7 +1613,7 @@ class TradeWindow {
       }
       case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}将物品拖到自己交易栏的空格，也可以双击或点「放入」自动找空位。栏内可拖动换位，点击可改数量或移出。点击「放入眼」或金额，输入后按回车或点「确定」。锁定可防止误改。</p>
         <p>双方各点一次「交易」，两栏内容互换。点击自己栏内的物品或眼即可取走。交换前关窗取消交易，交换后关窗可从同一队友的头像继续领取。</p>
-        <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p><button data-action="dismiss">知道了</button>`);
+        <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p>`);
       case "portrait": {
         this.portrait = !this.portrait;
         this.dialog.classList.toggle("tx-map", !this.portrait);
@@ -1307,10 +1670,17 @@ class TradeWindow {
     this.edit(id,false,target);
   }
 
-  popup(title, content) {
+  panel(kind, title, content, actions) {
+    return `<section class="lc-secondary ${kind}" role="dialog" aria-label="${title}">
+      <h2 class="lc-ribbon" title="${title}">${title}</h2>
+      <div class="lc-panel-body">${content}</div>
+      <div class="lc-panel-actions">${actions}</div>
+    </section>`;
+  }
+
+  popup(title, content, actions = '<button data-action="dismiss">知道了</button>') {
     this.q(".tx-menu")?.remove();
-    this.dialog.insertAdjacentHTML("beforeend", `<div class="tx-shade">
-      <section class="tx-popup" role="dialog" aria-label="${title}"><strong>${title}</strong>${content}</section></div>`);
+    this.dialog.insertAdjacentHTML("beforeend", `<div class="tx-shade">${this.panel("tx-popup",title,content,actions)}</div>`);
     this.q(".tx-board").inert = true;
     this.q(".tx-popup button").focus();
   }
@@ -1336,13 +1706,13 @@ class TradeWindow {
       <div class="tx-limit">
         ${current ? '<button data-action="remove">全部移出</button>' : '<span></span>'}
         <button data-action="preset" data-value="${max}">全部放入</button>
-      </div><span class="tx-error" role="status"></span>
-      <div class="tx-buttons"><button data-action="save">确定</button><button data-action="dismiss">取消</button></div>`;
+      </div><span class="tx-error" role="status"></span>`;
+    const actions = '<button data-action="dismiss">× 取消</button><button data-action="save">✓ 确定</button>';
     if (id === null) {
       this.q(".tx-mine").parentElement.insertAdjacentHTML("beforeend",
-        `<section class="tx-cash-pad" role="dialog" aria-label="放入眼">${controls}</section>`);
+        this.panel("tx-cash-pad","放入眼",controls,actions));
     } else {
-      this.popup(safeText(this.item(id,placed ? "mine" : "bag").name),controls);
+      this.popup(safeText(this.item(id,placed ? "mine" : "bag").name),controls,actions);
     }
     const input = this.q("[name=amount]");
     input.focus({preventScroll:true});

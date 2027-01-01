@@ -232,7 +232,7 @@ output {
   border: 0;
   color: #edcca2;
   overflow: visible;
-  width: min(416px, 96vw);
+  width: min(432px, 96vw);
 }
 #panel::backdrop {
   background: #030100a6;
@@ -298,9 +298,6 @@ output {
   from {
     transform: translateY(-8px) rotateX(900deg);
   }
-}
-#panel .dialog-buttons button[data-button='ok']::before {
-  content: var(--action-text);
 }
 
 #panel .reveal-result {

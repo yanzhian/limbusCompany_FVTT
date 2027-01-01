@@ -24,7 +24,7 @@ const styles = [
   tileStyles,
   previewMenuFiles['item-menu.css'],
   embed(read('../../styles/fullscreen-character.css')),
-  read('../../styles/fullscreen-loot.css').split('/* 共用确认框 */')[1],
+  read('../../styles/secondary-dialog.css'),
   read('../../styles/fullscreen-npc.css').replaceAll('.lc-npc-window', '.lc-fullscreen-window'),
   read('npc.css').replaceAll('platform.svg', uri('platform.svg')),
 ].join('\n');

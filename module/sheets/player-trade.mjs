@@ -237,10 +237,12 @@ export class PlayerTrade {
       const host = document.createElement("div");
       host.id = "lc-player-trade";
       const root = host.attachShadow({mode:"open"});
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "systems/"+SYSTEM+"/styles/trade-preview.css?v="+game.system.version;
-      root.append(link);
+      for (const name of ["secondary-dialog","trade-preview"]) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "systems/"+SYSTEM+"/styles/"+name+".css?v="+game.system.version;
+        root.append(link);
+      }
       document.body.append(host);
       this.client = new PlayerTradeWindow(root);
     }

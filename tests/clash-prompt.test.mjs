@@ -66,6 +66,9 @@ for (const respond of [false, true]) {
       : ClashManager.showInitiateDialog(actor, item, 1, "B");
     assert.equal(ui.options.window.title, title);
     assert.ok(ui.options.classes.includes("limbus-clash-prompt"));
+    assert.ok(ui.options.classes.includes("lc-secondary"));
+    assert.equal(ui.options.position.width,432);
+    assert.match(ui.options.content, /class="clash-caption">\s*<strong>黎明闪光-二型<\/strong>\s*<div class="clash-formula">/);
     assert.equal(ui.options.buttons[0].default, true);
     assert.match(ui.options.content, /Wrath_lv3\.webp/);
     assert.match(ui.options.content, /slash\.webp/);

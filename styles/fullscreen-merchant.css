@@ -98,46 +98,30 @@
   .action:hover:not(:disabled){color:#351900}
   .action:disabled{color:#dbbf98;letter-spacing:2px;font-size:19px;opacity:.64;filter:saturate(.45)}
   .action:disabled:before{background:#35281b}
-  /* 交易确认窗跟随商人卡的 2048 × 1080 舞台缩放。 */
+  /* 交易确认浮层独立于商人舞台，与其他二级窗口等大。 */
   [data-ui="veil"] {
     position:absolute;inset:0;background:#080503aa;display:grid;place-items:center;z-index:50;
-    section {
-      position:relative;width:624px;padding:37px 28px 13px;
-      border:5px solid #968471;background:#0c0a0a;color:#edcca2;
-      font-size:26px;line-height:1.25;box-shadow:0 12px 42px #0009;
-    }
-    .quote-close {position:absolute;right:0;top:0;width:39px;height:36px;font-size:22px}
-    h2 {
-      position:absolute;top:19px;left:43px;min-width:200px;padding:3px 30px 3px 8px;
-      font-size:26px;color:inherit;background:#966336;
-      clip-path:polygon(0 0,calc(100% - 19px) 0,100% 100%,0 100%);
-    }
-    [data-ui="form"] {
-      background:#21160e;border:1px solid #95826a;padding:34px 21px 22px;
-      min-height:360px;max-height:760px;overflow:auto;
-    }
-    .detail {display:flex;gap:22px;align-items:center;margin-bottom:21px}
+    .detail {display:flex;gap:.85em;align-items:center;margin-bottom:.85em}
     .detail > div {min-width:0;overflow-wrap:anywhere}
-    .thumb {width:130px;height:122px;background:#392513}
-    .detail h3 {font-size:44px;font-weight:900}
-    .detail p {color:#bc8650;margin:4px 0 8px;font-size:23px}
-    .money {font:inherit;font-weight:500;font-size:23px;color:inherit;letter-spacing:0;gap:9px}
-    .money:before {width:26px;height:26px}
-    .step {display:flex;gap:4px;height:47px}
-    .step button {width:42px;background:#110e0b;border:2px solid #d5b48c;font-size:32px}
+    .thumb {width:5em;height:4.7em;background:#392513}
+    .thumb img {object-fit:contain}
+    .detail h3 {margin:0;font-size:1.7em;font-weight:900;line-height:1.16;color:inherit}
+    .detail p {color:#bc8650;margin:.2em 0 .32em;font-size:.9em}
+    .money {font:inherit;font-weight:500;font-size:.94em;color:inherit;letter-spacing:0;gap:.38em}
+    .money:before {width:1.05em;height:1.05em}
+    .step {display:flex;gap:3px;height:1.85em}
+    .step button {width:1.42em;padding:0;background:#110e0b;border:1px solid #d5b48c;font-size:1.2em}
     .step [data-ui="minus"] {background:#3c0d0b}
     .step [data-ui="plus"] {background:#122e19}
     .step button:hover:enabled {border-color:#ffdc82;filter:brightness(1.45)}
-    .step input {flex:1;width:0;height:100%;text-align:center;font-size:38px;background:#382718}
+    .step input {flex:1;width:0;height:100%;text-align:center;font-size:1.38em;background:#382718;appearance:textfield}
+    .step input::-webkit-inner-spin-button {appearance:none}
     [data-ui="balance"] {
-      display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;
-      margin-top:20px;font-size:21px;font-weight:700;
+      display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4em;
+      margin-top:.85em;font-size:.84em;font-weight:700;
     }
-    [data-ui="balance"] > span {display:inline-flex;align-items:center;gap:12px}
-    .warn {display:block;margin-top:10px;font-size:19px}
-    .actions {margin-top:20px;display:flex;justify-content:space-evenly}
-    .actions button {width:35%;height:50px;border:3px solid #edcca2;background:#1c1a19}
-    .actions button:is(:hover,:focus-visible):enabled {background:#50361e;color:#ffe6b2}
+    [data-ui="balance"] > span {display:inline-flex;align-items:center;gap:.48em}
+    .warn {display:block;margin-top:.5em;font-size:.82em}
   }
   [data-ui="merchant"],[data-ui="customer"]{position:relative}
   [data-ui="scene"]{position:absolute;inset:0 0 auto;height:606px;overflow:hidden;

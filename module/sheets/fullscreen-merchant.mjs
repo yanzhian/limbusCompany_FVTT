@@ -434,6 +434,8 @@ export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchan
       const qty = el.qty.valueAsNumber;
       const ok = Number.isSafeInteger(qty) && qty >= 1 && qty <= q.max;
       if (ok) q.qty = qty;
+      el.minQty.disabled = qty === 1;
+      el.maxQty.disabled = qty === q.max;
       el.minus.disabled = qty <= 1;
       el.plus.disabled = qty >= q.max;
       const total = q.unit * q.qty;
@@ -457,6 +459,8 @@ export class LimbusFullscreenMerchantSheet extends withPlayerPanel(LimbusMerchan
       return !reason;
     };
     el.qty.oninput = update;
+    el.minQty.onclick = () => { el.qty.value = 1; update(); };
+    el.maxQty.onclick = () => { el.qty.value = q.max; update(); };
     el.minus.onclick = () => {
       el.qty.stepDown();
       update();

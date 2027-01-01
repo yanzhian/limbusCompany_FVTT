@@ -197,7 +197,7 @@ export class TradeWindow {
       }
       case "help": return this.popup("交易说明", `<p>${this.live ? "" : "切换顶部名字模拟双方操作。"}将物品拖到自己交易栏的空格，也可以双击或点「放入」自动找空位。栏内可拖动换位，点击可改数量或移出。点击「放入眼」或金额，输入后按回车或点「确定」。锁定可防止误改。</p>
         <p>双方各点一次「交易」，两栏内容互换。点击自己栏内的物品或眼即可取走。交换前关窗取消交易，交换后关窗可从同一队友的头像继续领取。</p>
-        <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p><button data-action="dismiss">知道了</button>`);
+        <p>${this.live ? "使用角色的真实物品和眼。关窗后可点击自己头像下的「领取」继续取走。" : "仅使用模拟物品和眼，刷新页面会重置。"}</p>`);
       case "portrait": {
         this.portrait = !this.portrait;
         this.dialog.classList.toggle("tx-map", !this.portrait);
@@ -254,10 +254,17 @@ export class TradeWindow {
     this.edit(id,false,target);
   }
 
-  popup(title, content) {
+  panel(kind, title, content, actions) {
+    return `<section class="lc-secondary ${kind}" role="dialog" aria-label="${title}">
+      <h2 class="lc-ribbon" title="${title}">${title}</h2>
+      <div class="lc-panel-body">${content}</div>
+      <div class="lc-panel-actions">${actions}</div>
+    </section>`;
+  }
+
+  popup(title, content, actions = '<button data-action="dismiss">知道了</button>') {
     this.q(".tx-menu")?.remove();
-    this.dialog.insertAdjacentHTML("beforeend", `<div class="tx-shade">
-      <section class="tx-popup" role="dialog" aria-label="${title}"><strong>${title}</strong>${content}</section></div>`);
+    this.dialog.insertAdjacentHTML("beforeend", `<div class="tx-shade">${this.panel("tx-popup",title,content,actions)}</div>`);
     this.q(".tx-board").inert = true;
     this.q(".tx-popup button").focus();
   }
@@ -283,13 +290,13 @@ export class TradeWindow {
       <div class="tx-limit">
         ${current ? '<button data-action="remove">全部移出</button>' : '<span></span>'}
         <button data-action="preset" data-value="${max}">全部放入</button>
-      </div><span class="tx-error" role="status"></span>
-      <div class="tx-buttons"><button data-action="save">确定</button><button data-action="dismiss">取消</button></div>`;
+      </div><span class="tx-error" role="status"></span>`;
+    const actions = '<button data-action="dismiss">× 取消</button><button data-action="save">✓ 确定</button>';
     if (id === null) {
       this.q(".tx-mine").parentElement.insertAdjacentHTML("beforeend",
-        `<section class="tx-cash-pad" role="dialog" aria-label="放入眼">${controls}</section>`);
+        this.panel("tx-cash-pad","放入眼",controls,actions));
     } else {
-      this.popup(safeText(this.item(id,placed ? "mine" : "bag").name),controls);
+      this.popup(safeText(this.item(id,placed ? "mine" : "bag").name),controls,actions);
     }
     const input = this.q("[name=amount]");
     input.focus({preventScroll:true});

@@ -91,6 +91,9 @@ test("V14 确认框使用 window.title，反应默认否，关闭或取消都不
     const result = await confirmAction({ title: "反应", content: "确认？", defaultYes: false });
     assert.equal(result, response === true);
     assert.equal(request.window.title, "反应");
+    assert.ok(request.classes.includes("lc-secondary"));
+    assert.equal(request.position.width,432);
+    assert.deepEqual([request.yes.label,request.no.label],["确认","取消"]);
     assert.equal(request.rejectClose, false);
     assert.equal(request.yes.default, false);
     assert.equal(request.no.default, true);
@@ -102,6 +105,7 @@ test("V14 表单不嵌套，保留按钮与尺寸，快速点击两次只保存�
   const dialog = { element: {} };
   setupDialogs(t, { wait: async opts => {
     assert.equal(opts.position.width, 416);
+    assert.ok(opts.classes.includes("lc-secondary"));
     assert.doesNotMatch(opts.content, /<\/?form\b/i);
     assert.match(opts.content, /class="limbuscompany"/);
     assert.equal(opts.buttons[0].action, "save");
@@ -138,6 +142,7 @@ test("V14 鉴定保留专用标题栏，关闭和取消不投骰，双击确认�
   const dismissed = open();
   assert.equal(options.window.title, "力量鉴定");
   assert.ok(options.classes.includes("limbus-check-dialog-window"));
+  assert.ok(options.classes.includes("lc-secondary"));
   options.close({}, dialog);
   await dismissed;
   const cancelled = open();
