@@ -397,6 +397,12 @@ export class SquadHUD {
     if (self?.id === actor.id) return;
     const profile = (a) => ({
       id: a?.id ?? "local", name: a?.name ?? game.user.name,
+      stats: {
+        hp: Number(a?.system?.hp?.value) || 0, max: Number(a?.system?.hp?.max) || 0,
+        san: a?.hasSanity === false ? null : Number(a?.system?.sanity?.value) || 0,
+        level: Number(a?.system?.level) || 1, xp: Number(a?.system?.xp?.value) || 0,
+        next: Number(a?.system?.xp?.next) || 0, origin: a?.system?.background?.name || "离线交易 · 模拟背包",
+      },
       face() {
         const img = element("img");
         img.alt = "";

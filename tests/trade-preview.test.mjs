@@ -16,110 +16,157 @@ test("可交易类型覆盖系统物品，排除技能、恐慌、背景", () =>
   assert.throws(() => deal().put(0, "unknown", 1));
 });
 
-test("收到物品的一方逐项报价，原价按件计，双方同意后一次性收付差额", () => {
+test("无需定价，双方各点一次交易后只交换栏内物品和眼", () => {
   const t = deal(), before = structuredClone(t.wallets);
   t.put(0, "med", 2);
-  t.put(1, "fire", 1);
-  assert.deepEqual(t.balance().pending, [1, 1]);
-  assert.throws(() => t.quote(0, "med", 1), /对方/);
-  t.quote(1, "med", TRADE_GOODS.med.cost);
-  assert.throws(() => t.agree(1), /未报价/);
-  t.quote(0, "fire", TRADE_GOODS.fire.cost);
+  t.put(1, "coat", 1);
+  t.give(0, 160);
+  t.give(1, 360);
+  assert.equal(t.bag(0).has("med"), false);
   assert.equal(t.agree(0), false);
   assert.equal(t.agree(0), false);
   assert.deepEqual(t.wallets, before);
+  assert.throws(() => t.take(1));
   assert.equal(t.agree(1), true);
-  assert.deepEqual(t.wallets.map(w => w.eyes), [4900, 4760]);
-  assert.deepEqual(t.wallets.map(w => [w.stock.med,w.stock.fire]), [[undefined,1],[5,undefined]]);
-  const after = structuredClone(t.wallets);
-  assert.throws(() => t.agree(1), /结束/);
-  assert.throws(() => t.give(0, 20), /结束/);
-  assert.deepEqual(t.wallets, after);
+  assert.equal(t.stage, "claim");
+  assert.deepEqual(t.eyes, [360,160]);
+  assert.deepEqual(t.trays, [new Map([["coat",1]]),new Map([["med",2]])]);
+  assert.deepEqual(t.wallets.map(w => w.eyes), [26405,2900]);
+  assert.deepEqual(t.wallets.map(w => [w.stock.coat,w.stock.med]), [[undefined,undefined],[undefined,3]]);
+  assert.throws(() => t.agree(1));
+  assert.throws(() => t.put(1, "watch", 1));
+  assert.throws(() => t.give(1, 0));
+  assert.throws(() => t.cancel());
+  assert.throws(() => t.take(0, "med"));
+  t.take(0, "eyes");
+  assert.deepEqual(t.eyes, [0,160]);
+  assert.deepEqual(t.wallets.map(w => w.eyes), [26765,2900]);
+  assert.throws(() => t.take(0, "eyes"));
+  t.take(0, "coat");
+  assert.equal(t.wallets[0].stock.coat, 1);
+  assert.throws(() => t.take(0, "coat"));
+  assert.throws(() => t.take(0));
+  assert.equal(t.stage, "claim");
+  t.take(1);
+  assert.equal(t.stage, "done");
+  assert.equal(t.wallets[1].stock.med, 5);
+  assert.equal(t.wallets[1].eyes, 3060);
+  assert.throws(() => t.take(1));
 });
 
-test("改价、增减数量、移除、增减眼会撤销同意，数量变化需重新报价", () => {
-  const t = deal();
-  t.put(0, "med", 1);
-  t.quote(1, "med", 60);
-  t.agree(0);
-  t.quote(1, "med", 70);
-  assert.deepEqual(t.accepted, [false,false]);
-  t.agree(1);
-  t.put(0, "med", 2);
-  assert.deepEqual(t.accepted, [false,false]);
-  assert.deepEqual(t.balance().pending, [0,1]);
-  t.quote(1, "med", 70);
-  t.agree(0);
-  t.give(1, 100);
-  assert.deepEqual(t.accepted, [false,false]);
-  assert.equal(t.balance().delta, 240);
-  t.agree(1);
-  t.put(0, "med", 0);
-  assert.deepEqual(t.accepted, [false,false]);
-  assert.equal(t.balance().delta, 100);
-  t.give(1, 0);
-  assert.equal(t.balance().ready, false);
-});
-
-test("0 眼视为已报价的赠送，可在下一笔交易单独给眼", () => {
-  const t = deal();
-  t.put(1, "bag", 1);
-  t.quote(0, "bag", 0);
-  assert.equal(t.balance().ready, true);
-  t.agree(1);
-  t.agree(0);
-  assert.deepEqual(t.wallets.map(w => w.stock.bag), [1, undefined]);
-  assert.deepEqual(t.wallets.map(w => w.eyes), [6400, 3260]);
-  const cash = new TradeTable(...t.wallets);
-  cash.give(0, 6400);
-  cash.agree(1);
-  cash.agree(0);
-  assert.deepEqual(cash.wallets.map(w => w.eyes), [0, 9660]);
-  assert.equal(sampleWallet(0).stock.bag, undefined);
-});
-
-test("余额不足和无效输入不成交，库存变化时重新检查双方，不部分结算", () => {
-  const t = deal();
-  assert.throws(() => new TradeTable(t.wallets[0], t.wallets[0]));
+test("增减、移出与改金额撤销旧确认，撤回或取消不扣货", () => {
+  const t = deal(), before = structuredClone(t.wallets);
   assert.throws(() => t.agree(0));
-  assert.throws(() => t.put(0, "med", 3));
-  assert.throws(() => t.give(1, 3261));
-  t.put(0, "med", 2);
-  for (const n of [-1, 0.5, NaN, Infinity, "10", Number.MAX_SAFE_INTEGER]) {
+  t.put(0, "med", 1);
+  for (const change of [() => t.put(0,"med",2), () => t.give(1,42), () => t.put(0,"med",0), () => t.give(1,0)]) {
+    t.agree(1);
+    change();
+    assert.deepEqual(t.accepted,[false,false]);
+  }
+  assert.throws(() => t.agree(1));
+  t.give(0, 18);
+  t.agree(0);
+  t.withdraw(0);
+  assert.equal(t.agree(1), false);
+  t.cancel();
+  assert.equal(t.has(0), false);
+  assert.deepEqual(t.wallets, before);
+  assert.throws(() => t.agree(0));
+});
+
+test("只给眼和单向赠送都需双方同意，收取后可用新库存继续交易", () => {
+  const t = deal();
+  t.give(1,3260);
+  t.agree(1);
+  t.agree(0);
+  assert.equal(t.has(1),false);
+  assert.equal(t.wallets[0].eyes,26565);
+  t.take(0);
+  assert.deepEqual(t.wallets.map(w=>w.eyes), [29825,0]);
+  const next = new TradeTable(...t.wallets);
+  next.put(0,"case",1);
+  next.agree(0);
+  next.agree(1);
+  assert.equal(next.wallets[1].stock.case,undefined);
+  next.take(1,"case");
+  assert.equal(next.stage,"done");
+  assert.equal(next.wallets[1].stock.case,1);
+  assert.deepEqual(next.wallets.map(w=>w.eyes),[29825,0]);
+});
+
+test("背包余额、数量、参与方和交易栏容量均受校验，不会部分扣除", () => {
+  const t = deal();
+  assert.throws(() => new TradeTable(t.wallets[0],t.wallets[0]));
+  for (const n of [-1,0.3,NaN,Infinity,"10",Number.MAX_SAFE_INTEGER]) {
     assert.throws(() => t.put(0, "med", n));
-    assert.throws(() => t.quote(1, "med", n));
     assert.throws(() => t.give(0, n));
   }
-  t.quote(1, "med", 1700);
-  assert.throws(() => t.agree(0), /余额不足/);
-  t.give(0, 140);
-  assert.equal(t.balance().ready, true);
+  assert.throws(() => t.put(2, "med", 1));
+  assert.throws(() => t.put(1, "dawn", 1));
+  assert.throws(() => t.give(1, 3261));
+  t.put(0,"med",2);
   t.agree(0);
   t.wallets[0].stock.med--;
   const before = structuredClone(t.wallets);
   assert.throws(() => t.agree(1), /数量/);
   assert.deepEqual(t.wallets, before);
+  const full = new TradeTable({eyes:0, stock:Object.fromEntries(Object.keys(TRADE_GOODS).map(id=>[id,1]))}, sampleWallet(1));
+  for (const id of ["dawn","coat","blade","fire","med","gear","band","wire","battery","watch"]) full.put(0,id,1);
+  const saved = new Map(full.trays[0]);
+  assert.throws(() => full.put(0,"case",1), /已满/);
+  assert.deepEqual(full.trays[0],saved);
 });
 
-test("交换同类物品时库存和眼均守恒", () => {
+test("同种物品可以互换不同数量，双方按各自顺序逐项领取", () => {
   const t = deal();
-  t.put(0, "med", 2);
-  t.put(1, "med", 1);
-  t.quote(1, "med", 30);
-  t.quote(0, "med", 20);
+  t.put(0,"med",2);
+  t.put(1,"med",1);
+  t.put(1,"band",2);
   t.agree(0);
   t.agree(1);
-  assert.deepEqual(t.wallets.map(w => w.stock.med), [1,4]);
-  assert.deepEqual(t.wallets.map(w => w.eyes), [6440,3220]);
+  t.take(0,"band");
+  t.take(1);
+  assert.deepEqual(t.wallets.map(w=>w.stock.med), [undefined,4]);
+  assert.equal(t.stage,"claim");
+  t.take(0);
+  assert.equal(t.stage,"done");
+  assert.deepEqual(t.wallets.map(w=>w.stock.med), [1,4]);
+  assert.deepEqual(t.wallets.map(w=>w.stock.band), [7,4]);
 });
 
-test("单方同意后取消不动库存或眼，不能再接受旧交易", () => {
-  const t = deal(), before = structuredClone(t.wallets);
-  t.give(0, 100);
-  t.put(1, "gun", 1);
-  t.quote(0, "gun", 50);
+test("穿戴、卸下和放入不会复制装备，交换后装备进入接收方背包", () => {
+  const t = deal();
+  assert.deepEqual(t.worn(0),["fire"]);
+  assert.equal(t.bag(0).has("fire"),false);
+  t.put(0,"fire",1);
+  assert.deepEqual(t.worn(0),[]);
+  assert.throws(() => t.toggleGear(0,"fire"));
+  t.put(0,"fire",0);
+  assert.deepEqual(t.worn(0),["fire"]);
+  t.toggleGear(0,"fire");
+  assert.equal(t.bag(0).get("fire"),1);
+  t.toggleGear(0,"fire");
+  t.put(0,"fire",1);
+  t.agree(0);
   t.agree(1);
-  t.cancel();
-  assert.throws(() => t.agree(0));
-  assert.deepEqual(t.wallets, before);
+  t.take(1);
+  assert.deepEqual(t.worn(0),[]);
+  assert.equal(t.bag(1).get("fire"),2);
+});
+
+test("交换和分批取走保留大件的原有位置，移出小件不会挤掉其他物品", () => {
+  const ids = "wire knife band coat med powder pills battery case gun ear heal ammo pistol gear".split(" ");
+  const t = new TradeTable({eyes:0,stock:Object.fromEntries(ids.map(id => [id,1]))},sampleWallet(1));
+  for (const id of ids) t.put(0,id,1);
+  const initial = structuredClone(t.layout[0]);
+  t.put(0,"wire",0);
+  assert.deepEqual(t.layout[0],initial.slice(1));
+  t.put(0,"wire",1);
+  t.agree(1);
+  t.agree(0);
+  t.take(1,"wire");
+  assert.deepEqual(t.layout[1],initial.slice(1));
+  t.take(1);
+  assert.deepEqual(t.layout,[[],[]]);
+  assert.equal(t.stage,"done");
 });

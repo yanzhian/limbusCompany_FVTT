@@ -19,8 +19,13 @@ if (start < 0 || !source.slice(start).includes('function ringPainter(')) throw E
 const tradeArt = Object.fromEntries(Object.values(TRADE_GOODS).map(({image}) => [
   image, 'data:image/webp;base64,' + file('../../assets/' + image).toString('base64'),
 ]));
-const tradeCSS = read('../../styles/trade-preview.css').replace('../assets/icons/Base_icon/眼.webp',
-  'data:image/webp;base64,' + file('../../assets/icons/Base_icon/眼.webp').toString('base64'));
+for (const name of ["Health","Sanity","Starlight","bag","眼"]) {
+  const path = 'icons/Base_icon/' + name + '.webp';
+  tradeArt[path] = 'data:image/webp;base64,' + file('../../assets/' + path).toString('base64');
+}
+for (const name of ["dealers","smith"])
+  tradeArt[name] = 'data:image/webp;base64,' + file('../merchant-preview/' + name + '.webp').toString('base64');
+const tradeCSS = read('../../styles/trade-preview.css');
 const code = [
   'const tradeArt = ' + JSON.stringify(tradeArt) + ';',
   'const startWithTrade = ' + process.argv.includes('--trade') + ';',

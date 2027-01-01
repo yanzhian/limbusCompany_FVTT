@@ -343,7 +343,19 @@ handle.onlostpointercapture = () => (handle.onpointermove = null);
 const trade = new OfflineTrade(document.body, path => tradeArt[path]);
 function tradePlayer(actor) {
   const {id,name} = actor;
-  return {id,name,face() {
+  const stats = {
+    hp:actor.hp, max:actor.max, san:actor.san, level:5 + id, xp:10 + id*36, next:794,
+    origin:id % 2 ? '背景 － 收尾人 · 黎明事务所' : '背景 － 收尾人 · 六协会南部三科',
+  };
+  return {id,name,stats,portrait() {
+    if (id > 1) return this.face();
+    const art = document.createElement('img');
+    art.alt = '';
+    art.draggable = false;
+    art.className = id === 0 ? 'tx-silver' : 'tx-smith';
+    art.src = tradeArt[id === 0 ? 'dealers' : 'smith'];
+    return art;
+  },face() {
     const face = document.createElement('template');
     face.innerHTML = portrait(id);
     return face.content.firstElementChild;
@@ -358,6 +370,7 @@ document.body.append(actions);
 el('try-trade').onclick = () => openTrade(1);
 function reset() {
   trade.accounts.clear();
+  trade.pending.clear();
   closePanel();
   members.replaceChildren();
   actors = initial.map((a) => ({ ...a }));
@@ -390,4 +403,7 @@ window.addEventListener('resize', () => {
 });
 reset();
 
-if (startWithTrade) openTrade(1, true);
+if (startWithTrade) {
+  document.title = '玩家交易 · 离线演示';
+  openTrade(1, true);
+}
