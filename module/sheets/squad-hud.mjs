@@ -1,3 +1,5 @@
+import { memberActions, positionActions } from "./squad-actions.mjs";
+import { OfflineTrade } from "./trade-preview.mjs";
 import { squadRoster, canShowStats, memberState, droppedActorId } from "../helpers/squad-roster.mjs";
 import { squadFlow } from "../helpers/squad-vitals.mjs";
 import { SquadTransition } from "../helpers/squad-motion.mjs";
@@ -127,7 +129,12 @@ export class SquadHUD {
     q("show-users").onclick = () => this.showPanel("players");
     if (q("manage")) q("manage").onclick = () => this.showPanel("manage");
     q("close-detail").onclick = () => this.showPanel("");
-    q("roster").onscroll = () => this.syncVisible();
+    this.actions = memberActions(() => this.useAction("sheet"), () => this.useAction("trade"));
+    this.root.append(this.actions);
+    q("roster").onscroll = () => {
+      this.syncVisible();
+      if (this.panel === "actions") this.positionPanel();
+    };
     q("more").onclick = () => {
       const list = q("roster");
       list.scrollTop = list.scrollTop > this.pitch / 2 ? 0 : list.scrollHeight;
@@ -135,7 +142,9 @@ export class SquadHUD {
     for (const team of [1, 2]) {
       this.list(team).onclick = (e) => {
         const row = e.target.closest(".member");
-        if (row) this.showPanel("actor", row);
+        if (!row) return;
+        const face = team === 1 && (e.detail === 0 || e.target.closest(".portrait,.dial"));
+        this.showPanel(face ? "actions" : "actor", row);
       };
     }
     if (game.user.isGM) this.bindGM();
@@ -379,7 +388,31 @@ export class SquadHUD {
     this.renderPanel();
   }
 
+  useAction(kind) {
+    const actor = game.actors.get(this.anchor?.dataset.actorId);
+    this.showPanel("");
+    if (!canShowStats(actor, game.user)) return;
+    if (kind === "sheet") return actor.sheet.render(true);
+    const self = game.user.character;
+    if (self?.id === actor.id) return;
+    const profile = (a) => ({
+      id: a?.id ?? "local", name: a?.name ?? game.user.name,
+      face() {
+        const img = element("img");
+        img.alt = "";
+        img.src = a?.img || game.user.avatar || "icons/svg/mystery-man.svg";
+        return img;
+      },
+    });
+    this.trade ??= new OfflineTrade(this.root);
+    this.trade.open(profile(self), profile(actor));
+  }
+
   positionPanel() {
+    if (this.panel === "actions") {
+      if (!this.anchor?.isConnected || this.anchor.classList.contains("outside")) return this.showPanel("");
+      return positionActions(this.actions, this.anchor);
+    }
     const native = this.panel === "players" && this.native;
     const panel = native || this.q("detail");
     if (!this.panel || panel.hidden) return;
@@ -403,7 +436,13 @@ export class SquadHUD {
     const panel = this.q("detail"),
       info = this.q("info"),
       title = this.q("caption");
-    panel.hidden = !this.panel || !!(this.panel === "players" && this.native);
+    this.actions.hidden = this.panel !== "actions";
+    if (!this.actions.hidden) {
+      const actor = game.actors.get(this.anchor?.dataset.actorId);
+      if (!canShowStats(actor, game.user)) return this.showPanel("");
+      this.actions.lastElementChild.disabled = game.user.character?.id === actor.id;
+    }
+    panel.hidden = !this.panel || this.panel === "actions" || !!(this.panel === "players" && this.native);
     if (panel.hidden) return this.positionPanel();
     const savedScroll = info.parentNode.scrollTop;
     info.replaceChildren();
@@ -526,6 +565,7 @@ export class SquadHUD {
   }
 
   destroy() {
+    if (this.trade?.dialog.open) this.trade.close();
     this.events.abort();
     for (const [hook, id] of this.hooks) Hooks.off(hook, id);
     this.observer?.disconnect();

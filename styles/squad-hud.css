@@ -1,3 +1,4 @@
+@import url("./trade-preview.css");
 :host {
   all: initial; position: fixed; inset: 0; z-index: 64; pointer-events: none; user-select: none;
   color-scheme: dark;
@@ -201,3 +202,25 @@ header button:hover { background:#793320 }
 :host .empty { pointer-events: auto }
 :host .dropping { outline: 2px solid var(--amber); outline-offset: -2px }
 #roster.leaving .member, #squad-two.leaving .member { pointer-events: none }
+
+/* 队员头像的快捷操作 */
+#member-actions {
+  position:fixed; z-index:6; display:flex; gap:6px; pointer-events:auto;
+  animation:lc-member-open .15s ease-out; filter:drop-shadow(1px 3px 3px #0008);
+}
+@keyframes lc-member-open { from { opacity:0; transform:translateX(-12px) } }
+@media(prefers-reduced-motion:reduce) { #member-actions { animation:none } }
+#member-actions button {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+  position:relative; isolation:isolate; width:68px; height:61px; background:var(--ink);
+  color:var(--sand); font-size:13px; font-weight:800;
+}
+#member-actions button,#member-actions button::before,#member-actions button::after {
+  clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px));
+}
+#member-actions button::before,#member-actions button::after {
+  content:""; position:absolute; inset:3px; background:var(--edge); z-index:-1;
+}
+#member-actions button::after { inset:4px; background:linear-gradient(#2c2017,#0b0706 68%) }
+#member-actions button:is(:hover,:focus-visible) { color:var(--amber); --edge:var(--amber) }
+#member-actions button svg { width:24px; height:24px; stroke-width:2; stroke-linecap:round }

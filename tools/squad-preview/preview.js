@@ -113,7 +113,14 @@ function row(actor, button = document.createElement('button')) {
     </span>
     </span>`;
   drawVitals(button, actor);
-  button.onclick = () => showDetail(actor, button);
+  button.onclick = e => {
+    if (button.parentElement === members && (e.detail === 0 || e.target.closest('.portrait,.dial'))) {
+      if (showPanel('member-actions', button)) {
+        selected = actor.id;
+        button.setAttribute('aria-pressed', true);
+      }
+    } else showDetail(actor, button);
+  };
   return button;
 }
 function scrollState() {
@@ -129,6 +136,10 @@ function scrollState() {
   more.hidden = roster.hidden || end < 2;
   const above = Math.round(roster.scrollTop / Number(el('pitch').value));
   more.textContent = above ? '▲　上方还有 ' + above + ' 人' : '▼　回到队尾';
+  if (openPanel === 'member-actions') {
+    if (lastTrigger.classList.contains('outside')) closePanel();
+    else positionActions(actions, lastTrigger);
+  }
   refreshMotion();
 }
 roster.onscroll = scrollState;
@@ -214,6 +225,7 @@ el('minus').onclick = () => connect(party().at(-1).id);
 el('plus').onclick = () => connect(bound.find((u) => !online.has(u.id)).id);
 function placePanel() {
   if (!openPanel || openPanel === 'options') return;
+  if (openPanel === 'member-actions') return positionActions(actions, lastTrigger);
   const panel = el(openPanel);
   const dock = el('players').getBoundingClientRect();
   const right = innerWidth - panel.offsetWidth - 13;
@@ -231,13 +243,13 @@ function closePanel(focus = false) {
   openPanel = lastTrigger = selected = null;
 }
 function showPanel(name, trigger) {
-  const same = lastTrigger === trigger;
+  const same = lastTrigger === trigger && openPanel === name;
   closePanel();
   if (same) return false;
   lastTrigger = trigger;
   openPanel = name;
   el(name).hidden = false;
-  if (name !== 'detail') trigger.setAttribute('aria-expanded', true);
+  if (name !== 'detail' && name !== 'member-actions') trigger.setAttribute('aria-expanded', true);
   placePanel();
   return true;
 }
@@ -249,7 +261,7 @@ function showDetail(actor, button) {
   selected = actor.id;
   button.setAttribute('aria-pressed', true);
   el('actor-name').textContent = actor.name;
-  el('owner').textContent = '属性预览　·　' + actor.user;
+  el('owner').textContent = '模拟角色卡　·　' + actor.user;
   el('hp').max = actor.max;
   el('statuses').innerHTML =
     actor.buffs.map((b) => `<div>${effect(b)} ${b[0]} <span>× ${b[1]}</span></div>`).join('') || '暂无状态';
@@ -295,7 +307,7 @@ function slidePanel(box, trigger, motion) {
   );
 }
 function collapse() {
-  if (openPanel === 'detail' && selected < users.length) closePanel();
+  if (selected !== null && selected < users.length) closePanel();
   slidePanel(roster, 'collapse', mainMotion);
 }
 function toggleSecond() {
@@ -307,13 +319,13 @@ el('toggle-two').onclick = el('close-two').onclick = toggleSecond;
 el('map').onclick = () => el('map').setAttribute('aria-pressed', document.body.classList.toggle('grid'));
 el('options').oninput = layout;
 document.addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (trade.dialog.open || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (e.key === 'Escape') closePanel(true);
   if (e.code === 'KeyZ') collapse();
   if (e.code === 'KeyX') toggleSecond();
 });
 document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('.tools, .panel, #players')) closePanel();
+  if (!e.target.closest('.tools, .panel, #players, #member-actions')) closePanel();
 });
 const two = el('squad-two');
 const handle = two.querySelector('header');
@@ -328,7 +340,24 @@ handle.onpointerdown = (e) => {
   };
 };
 handle.onlostpointercapture = () => (handle.onpointermove = null);
+const trade = new OfflineTrade(document.body, path => tradeArt[path]);
+function tradePlayer(actor) {
+  const {id,name} = actor;
+  return {id,name,face() {
+    const face = document.createElement('template');
+    face.innerHTML = portrait(id);
+    return face.content.firstElementChild;
+  }};
+}
+function openTrade(target, sample = false) {
+  closePanel();
+  trade.open(tradePlayer(actors[target === 0 ? 1 : 0]), tradePlayer(actors[target]), sample);
+}
+const actions = memberActions(() => showDetail(actors[selected], lastTrigger), () => openTrade(selected));
+document.body.append(actions);
+el('try-trade').onclick = () => openTrade(1);
 function reset() {
+  trade.accounts.clear();
   closePanel();
   members.replaceChildren();
   actors = initial.map((a) => ({ ...a }));
@@ -360,3 +389,5 @@ window.addEventListener('resize', () => {
   layout();
 });
 reset();
+
+if (startWithTrade) openTrade(1, true);

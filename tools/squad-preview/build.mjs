@@ -1,4 +1,5 @@
-// node tools/squad-preview/build.mjs [output.html]
+import { TRADE_GOODS } from '../../module/helpers/trade-preview.mjs';
+// node tools/squad-preview/build.mjs [output.html] [--trade]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { TokenRingHUD } from '../../module/helpers/token-ring-hud.mjs';
 
@@ -15,7 +16,16 @@ const icons = Object.fromEntries(
 const source = read('../../module/helpers/token-ring-hud.mjs');
 const start = source.indexOf('function bloodStrip(');
 if (start < 0 || !source.slice(start).includes('function ringPainter(')) throw Error('请核对生命环绘图函数');
+const tradeArt = Object.fromEntries(Object.values(TRADE_GOODS).map(({image}) => [
+  image, 'data:image/webp;base64,' + file('../../assets/' + image).toString('base64'),
+]));
+const tradeCSS = read('../../styles/trade-preview.css').replace('../assets/icons/Base_icon/眼.webp',
+  'data:image/webp;base64,' + file('../../assets/icons/Base_icon/眼.webp').toString('base64'));
 const code = [
+  'const tradeArt = ' + JSON.stringify(tradeArt) + ';',
+  'const startWithTrade = ' + process.argv.includes('--trade') + ';',
+  ...['helpers/grid-layout','helpers/trade-preview','sheets/squad-actions','sheets/trade-preview'].map(path =>
+    read('../../module/' + path + '.mjs').replace(/^import [^;]+;$/gm, '').replace(/^export /gm, '')),
   'const icons = ' + JSON.stringify(icons) + ';',
   'const TokenRingHUD = { CFG: ' + JSON.stringify(TokenRingHUD.CFG) + ' };',
   read('../../module/helpers/sanity.mjs').replace(/^export /gm, ''),
@@ -34,9 +44,10 @@ const html = read('template.html')
     '/* styles */',
     () =>
       read('../../styles/squad-hud.css')
+        .replace('@import url("./trade-preview.css");', '')
         .replace(':host {', ':root {')
         .replace(/  all: initial;.*\n/, '')
-        .replace('.panel {', '.tools, .panel {') + read('style.css'),
+        .replace('.panel {', '.tools, .panel {') + read('style.css') + tradeCSS,
   )
   .replace('/* preview */', () => code);
-writeFileSync(process.argv[2] ?? new URL('Squad.html', import.meta.url), html);
+writeFileSync(process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? new URL('Squad.html', import.meta.url), html);

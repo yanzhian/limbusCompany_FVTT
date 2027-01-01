@@ -31,6 +31,7 @@
     </defs>
   </svg>
   <nav class="tools" aria-label="离线预览工具">
+    <button id="try-trade" title="打开双人交易模拟">⇄ 交易预览</button>
     <div class="counter" aria-label="模拟队伍 1 人数">
       <button id="minus" aria-label="减少一名角色" title="模拟一名队员下线">−</button>
       <output id="number" aria-live="polite"></output>
@@ -72,10 +73,10 @@
     <label>每行高度 <input id="pitch" type="range" min="70" max="94" value="76"><output for="pitch"></output></label>
     <label>显示玩家名 <input id="show-names" type="checkbox" checked></label>
     <label>显示状态栏 <input id="show-buffs" type="checkbox" checked></label>
-    <p class="footnote">点角色可试调属性。按 Z 折叠队伍 1，按 X 切换队伍 2。角色超出屏幕时，在队伍上滚轮翻看。</p>
+    <p class="footnote">点击头像打开角色卡或交易，点血条可试调属性。按 Z 折叠队伍 1，按 X 切换队伍 2。角色超出屏幕时，在队伍上滚轮翻看。</p>
     <button class="reset" id="reset">恢复示例</button>
   </aside>
-  <aside id="detail" class="panel" hidden aria-label="模拟角色属性">
+  <aside id="detail" class="panel" hidden aria-label="模拟角色卡">
     <header><span id="actor-name"></span><button data-close aria-label="关闭角色属性">×</button></header>
     <div id="owner"></div>
     <label>体力 <input type="range" id="hp" min="0"><output for="hp"></output></label>

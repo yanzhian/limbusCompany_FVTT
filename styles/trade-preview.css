@@ -1,0 +1,184 @@
+/* 离线交易，两边共用一份交易栏，右边只查看当前操作方的背包。 */
+dialog.trade-ui {
+  --gold:#ffc458; --text:#f1d3a8; --soft:#b99c7e; --line:#72502f; --fine:#493421;
+  --cell:clamp(41px,min(4.55vw,6.6vh),56px);
+  --bevel: polygon(0 7px,7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px));
+  position:fixed; inset:0; margin:auto; width:min(1100px,96vw); max-width:none; max-height:96dvh;
+  color:var(--text); font:500 15px/1.4 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  font-variant-numeric:tabular-nums; color-scheme:dark; pointer-events:auto;
+  border:none; background:#100c0b; padding:0; box-shadow:0 0 0 1px #ac8961,0 0 0 6px #0b0706,0 18px 90px #000;
+  scrollbar-width:thin; scrollbar-color:#976835 #1d130e; overscroll-behavior:contain; user-select:none;
+  &::backdrop { background:#0704039c; backdrop-filter:blur(3px) }
+  &:not([open]) { display:none }
+  & * { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:#976835 #1d130e }
+  & button,& select,& input { font:inherit; min-width:0; padding:0; margin:0; border:0; color:inherit; background:none }
+  & input { user-select:text; cursor:text }
+  & input::placeholder { color:#ac8c6b }
+  & button, & select { cursor:pointer }
+  & button { display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:700 }
+  & button:disabled { opacity:.45; cursor:default }
+  & button:hover:not(:disabled) { color:var(--gold) }
+  & :is(button,input,select):focus-visible { outline:2px solid var(--gold); outline-offset:-2px }
+  & svg:not(.portrait) { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; flex:none }
+  & .tr-eye { width:1.12em; height:1.12em; background:url("../assets/icons/Base_icon/眼.webp") center/contain no-repeat; display:inline-block; margin-right:4px; vertical-align:-.17em }
+  & .tr-face { width:43px; height:45px; flex:none; display:grid; place-items:center; color:var(--gold) }
+  & .tr-face :is(img,.portrait) { position:static; width:100%; height:100%; object-fit:cover; overflow:visible }
+  & .tr-face img { clip-path:polygon(24% 0,76% 0,100% 28%,90% 81%,50% 100%,10% 81%,0 28%) }
+  & .tr-btn, & .tr-switch button {
+    min-height:39px; position:relative; isolation:isolate; padding:0 17px; font-weight:800;
+    background:linear-gradient(#b58851,#67482b 54%,#b48c5d); clip-path:var(--bevel); white-space:nowrap;
+  }
+  & .tr-btn::before,& .tr-switch button::before {
+    content:""; position:absolute; inset:1.5px; clip-path:var(--bevel); z-index:-1;
+    background:linear-gradient(#39291b,#170f0b 58%,#0e0907);
+  }
+  & .tr-btn.lit, & .tr-switch button[aria-pressed=true] { background:linear-gradient(#ffe4a9,#d79546 58%,#ffda86); color:#ffe6b9 }
+  & .tr-btn.lit::before,& .tr-switch button[aria-pressed=true]::before { background:linear-gradient(#78502b,#45280e) }
+  & .tr-btn:not(:disabled):hover, & .tr-switch button:hover { background:var(--gold); color:#fff3d7; filter:brightness(1.18) }
+  & .tr-top, & .tr-bottom, & .tr-heading, & .tr-title, & .tr-actions, & .tr-switch, & .tr-person,
+  & .tr-filters, & .tr-unit, & .tr-presets, & .tr-step, & .tr-end, & .tr-receipt>div { display:flex; align-items:center; gap:10px }
+  & .tr-top, & .tr-bottom { background:#0b0807; padding:13px 22px; justify-content:space-between }
+  & .tr-top { border-bottom:1px solid var(--line); min-height:74px; position:relative }
+  & .tr-title { font-size:22px; font-weight:900; letter-spacing:.02em; gap:11px }
+  & .tr-title svg { width:28px; height:28px; color:var(--gold) }
+  & .tr-title small { color:#dbb57f; padding:3px 8px; border:1px solid #785531; background:#281b0e; font-weight:600; font-size:12px }
+  & .tr-switch { margin:auto; gap:7px; font-weight:700; font-size:15px }
+  & .tr-switch>span { color:var(--soft); font-size:13px; margin-right:5px }
+  & .tr-switch button { padding:1px 16px 2px 9px; min-width:114px; max-width:178px }
+  & .tr-switch button span:last-child, & .tr-person b, & .tr-heading b, & .tr-desc b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+  & .tr-switch .tr-face { width:33px; height:34px }
+  & .tr-actions button { width:32px; height:32px; color:#dbba8d }
+  & .tr-actions button:last-child { border-left:1px solid var(--fine); padding-left:10px; width:40px }
+  & .tr-actions button:last-child svg { width:26px; height:26px }
+  & .tr-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); background:radial-gradient(ellipse at 18% 15%, #291d1355, transparent 60%),#130e0b }
+  & .tr-left, & .tr-right { padding:13px 23px 21px; display:grid; gap:13px; min-width:0 }
+  & .tr-left { grid-template-rows:42px repeat(2,minmax(0,1fr)); border-right:1px solid #60452a; grid-template-columns:minmax(0,1fr) }
+  & .tr-right { grid-template-rows:42px 35px auto; grid-template-columns:minmax(0,1fr); background:#100c0b }
+  & .tr-heading { border-bottom:1px solid var(--line); font-weight:850; font-size:18px; padding-bottom:8px }
+  & .tr-heading svg { color:#d49c53 }
+  & .tr-heading small { margin-left:auto; font-size:12px; color:var(--soft); font-weight:500 }
+  & .tr-cash { margin-left:auto; white-space:nowrap; font:bold 18px/1.2 var(--font-main,sans-serif); color:#ffda91 }
+  & .tr-offer { display:grid; grid-template-rows:57px 1fr; border:1px solid #59432e; background:#100b08; min-height:0 }
+  & .tr-offer.mine { border-color:#a77a42 }
+  & .tr-person { padding:0 13px; background:linear-gradient(110deg,#26201b,#17120f); border-bottom:1px solid var(--fine) }
+  & .mine .tr-person { background:linear-gradient(110deg,#513317,#21160d) }
+  & .tr-person b { font-size:17px }
+  & .tr-person .tr-btn { margin-left:auto; min-height:30px; padding:0 11px; font-size:13px }
+  & .tr-person .tr-btn svg { width:14px }
+  & .tr-state { color:#c4ab8d; font-size:12px; white-space:nowrap }
+  & .tr-state::before { content:""; display:inline-block; width:6px; height:6px; background:currentColor; margin:0 6px 2px 0; transform:rotate(45deg) }
+  & .tr-state.ok { color:#ace07d }
+  & .tr-given { margin-left:auto; color:var(--gold); font-size:14px }
+  & .tr-lines { min-height:0; overflow:auto; overscroll-behavior:contain; padding:5px 10px; height:100% }
+  & .tr-row { width:100%; min-height:66px; padding:6px 8px; gap:12px; border-bottom:1px solid #42301e; text-align:left }
+  & .tr-row:is([aria-pressed=true],:hover) { background:linear-gradient(90deg,#513519d9,#34200eaa); box-shadow:inset 3px 0 #f9b847 }
+  & .tr-mini { width:53px; height:51px; padding:3px; flex:none; background:radial-gradient(#37271b,#150e0b); border:1px solid var(--rank) }
+  & .tr-mini img, & .tr-art img { width:100%; height:100%; object-fit:contain }
+  & .tr-desc { display:grid; flex:1; min-width:0 }
+  & .tr-desc small,& .tr-quote small { color:var(--soft); font-size:12px; margin-top:3px; font-weight:500 }
+  & .tr-count { color:#edcda3; font-size:14px }
+  & .tr-quote { min-width:83px; text-align:right; color:#ffda91; font-size:15px }
+  & .tr-quote small { display:block }
+  & .tr-quote.pending { color:#ffc458; font-size:14px }
+  & .tr-next { font:24px/1 Arial; color:#caa573 }
+  & .tr-empty { display:grid; place-items:center; color:#ab9071; height:100%; font-size:14px }
+  & .tr-filters label, & .tr-filters select, & .tr-step { height:100%; background:#1c130e; border:1px solid #64492d }
+  & .tr-filters label { display:flex; align-items:center; gap:8px; padding:0 10px; flex:1; min-width:0 }
+  & .tr-filters label svg { width:17px; color:var(--soft) }
+  & .tr-filters input { width:100%; height:100%; font-size:14px }
+  & .tr-filters select { padding:0 9px; width:35%; font-size:14px }
+  & .tr-stock { display:grid; grid-template-columns:calc(var(--cell) * 5 + 10px) minmax(0,1fr); gap:18px; height:calc(var(--cell) * 8) }
+  & .tr-bag {
+    display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-auto-rows:var(--cell); align-content:start;
+    background:linear-gradient(90deg,#24160d 1px,transparent 1px),linear-gradient(#24160d 1px,transparent 1px),#50351f;
+    background-size:20% var(--cell); overflow:auto; overscroll-behavior:contain; outline:2px solid #372318;
+    scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#b4864d #261a0e;
+  }
+  & .tr-bag .tr-empty { grid-area:1/1/span 8/span 5; background:#1a120c }
+  & .tier-1 { --rank:#8fb981 } & .tier-2 { --rank:#679acf } & .tier-3 { --rank:#b182cf }
+  & .tier-4 { --rank:#e1b34d } & .tier-5 { --rank:#e96453 }
+  & .tr-tile {
+    position:relative; margin:1px; padding:2px; color:var(--text); background:radial-gradient(#2e2218,#190f0a);
+    border:1px solid #805833; box-shadow:inset 0 0 0 1px #0e0907, inset 0 0 0 2px color-mix(in srgb,var(--rank) 35%,transparent);
+  }
+  & .tr-tile img { position:absolute; inset:5%; width:90%; height:90%; object-fit:contain; filter:drop-shadow(0 1px 2px #000); pointer-events:none }
+  & .tr-tile small,& .tr-tile b { position:absolute; font-size:11px; line-height:1; color:var(--text); text-shadow:0 1px 2px #000,0 0 3px #000; white-space:nowrap }
+  & .tr-tile small { left:2px; top:3px; text-align:left; color:var(--rank) }
+  & .tr-tile b { right:3px; bottom:2px; color:#ffe8c1; font-size:13px }
+  & .tr-tile.placed { background:#412b14; border-color:#d49e4e }
+  & .tr-tile i { position:absolute; right:0; top:0; width:15px; line-height:15px; color:#170d05; background:var(--gold); font-style:normal; font-size:12px }
+  & .tr-tile:is(:hover,[aria-pressed=true]) { outline:2px solid var(--gold); outline-offset:-1px; z-index:1; background:#44301a }
+  & .tr-editor { display:flex; flex-direction:column; min-height:0; min-width:0; text-align:center; gap:4px; align-items:stretch; font-size:14px }
+  & .tr-art { flex:1; min-height:45px; background:radial-gradient(ellipse,#513824,transparent 72%); position:relative; border-bottom:1px solid #594026 }
+  & .tr-art img, & .tr-art .tr-eye { position:absolute; inset:5% 6%; width:88%; height:90%; object-fit:contain; filter:drop-shadow(0 4px 6px #0009) }
+  & .tr-item-name { font-size:18px; margin-top:3px; color:#ffe3b9 }
+  & .tr-sub { color:var(--soft); font-size:12px }
+  & .tr-ref { color:#ecc790 }
+  & .tr-unit { font-size:13px; justify-content:space-between; color:var(--soft); margin-top:6px }
+  & .tr-step { height:34px; flex:none; gap:0 }
+  & .tr-step button { width:32px; font:20px Arial; flex:none; color:#f6cf98; background:#392716; height:100% }
+  & .tr-step input { width:100%; text-align:center; height:100%; font-weight:bold; font-size:16px; appearance:textfield }
+  & .tr-step input::-webkit-inner-spin-button, & .tr-step input::-webkit-outer-spin-button { appearance:none }
+  & .tr-presets { gap:6px; margin-top:3px }
+  & .tr-presets button { border:1px solid #775433; background:#271a10; flex:1; font-size:13px; padding:4px 0; white-space:nowrap }
+  & .tr-subtotal { color:var(--gold); font-size:13px; padding:4px 0; overflow-wrap:anywhere }
+  & .tr-remove { font-size:13px; color:#f29a7a; padding-top:3px }
+  & .tr-bottom { border-top:1px solid var(--line); min-height:80px }
+  & .tr-sum { font-size:15px; min-width:148px }
+  & .tr-sum b { font-size:18px; color:var(--gold); margin-left:10px }
+  & .tr-sum small, & .tr-note, & .tr-done p, & .tr-receipt small { color:var(--soft); font-size:13px }
+  & .tr-note { margin-right:auto; padding-left:18px; border-left:1px solid var(--fine) }
+  & .tr-bottom .tr-btn { min-height:44px; min-width:115px }
+  & .tr-bottom .lit { min-width:165px; font-size:17px }
+  &:has(.tr-done) { width:min(510px,94vw) }
+  & .tr-done { padding:30px; text-align:center; background:radial-gradient(ellipse at 50% 0,#372211,transparent 58%) }
+  & .tr-stamp svg { width:42px; height:42px; color:var(--gold) }
+  & .tr-done>b { font-size:25px }
+  & .tr-done p { margin:6px 0 21px }
+  & .tr-receipt { text-align:left; padding:11px; border-top:1px solid var(--fine) }
+  & .tr-receipt b { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  & .tr-receipt>div>span:last-child { margin-left:auto; white-space:nowrap; color:var(--gold) }
+  & .tr-receipt>div svg:not(.portrait) { width:15px; vertical-align:middle; margin:0 5px }
+  & .tr-end { justify-content:center; margin-top:22px }
+  /* 列表内容滚动，窗口高度由背包决定。 */
+  @media(min-width:806px) {
+    & .tr-left { contain:size }
+  }
+  @media(min-width:806px) and (max-height:660px) {
+    & .tr-top, & .tr-bottom { min-height:58px; padding-block:6px }
+    & .tr-left, & .tr-right { padding-block:8px; gap:9px }
+  }
+  @media(max-width:1000px) {
+    & .tr-body { grid-template-columns:minmax(0,1fr) minmax(420px,1.13fr) }
+    & .tr-left,& .tr-right { padding:10px 12px 16px }
+    & .tr-stock { gap:12px }
+    & .tr-row { gap:7px; padding:5px }
+    & .tr-switch button { min-width:92px; max-width:130px }
+    & .tr-title small { display:none }
+    & .tr-note { font-size:12px; max-width:210px }
+  }
+  @media(max-width:805px) {
+    & .tr-top,& .tr-bottom { flex-wrap:wrap; padding:10px 12px }
+    & .tr-body { display:flex; flex-direction:column }
+    & .tr-title small { display:block }
+    & .tr-switch { order:3; width:100%; justify-content:center }
+    & .tr-switch>span { font-size:12px }
+    & .tr-left { grid-template-rows:32px auto auto; border:0; gap:8px }
+    & .tr-lines { min-height:50px; max-height:150px }
+    & .tr-stock { --cell:clamp(32px,10.5vw,51px) }
+    & .tr-editor { font-size:12px; gap:2px }
+    & .tr-art { min-height:32px }
+    & .tr-unit { flex-wrap:wrap; gap:2px; font-size:12px }
+    & .tr-step button { width:24px }
+    & .tr-step input { font-size:14px }
+    & .tr-presets { gap:4px }
+    & .tr-desc small { font-size:11px }
+    & .tr-item-name { font-size:15px }
+    & .tr-presets button { font-size:11px }
+    & .tr-btn { padding:0 7px }
+    & .tr-bottom .tr-btn { flex:1; min-width:auto }
+    & .tr-note { width:45%; border-left:none; padding-left:0; margin-left:auto }
+    & .tr-receipt { padding:8px 0 }
+    & .tr-done { padding:18px }
+  }
+}
