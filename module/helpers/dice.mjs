@@ -1,5 +1,6 @@
 import { showSystemDialog } from "./system-dialog.mjs";
 import { checkPrompt, bindCheckPrompt } from "./check-prompt.mjs";
+import { escapeReportText } from "./chat-report.mjs";
 import { clampSanity } from "./sanity.mjs";
 /**
  * dice.mjs — 鉴定（属性检定）系统
@@ -102,37 +103,41 @@ export class AttributeCheckDialog {
     const resultText  = success ? "成功" : "失败";
     const resultClass = success ? "result-success" : "result-fail";
 
-    // 构建结果硬币行 HTML
-    const coinRowHtml = coinResults
+    // 硬币按实际掷出顺序展示，单行最多八枚，多行均分以免末行只剩一枚。
+    const coins = coinResults
       .map(({ isHeads, value }) => {
         const src = isHeads ? COIN_FACE : COIN_TAIL;
         const tip = `${value} ${isHeads ? "<" : "≥"} ${threshold}（理智 ${sanity}）`;
         return `<img src="${src}" width="28" height="28" alt="${isHeads ? "正面" : "反面"}" title="${tip}" class="${isHeads ? "coin-heads" : "coin-tails"}">`;
-      })
-      .join("");
+      });
+    const rowCount = Math.ceil(coins.length / 8);
+    const coinRows = Array.from({ length: rowCount }, (_, i) => {
+      const from = Math.ceil(i * coins.length / rowCount);
+      const to = Math.ceil((i + 1) * coins.length / rowCount);
+      return `<div class="check-coin-row">${coins.slice(from, to).join("")}</div>`;
+    }).join("");
 
-    // 查找关联玩家姓名
-    const ownerUser  = game.users?.find(u => !u.isGM && u.character?.id === actor.id);
-    const playerName = ownerUser?.name ?? actor.name ?? game.user?.name ?? "未知玩家";
-    const actorImg   = actor.img || "icons/svg/mystery-man.svg";
+    const owner = actor.id && game.users?.find(u => !u.isGM && u.character?.id === actor.id);
+    const name = actor.name || owner?.name || game.user?.name || "未知角色";
+    const identity = escapeReportText(owner?.name && owner.name !== name ? `${name} · ${owner.name}` : name);
+    const avatar = escapeReportText(actor.img || "icons/svg/mystery-man.svg");
+    const title = escapeReportText(`${label}鉴定`);
 
     const chatContent = `
-      <div class="limbus-check-card ${resultClass}">
+      <div class="limbus-check-card check-solo ${resultClass}">
         <div class="check-card-header">
-          <img class="check-actor-avatar" src="${actorImg}" alt="${actor.name}">
+          <img class="check-actor-avatar" src="${avatar}" alt="">
           <div class="check-actor-info">
-            <div class="check-title">${label}鉴定结果</div>
-            <div class="check-player">${playerName}</div>
+            <div class="check-title" title="${title}">${title}</div>
+            <div class="check-player" title="${identity}">${identity}</div>
           </div>
         </div>
-        <div class="check-gold-divider"></div>
         <div class="check-difficulty-text">
-          难度等级 <span class="check-difficulty-num">${difficulty}</span>
+          难度 <span class="check-difficulty-num">${escapeReportText(difficulty)}</span>
         </div>
         <div class="check-result-text">${resultText}</div>
-        <div class="check-coins-label">骰掷结果</div>
-        <div class="check-coin-row">${coinRowHtml}</div>
-        <div class="check-gold-divider"></div>
+        <div class="check-coins-label" title="正面数大于难度才算成功">正面 <b>${headCount}</b> / ${coins.length}</div>
+        ${coinRows}
       </div>`;
 
     await ChatMessage.create({

@@ -106,3 +106,38 @@ test("属性鉴定只同步映射后的 d2，动画失败仍发送原始点数",
   assert.match(messages[1], /result-success/);
   assert.match(messages[1], /50 < 51/);
 });
+
+test("单人属性鉴定按原顺序均分硬币，正面数等于难度仍失败", async t => {
+  const previous = { game: globalThis.game, Roll: globalThis.Roll, CONST: globalThis.CONST, ChatMessage: globalThis.ChatMessage };
+  t.after(() => Object.assign(globalThis, previous));
+  const actor = { id: "actor", name: "甲<&", img: 'a"b.webp', system: { sanity: { value: 0 } } };
+  const values = [49, 50, 61, 2, 7, 92, 59, 87, 41];
+  const messages = [];
+  globalThis.game = { users: [{ character: actor, name: "小李" }] };
+  globalThis.CONST = {};
+  globalThis.Roll = class {
+    async evaluate() { this.terms = [{ results: values.map(result => ({ result })) }]; }
+  };
+  globalThis.ChatMessage = {
+    getSpeaker: ({ actor }) => ({ actor: actor.id }),
+    create: data => messages.push(data),
+  };
+  const observation = { actorId: "npc", target: "a" };
+  await AttributeCheckDialog._executeRoll(actor, "感知", 7, 4, 2, observation);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].flags, undefined);
+  const html = messages[0].content;
+  assert.match(html, /感知鉴定[\s\S]+甲&lt;&amp; · 小李/);
+  assert.match(html, /src="a&quot;b.webp"/);
+  assert.match(html, /check-difficulty-num">4<[\s\S]+>失败<[\s\S]+正面 <b>4<\/b> \/ 9/);
+  const rows = [...html.matchAll(/class="check-coin-row">(.+?)<\/div>/g)];
+  assert.deepEqual(rows.map(row => row[1].match(/<img /g).length), [5, 4]);
+  assert.deepEqual([...html.matchAll(/title="(\d+) [<≥]/g)].map(match => Number(match[1])), values);
+
+  game.users[0].name = actor.name;
+  await AttributeCheckDialog._executeRoll(actor, "感知", 7, 3, 2, observation);
+  assert.equal(messages.length, 2);
+  assert.doesNotMatch(messages[1].content, /甲&lt;&amp; ·/);
+  assert.match(messages[1].content, />成功</);
+  assert.deepEqual(messages[1].flags.limbusCompany_FVTT.npcCheck, { ...observation, heads: 4, difficulty: 3 });
+});
