@@ -21,7 +21,9 @@ const ONLINE_URL = "https://yanzhian.github.io/limbusCompany_FVTT/";
 
 /** 打开随系统分发的规则书 */
 export function openRulebook() {
-  window.open(LOCAL_PATH, "_blank", "noopener");
+  const route = globalThis.foundry?.utils?.getRoute?.(LOCAL_PATH) ?? LOCAL_PATH;
+  const version = globalThis.game?.system?.version;
+  window.open(version ? `${route}?v=${encodeURIComponent(version)}` : route, "_blank", "noopener");
 }
 
 /** 打开在线版 */
