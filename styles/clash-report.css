@@ -1,0 +1,293 @@
+/* 新建的对抗聊天卡。尺寸取消息内容宽度，独立聊天窗口和侧栏共用。 */
+.limbus-clash-card.lc-report {
+  --edge: #81542b;
+  --rule: #53371f;
+  --paper: #f2d3a8;
+  --gold: #f5c452;
+  --tint: #281d13;
+  --body: #120e0a;
+  --cap: linear-gradient(105deg,#3c2917,#231a11 79%);
+  --cut: polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));
+  position: relative;
+  container-type: inline-size;
+  isolation: isolate;
+  background: var(--edge);
+  clip-path: var(--cut);
+  border: none;
+  border-radius: 0;
+  padding: 1px;
+  font: 500 13px/1.44 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-shadow: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    background: linear-gradient(117deg,var(--tint),var(--body) 72%);
+    clip-path: var(--cut);
+    z-index: -1;
+  }
+  &[data-clash-type="take"] {
+    --edge: #8c3029;
+    --rule: #612522;
+    --tint: #2f0c0e;
+    --body: #1b0608;
+    --cap: linear-gradient(105deg,#4e1919,#2f0c0d);
+    .cr-cap i { color: #ff6458; }
+    .cr-good { color: #eba79a; }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  img { display: block; max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+  i { flex: none; margin: 0; }
+  .cr-cap, .cr-cap strong, .cr-status, .cr-pair, .cr-target, .cr-person, .cr-lock,
+  .cr-move, .cr-meta, .cr-outcome, .cr-actor, .cr-life, .cr-hp, .cr-raw, .cr-raw > span,
+  summary, button { display: flex; align-items: center; gap: 6px; }
+  .cr-sword, .cr-duel {
+    width: 1.1em;
+    height: 1.1em;
+    background-color: currentColor;
+    mask: center / contain no-repeat url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='1.85' stroke-linejoin='round' stroke-linecap='round'><path d='M22 2l-5 1-11 12 3 3L21 7zM12 20l-8-8m3 5-5 5'/></svg>");
+  }
+  .cr-duel {
+    mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='1.85' stroke-linejoin='round' stroke-linecap='round'><path d='M22 2l-5 1-11 12 3 3L21 7zM12 20l-8-8m3 5-5 5M2 2l5 1 11 12-3 3L3 7zM12 20l8-8m-3 5 5 5'/></svg>");
+  }
+  .cr-cap {
+    justify-content: space-between;
+    align-items: stretch;
+    background: var(--cap);
+    min-height: 37px;
+    border-bottom: 1px solid var(--rule);
+    clip-path: polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%);
+    strong { padding: 4px 0 4px 13px; font-size: 15px; color: #ffe4b8; font-weight: 800; letter-spacing: .035em; }
+    i { color: #eab162; font-size: 16px; }
+  }
+  .cr-status {
+    flex: none;
+    font-size: 11.5px;
+    font-weight: 650;
+    padding: 0 13px 0 20px;
+    background: linear-gradient(109deg,transparent 8px,var(--edge) 8px 9px,transparent 9px 12px,#08070555 12px);
+  }
+  .cr-wait { color: var(--gold); }
+  .cr-wait::before { content: ""; width: 6px; height: 6px; background: currentColor; transform: rotate(45deg); box-shadow: 0 0 8px #ffbd3560; }
+  .cr-good { color: #afcf91; }
+  .cr-red, .cr-down { color: #ff8678; }
+  .cr-blue { color: #89c9ec; }
+  .cr-name, .cr-skill-name, .cr-side .cr-formula {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+
+  /* 发起、应战和单方面攻击 */
+  .cr-pair { padding: 10px 13px 9px; justify-content: space-between; }
+  .cr-target { color: #bd9f7a; min-width: 0; }
+  .cr-person { min-width: 0; font-size: 14px; font-weight: 700; color: var(--paper); }
+  .cr-avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; border: 1px solid #b0884b; object-fit: cover; background: #150e09; }
+  .cr-arrow {
+    position: relative;
+    height: 1px;
+    flex: 1;
+    min-width: 12px;
+    max-width: 68px;
+    margin-inline: 3px;
+    background: linear-gradient(to right,transparent,#a47a43);
+    &::after {
+      content: ""; position: absolute; right: -1px; top: -3px;
+      width: 7px; height: 7px; transform: rotate(45deg);
+      border: solid #b88a49; border-width: 1px 1px 0 0;
+    }
+  }
+  .cr-lock { color: #d6a36b; flex: none; gap: 3px; font-size: 11.5px; }
+  .cr-move { gap: 10px; margin: 0 13px; min-height: 65px; padding-block: 9px 10px; border-top: 1px solid var(--rule); }
+  .cr-info { min-width: 0; flex: 1; }
+  .cr-info b { display: block; font-size: 15.5px; font-weight: 800; color: #f6d5a4; line-height: 1.3; }
+  .cr-meta { flex-wrap: wrap; gap: 5px; font-size: 12px; color: #cfac7b; margin-top: 5px; }
+  .cr-cat { width: 16px; height: 16px; object-fit: contain; filter: brightness(1.4); }
+  .cr-formula { color: #f4be62; font: 700 14px/1.13 Arial,sans-serif; letter-spacing: .03em; }
+  .cr-meta .cr-formula { border-left: 1px solid #6e4e2d; padding-left: 8px; }
+  .cr-total { padding-left: 9px; border-left: 1px solid var(--rule); color: #c99870; font-size: 11px; text-align: right; }
+  .cr-total b { display: block; font: 800 27px/1.1 Arial,sans-serif; color: #ff6458; }
+
+  /* 技能框有透明留白，底图只覆盖框的内七边形，火焰等外沿装饰单独叠放。 */
+  .cr-art {
+    width: 48px; height: 48px; display: block; flex: none; position: relative;
+    img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .cr-skill { object-fit: cover; background: #100c07; }
+    &.cr-plain .cr-skill { clip-path: polygon(25% 0,75% 0,100% 38%,90% 80%,50% 100%,10% 80%,0 38%); }
+    &.cr-framed .cr-skill {
+      inset: 14% 10% 6%; width: 80%; height: 80%;
+      clip-path: polygon(27% 2%,73% 2%,99% 37%,89% 79%,50% 98%,11% 79%,1% 37%);
+    }
+    &.cr-framed .cr-frame { inset: -14.5% auto auto -19.5%; width: 137%; height: 137%; }
+    &.cr-ego .cr-skill { inset: 8%; width: 84%; height: 84%; clip-path: circle(50%); }
+  }
+
+  /* 双方与中间 VS 均用同一组行高。大数字在上，骰式在下。 */
+  .cr-arena {
+    --art: clamp(62px,26cqw,86px);
+    --score: clamp(36px,15.4cqw,50px);
+    --rows: 17px calc(var(--art) + 14px) 16px calc(var(--score) + 6px) 15px;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 32px minmax(0,1fr);
+    background: linear-gradient(101deg,#4a1d1430 49.8%,#c187361f 50%,#8c602908 50.3%);
+    border-bottom: 1px solid var(--rule);
+    padding: 9px 6px 10px;
+    &.cr-reverse { background: linear-gradient(101deg,#8c602908 49.7%,#c187361f 50%,#4a1d1430 50.2%); }
+  }
+  .cr-side, .cr-vs {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: var(--rows);
+    place-items: center;
+    min-width: 0;
+  }
+  .cr-actor { color: #c7a988; font-size: 12px; font-weight: 550; gap: 4px; max-width: 100%; }
+  .cr-actor i { color: #fbc356; }
+  .cr-side .cr-art { width: var(--art); height: var(--art); margin-top: 7px; filter: drop-shadow(0 3px 4px #000a); }
+  .cr-skill-name { font-size: 12px; color: #c6a580; line-height: 1.3; font-weight: 550; }
+  .cr-side .cr-formula { color: #c09c71; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+  .cr-sum { white-space: nowrap; color: #ef7461; font: 900 var(--score)/1 Arial,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+  .cr-sum.cr-long { font-size: calc(var(--score) * .76); }
+  .cr-win .cr-actor { color: #e5c28c; }
+  .cr-win .cr-sum { color: #ffdf99; text-shadow: 0 0 16px #f4b62a44; }
+  .cr-vs span { grid-row: 2; margin-top: 7px; font: italic 900 21px/1 Arial,sans-serif; color: #c49154; }
+  .cr-vs b { grid-row: 4; font: 500 calc(var(--score)*.65)/1 Arial,sans-serif; color: #cca36f; }
+  .cr-outcomes { padding: 6px 13px 7px; }
+  .cr-outcome { min-height: 27px; font-size: 12.5px; line-height: 1.3; }
+  .cr-outcome i { color: #ba905e; }
+  .cr-outcome b { min-width: 0; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cr-outcome strong { flex: none; white-space: nowrap; color: #ff6a58; font: bold 18px Arial; margin-left: auto; }
+  .cr-outcome small { flex: none; max-width: 46%; font-size: 11.5px; color: #c6a67c; }
+  .cr-outcome.cr-blue :is(strong,i) { color: inherit; }
+  .cr-outcome + .cr-outcome strong { font-size: 15px; }
+
+  /* 操作区和记录 */
+  button {
+    justify-content: center;
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    min-height: 0;
+    height: 32px;
+    margin: 0;
+    padding: 0 4px;
+    color: #ffe4b8;
+    font: 750 13px/1 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+    letter-spacing: .04em;
+    border: 1px solid #ac7a3a;
+    background: linear-gradient(#694427,#4f3019);
+    box-shadow: inset 0 0 0 2px #27190f77;
+    cursor: pointer;
+    text-shadow: none;
+    &:hover, &:focus-visible { background: #794f2c; color: #ffe5ac; outline: 1px solid #dbaa63; outline-offset: -1px; }
+    &:active { transform: translateY(1px); }
+  }
+  .cr-actions { display: flex; margin: 1px 13px 11px; gap: 8px; justify-content: center; color: #d5ad80; }
+  .clash-btn-take { background: linear-gradient(#702820,#531a17); border-color: #a94c41; color: #ffcfb3; }
+  .clash-btn-redo, .cr-view { font-size: 12.5px; color: #d7b98a; background: #201710; border-color: #755330; }
+  .clash-btn-redo:not(:only-child) { flex: 0 0 35%; }
+  &:not(.cr-gm) .clash-btn-redo, &:not(.cr-gm) .cr-actions:has(> .clash-btn-redo:only-child) { display: none; }
+  &.cr-busy .cr-actions { pointer-events: none; opacity: .6; }
+  .cr-tabs { display: flex; }
+  .cr-fold, .cr-inspect { background: #0806034f; border-top: 1px solid var(--rule); }
+  .cr-tabs button {
+    height: 33px;
+    position: relative;
+    font-size: 12px;
+    letter-spacing: 0;
+    font-weight: 600;
+    gap: 5px;
+    color: #f0c994;
+    border-radius: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    &:not(:first-child)::before { content: ""; position: absolute; left: 0; width: 1px; height: 13px; background: var(--rule); }
+    b { font: 700 12px Arial; color: #dda747; }
+    &[aria-expanded=true] { color: var(--gold); background: #b3833119; box-shadow: inset 0 -2px 0 #daad51; }
+  }
+  details { margin: 0; border: 0; padding: 0; }
+  summary { list-style: none; min-height: 33px; font-weight: 600; font-size: 12px; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary::marker { content: ""; }
+  .cr-tabs i, summary i { font-size: 11px; color: #eab162; transition: transform .16s; }
+  button[aria-expanded=true] i, details[open] > summary i { transform: rotate(180deg); }
+  .cr-tabs button:hover, summary:hover { background: #9c713717; }
+  .cr-fold > summary { padding: 0 13px; justify-content: space-between; color: #f0c994; }
+  .cr-fold > summary span:first-child::before {
+    content: ""; display: inline-block; margin: 0 7px 2px 0;
+    width: 6px; height: 6px; border: 1px solid #eab162; transform: rotate(45deg);
+  }
+  .cr-fold > summary span + span { color: #bb9d79; font-size: 11.5px; }
+  .cr-panel, .cr-details {
+    padding: 4px 12px 8px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    border-top: 1px solid var(--rule);
+    max-height: min(400px,52dvh);
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #886039 #19110c;
+  }
+  .cr-panel:not(.cr-open) { display: none; }
+  .cr-grid { display: grid; grid-template-columns: 1fr 60px 1fr; text-align: center; align-items: center; min-height: 24px; }
+  .cr-grid:first-child { background: #90602820; margin: 6px 0 2px; color: #e3b876; }
+  .cr-grid > span { color: #b69873; font-size: 11.5px; }
+  .cr-phase > summary {
+    position: sticky; top: -4px; z-index: 1; background: #130f0a;
+    gap: 8px; font-size: 13px; font-weight: 700;
+    small { font-size: 11.5px; font-weight: 500; color: #bfa079; }
+    i { margin-left: auto; }
+  }
+  .cr-phase[open] > summary, .cr-phase > summary:hover { color: var(--gold); }
+  .cr-log { padding: 7px 8px 8px 9px; background: #140f0a; }
+  .cr-log small { color: #d4a46c; font-size: 11.5px; }
+  .cr-log > div, .cr-entry { display: flex; align-items: baseline; gap: 7px; color: #e5caa5; }
+  .cr-log > div + div { margin-top: 5px; }
+  .cr-log > div > span { flex: none; min-width: 2ch; white-space: nowrap; color: #b49069; font: 11px Arial; }
+  .cr-entry { padding-block: 7px; }
+  .cr-entry > span { flex: none; max-width: 42%; color: #e2ae54; font-weight: 650; font-size: 12px; }
+  .cr-note { font-size: 12px; margin: 6px 0; }
+  & > .cr-note { margin: 2px 13px 10px; }
+  .cr-log + .cr-log, .cr-phase + .cr-phase, .cr-entry + .cr-entry, .cr-grid + .cr-note { border-top: 1px solid #8c6d4436; }
+
+  /* 承受结算：体力、护盾、损失和混乱阈值。 */
+  .cr-life { justify-content: space-between; gap: 10px; padding: 13px 13px 5px; }
+  .cr-life .cr-avatar { width: 40px; height: 40px; border-color: #b97047; }
+  .cr-life .cr-person { font-size: 15px; gap: 9px; }
+  .cr-life > span + span { color: #dc9a88; font-size: 12px; flex: none; }
+  .cr-life b { color: #ff6455; font: 800 25px/1 Arial; }
+  .cr-hp { justify-content: space-between; margin: 5px 13px 7px; font: 600 16px Arial,sans-serif; }
+  .cr-hp .cr-arrow { max-width: none; }
+  .cr-hp b { color: #ff6458; font-size: 20px; }
+  .cr-hp small { font-size: 12px; color: #bf9280; }
+  .cr-hp .cr-blue { font-size: 14px; margin-left: 3px; }
+  .cr-bar { position: relative; height: 11px; margin: 0 13px 11px; background: #12090a; border: 1px solid #64322b; overflow: hidden; }
+  .cr-bar > * { position: absolute; inset: 0 auto 0 0; }
+  .cr-bar span { background: repeating-linear-gradient(48deg,#532124 0 4px,#9d4239 4px 8px); }
+  .cr-bar b { background: linear-gradient(90deg,#8f2625,#df4e35); }
+  .cr-bar i { width: 1px; background: #e4ba82; }
+  .cr-bar i.cr-spent { background: #8e756a; }
+  .cr-raw { margin: 0 13px 11px; flex-wrap: wrap; gap: 9px; font-size: 12px; color: #dfb5a6; }
+  .cr-raw > span { gap: 3px; font-weight: 600; }
+  .cr-raw > span:not(.cr-blue) b { color: #ff9f89; }
+
+  @container (max-width: 285px) {
+    .cr-person { font-size: 13px; gap: 4px; }
+    .cr-avatar { width: 28px; height: 28px; }
+    .cr-pair { padding-inline: 9px; gap: 4px; }
+    .cr-move, .cr-raw, .cr-actions { margin-inline: 9px; gap: 6px; }
+    .cr-move .cr-art { width: 42px; height: 42px; }
+    .cr-info b { font-size: 14px; }
+    .cr-raw, .cr-lock { font-size: 11.5px; }
+    .cr-outcomes { padding-inline: 9px; }
+    .cr-tabs button { gap: 3px; padding: 0 2px; }
+  }
+}

@@ -1,5 +1,6 @@
 import { confirmAction, showSystemDialog } from "./system-dialog.mjs";
 import { requestClashBonus } from "./clash-prompt.mjs";
+import { attackReport, groupTriggers, requestReport, skillEffects, takeReport } from "./clash-report.mjs";
 import { panicReport } from "./chat-report.mjs";
 import { isPrimaryGM } from "./foundry-compat.mjs";
 import { sameLevel, onViewedLevel } from "./scene-level.mjs";
@@ -2717,7 +2718,7 @@ export class ClashManager {
         await actor.checkAndTriggerChaos(newHp, oldHp, { silent: true, source: "bleed" });
       }
       ClashManager._recordTake(actor, {
-        damage: 0, oldHp, finalHp: newHp, maxHp: actor.system?.hp?.max ?? 1,
+        damage: 0, oldHp, finalHp: newHp, maxHp: actor.system?.hp?.max ?? 1, bleed: oldHp - newHp,
       }, {
         extraRows: [{ k: "流血发作", v: `受到 <b>${oldHp - newHp}</b> 点固定伤害` }],
       });
@@ -2726,34 +2727,9 @@ export class ClashManager {
 
   static _effectDesc(item) {
     const sys = item?.system ?? {};
-    const manualDesc = sys.effectDesc ?? "";
-
-    const actLines = [];
-    if (Array.isArray(sys.activities)) {
-      for (const act of sys.activities) {
-        if (!act.trigger) continue;
-        const effStr = ClashManager._actStr(act);
-        if (effStr) actLines.push(`[${act.trigger}] ${effStr}`);
-      }
-    }
-
-    // 无任何描述：返回空字符串
-    if (!manualDesc && !actLines.length) return "";
-
-    // 手写描述直接显示；Activity 自动描述折叠隐藏
-    const manualHtml = manualDesc
-      ? `<div style="color:#9A8462;">${manualDesc}</div>`
-      : "";
-    const actHtml = actLines.length
-      ? `<details style="margin-top:2px;">
-           <summary style="cursor:pointer;color:#6A7A5A;font-size:.75rem;list-style:none;">
-             ▸ 技能效果详情
-           </summary>
-           ${actLines.map(l => `<div style="color:#6A7A5A;padding-left:6px;">${l}</div>`).join("")}
-         </details>`
-      : "";
-
-    return manualHtml + actHtml;
+    const activities = (Array.isArray(sys.activities) ? sys.activities : []).filter(act => act.trigger)
+      .map(act => ({ trigger: act.trigger, text: ClashManager._actAllStr(act).join("，") }));
+    return skillEffects(sys.effectDesc, activities);
   }
 
   static _actStr(act) {
@@ -2884,23 +2860,31 @@ export class ClashManager {
       </div>`;
   }
 
-  static _skillRow(item) {
-    const sys      = item?.system ?? {};
-    const catIcon  = ClashManager._catIcon(sys.category);
-    const catLabel = ClashManager._catLabel(sys.category);
-    const sinColor = ClashManager._sinColor(sys.sinType);
-    const formula  = sys.diceFormula ?? "1d4";
-    return `
-      <div style="display:flex;align-items:center;gap:12px;margin:8px 0;">
-        <img src="${item.img}" style="width:50px;height:50px;object-fit:cover;border:2px solid ${sinColor};flex-shrink:0;" alt="${item.name}">
-        <div>
-          <div style="font-size:16px;font-weight:bold;color:#E8C9A2;">${item.name}</div>
-          <div style="display:flex;align-items:center;gap:6px;margin-top:3px;">
-            ${catIcon ? `<img src="${catIcon}" style="width:16px;height:16px;" alt="${catLabel}">` : ""}
-            <span style="font-size:16px;color:#EBBD68;">${formula.toUpperCase()}</span>
-          </div>
-        </div>
-      </div>`;
+  static _reportSkill(item, formula, flags = {}) {
+    const sys = item?.system ?? {};
+    const category = sys.category ?? flags.category;
+    return {
+      name: item?.name ?? flags.itemName ?? "技能",
+      img: item?.img ?? flags.itemImg,
+      frame: item ? ClashManager._skillFrameIcon(item) : flags.skillFrame
+        ?? (flags.sinType ? ClashManager._skillFrameIcon({ system: flags }) : ""),
+      category: ClashManager._catLabel(category),
+      categoryIcon: ClashManager._catIcon(category),
+      formula: String(formula ?? flags.formula ?? sys.diceFormula ?? "1d4").toUpperCase(),
+    };
+  }
+
+  // 定向发起卡保留判定消息的引用。未指定目标时仍可由多名角色分别回应。
+  static async _linkReport(id, result) {
+    if (!id || !result?.id) return;
+    const msg = game.messages?.get(id);
+    const flags = msg?.flags?.limbusCompany_FVTT;
+    if (flags?.type !== "clash-initiate" || !flags.targetActorId || !flags.report || flags.resultId) return;
+    try {
+      await ClashManager._safeDocUpdate(msg, { "flags.limbusCompany_FVTT.resultId": result.id });
+    } catch (error) {
+      console.warn("对抗发起卡无法关联判定消息", error);
+    }
   }
 
   /** 发起和应战共用确认、E.G.O 预览与扣费。取消时不消耗资源。 */
@@ -3009,39 +2993,20 @@ export class ClashManager {
   static async _sendInitiateMsg(actor, item, roll, formula, slotIndex, targetActorId = "") {
     const sys        = item.system ?? {};
     const effectDesc = ClashManager._effectDesc(item);
-    const targetName = targetActorId ? (game.actors.get(targetActorId)?.name ?? "") : "";
-    // 【无法拼点】：被锁定的目标只能【承受】——不渲染【对抗】按钮，也不问【援护防御】
-    const noClash    = !!sys.noClash;
-
-    const content = `
-      <div class="limbus-clash-card" data-clash-type="initiate">
-        ${ClashManager._chatHeader(actor, "发起对抗")}
-        ${ClashManager._goldDivider()}
-        ${ClashManager._skillRow(item)}
-        ${targetName ? `<div style="font-size:.78rem;color:#B43822;margin-top:6px;">
-          ⊘ 已指定目标：<strong>${targetName}</strong>（其他角色无法对抗/承受）
-        </div>` : ""}
-        ${noClash ? `<div style="font-size:.78rem;color:#B43822;margin-top:6px;">
-          ⊘ 本技能【无法拼点】：只能承受，守备技能与【援护防御】均不可对抗
-        </div>` : ""}
-        <div class="clash-action-row" style="display:flex;gap:8px;margin-top:8px;margin-bottom:4px;">
-          ${noClash ? "" : `<button class="clash-btn-clash"
-                  style="width:50px;height:30px;background:#5F3E22;color:#E8C9A2;
-                         cursor:pointer;font-size:.85rem;border-radius:2px;">对抗</button>`}
-          <button class="clash-btn-take"
-                  style="width:50px;height:30px;background:#B84444;color:#fff;
-                         border:none;cursor:pointer;font-size:.85rem;border-radius:2px;">承受</button>
-        </div>
-        ${ClashManager._goldDivider()}
-        ${effectDesc ? `<div style="font-size:.8rem;line-height:1.5;">${effectDesc}</div>` : ""}
-      </div>`;
-// border:1px solid #C9A84C;
+    const noClash = !!sys.noClash;
+    const skill = ClashManager._reportSkill(item, formula);
+    const content = requestReport({
+      actor, target: targetActorId ? game.actors.get(targetActorId) : null, locked: !!targetActorId,
+      skill, effects: effectDesc, noClash,
+    });
     const msg = await ClashManager._safeChatCreate({
       speaker: ChatMessage.getSpeaker({ actor }),
       content,
       flags: {
         limbusCompany_FVTT: {
           type:        "clash-initiate",
+          report:      true,
+          skillFrame:  skill.frame,
           attackerId:  actor.id,
           itemId:      item.id,
           itemUuid:    item.uuid ?? "",
@@ -3525,22 +3490,11 @@ export class ClashManager {
     }
 
     const sys        = defItem.system ?? {};
-    const effectDesc = ClashManager._effectDesc(defItem);
-
-    // 进行对抗聊天框（对抗按钮置灰，无承受按钮）
-    const responseContent = `
-      <div class="limbus-clash-card" data-clash-type="response">
-        ${ClashManager._chatHeader(defActor, "进行对抗")}
-        ${ClashManager._goldDivider()}
-        ${ClashManager._skillRow(defItem)}
-        <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:4px;">
-          <button disabled style="width:50px;height:30px;background:#3A3028;color:#6A5A48;
-                                  border:1px solid #4A3820;font-size:.85rem;cursor:not-allowed;
-                                  border-radius:2px;">对抗</button>
-        </div>
-        ${ClashManager._goldDivider()}
-        ${effectDesc ? `<div style="font-size:.8rem;line-height:1.5;">${effectDesc}</div>` : ""}
-      </div>`;
+    const atkActor = game.actors.get(initFlags.attackerId);
+    const responseContent = requestReport({
+      actor: defActor, target: atkActor, response: true,
+      skill: ClashManager._reportSkill(defItem, defFormula), effects: ClashManager._effectDesc(defItem),
+    });
 
     await ClashManager._safeChatCreate({
       speaker: ChatMessage.getSpeaker({ actor: defActor }),
@@ -3559,10 +3513,6 @@ export class ClashManager {
         },
       },
     });
-
-    // 拼点结算所需的攻击方角色（提前获取，供 [使用时] 触发使用）
-    const atkActor = game.actors.get(initFlags.attackerId);
-
 
     // 拼点结算
     const defCategory = sys.category ?? "";
@@ -3636,6 +3586,7 @@ export class ClashManager {
         initFlags.itemUuid = swapped.uuid;
         initFlags.itemName = swapped.name;
         initFlags.itemImg  = swapped.img;
+        initFlags.skillFrame = ClashManager._skillFrameIcon(swapped);
       }
       _actMsgs.push({ trigger: "技能转换", itemName: swapped.name,
         msgs: [`本骰改由【${swapped.name}】结算（图标与骰式一并替换）`] });
@@ -3837,7 +3788,8 @@ export class ClashManager {
       await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
-      await ClashManager._resolveDirectCounter(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide, shots);
+      const result = await ClashManager._resolveDirectCounter(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide, shots);
+      await ClashManager._linkReport(initMsgId, result);
       // 结算过程中的零散承受（追击、追加伤害、引爆…）排在结算卡**之后**发，
       // 否则聊天里会先冒出两张【承受结算】、再出【反击】，读起来是倒的
       await ClashManager._flushExtraDmg();
@@ -3855,7 +3807,8 @@ export class ClashManager {
       await ClashManager._restoreAllItemMods(atkItem, defItem, ..._swappedOut);
       await ClashManager.restoreItemSnaps(_statSnap);
       ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
-      await ClashManager._resolveDirectBlock(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide.atk, shots.atk);
+      const result = await ClashManager._resolveDirectBlock(atkActor, defActor, effectiveInitFlags, defItem, defFinalRoll, defFinalFormula, _actMsgs, totalFxId, noDamageBySide.atk, shots.atk);
+      await ClashManager._linkReport(initMsgId, result);
       await ClashManager._flushExtraDmg();
       await ClashManager._flushTakeAgg();
       await ClashManager._flushPanicAgg();
@@ -3937,7 +3890,7 @@ export class ClashManager {
 
     // ── [拼点胜利/失败] / [命中时] / [暴击命中时] / [受到伤害时] ────────
     const { atkWins, dodgeWin, breatheCrit } = resolution;
-    // 【不可摧毁】反击暂存，稍后在 _sendResolveMsg 后触发
+    // 【不可摧毁】反击在发卡前计算，跟主伤害一起展示并结算。
     let _unbreakableCounterArgs = null;
     {
       if (atkWins) {
@@ -4028,9 +3981,10 @@ export class ClashManager {
       : null;
 
     ClashManager._armReactionCheck({ lastSkillUuid: atkItem?.uuid ?? null, attacker: atkActor, defender: defActor });
-    await ClashManager._sendResolveMsg(
+    const result = await ClashManager._sendResolveMsg(
       resolution, finalInitFlags, defActor, defItem, defFormula, sanityNotes, _actMsgs, _takeEffectRows,
       _ubCounter, shots);
+    await ClashManager._linkReport(initMsgId, result);
     // 结算过程中的零散承受排在【拼点对抗】之后
     await ClashManager._flushExtraDmg();
     await ClashManager._flushTakeAgg();
@@ -4447,7 +4401,7 @@ export class ClashManager {
       }
     }
 
-    // 结算表：左=攻方 中=项目 右=守方，由 _buildScoreTable 渲染
+    // 保留双方的原始骰值、等级修正、连击与实得点数供战报展开。
     const scoreRows = {
       atkLv: atkSideLv, defLv: defSideLv,
       atkRoll: atkTotal, defRoll: defTotal,
@@ -4468,51 +4422,6 @@ export class ClashManager {
 
   /* ─── 阶段五c：拼点结算聊天框 ──────────────────────────────────────────── */
 
-  /**
-   * 拼点结算表：左=攻方数值　中=项目　右=守方数值。
-   * 不列「总和」——上面「拼点结算」那两个大数字就是总和，重复一次没意义。
-   * 带 + 的数值蓝色、带 − 的红色，0 与无符号项保持常规色。
-   * 旧版是一段「6D4+13=25 +BUFF(+6)+等级差(+1)=32」的连排公式，
-   * 两边要对着读才知道差在哪；拆成三栏后同一项目左右并排，一眼看得出。
-   */
-  /** 把「受到 96 点伤害」里的数字标红——结论行里最该被一眼看到的就是它 */
-  static _hlDamage(text) {
-    return String(text).replace(/受到\s*(\d+)\s*点/g,
-      '受到 <span style="color:#E84444;font-weight:bold;">$1</span> 点');
-  }
-
-  static _buildScoreTable(r) {
-    if (!r) return "";
-    const sign = (v) => {
-      const n = Number(v) || 0;
-      if (n > 0) return `<span style="color:#7FB6D6;">+${n}</span>`;
-      if (n < 0) return `<span style="color:#E84444;">${n}</span>`;
-      return `<span style="color:#6A5A48;">0</span>`;
-    };
-    const plain = (v) => `<span style="color:#E8C9A2;">${v}</span>`;
-
-    const row = (label, left, right) => `
-      <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;
-                  gap:10px;padding:2px 0;">
-        <div style="text-align:right;font-variant-numeric:tabular-nums;">${left}</div>
-        <div style="color:#9A8462;font-size:.72rem;min-width:34px;text-align:center;">${label}</div>
-        <div style="text-align:left;font-variant-numeric:tabular-nums;">${right}</div>
-      </div>`;
-
-    return `
-      <div style="margin:6px 0;font-size:.86rem;">
-        ${row("等级", plain(r.atkLv),   plain(r.defLv))}
-        ${row("骰掷", plain(r.atkRoll), plain(r.defRoll))}
-        ${row("等差", sign(r.atkLvBonus), sign(r.defLvBonus))}
-        ${row("加成", sign(r.atkMod),     sign(r.defMod))}
-        ${r.comboBonus
-            ? row("连击",
-                r.comboSide === "atk" ? sign(r.comboBonus) : "",
-                r.comboSide === "def" ? sign(r.comboBonus) : "")
-            : ""}
-      </div>`;
-  }
-
   static async _sendResolveMsg(res, initFlags, defActor, defItem, defFormula, sanityNotes = [], actMsgs = [], takeEffects = [], ubCounter = null, shots = {}) {
     const {
       atkWins, atkTotal, defTotal,
@@ -4531,21 +4440,10 @@ export class ClashManager {
     const _extraDmg         = ClashManager._takeExtraDmg();
     const noTake            = (res.noDamage || isDodgeWin || isClashBlockWin) && ubDmg <= 0 && !_extraDmg;
 
-    const atkTotalStyle = atkWins
-      ? "font-size:2rem;font-weight:bold;color:#E8C9A2;"
-      : "font-size:2rem;font-weight:bold;color:#B84444;";
-    const defTotalStyle = !atkWins
-      ? "font-size:2rem;font-weight:bold;color:#E8C9A2;"
-      : "font-size:2rem;font-weight:bold;color:#B84444;";
-    // 闪避平局时两边点数相等，显示 "=" 但结果是守方躲开
-    const cmp = atkTotal === defTotal ? "=" : (atkTotal > defTotal ? ">" : "<");
-
-    const resolveTitle = isClashCounterWin ? "⚔️ 强化反击"
+    const resolveTitle = isClashCounterWin ? "强化反击"
                        : isDodgeWin        ? "闪避成功"
                        : isClashBlockWin   ? "格挡成功"
                        : "拼点对抗";
-
-
 
     // 容量扩散信息：谁打出伤害就带谁的攻击容量。
     // 攻击方获胜 → 用攻击技能；反击/可拼点反击获胜 → 用守备技能（守备技能同样有攻击容量）。
@@ -4575,94 +4473,22 @@ export class ClashManager {
     // 防守成功（无伤害）时卡上没有【结算结果】按钮，攒下的流血没人来发，当场公示
     const _bleedResolve = ClashManager._takeBleedBuf();
 
-    // 结算结果：直接扣血，不需要人再选一次 Token（handleApplyDamage 本来就优先用
-    // flags 里的目标 id）。重新骰掷仅 GM 可见——玩家能随意重摇结果，规则就没意义了。
-    const isGM = game.user?.isGM ?? false;
-    const takeSection = noTake
-        ? `<div style="padding:4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-             <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">${res.noDamage ? "本骰不造成伤害" : "✓ 防守成功，无伤害"}</span>
-             ${isGM ? `<button class="clash-btn-redo lc-btn dim"
-                       style="margin-left:auto;height:30px;padding:0 14px;background:#241B12;color:#9A8462;
-                              border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
-           </div>`
-        : `<div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-             <button class="clash-btn-settle lc-btn primary"
-                     data-target-actor-id="${loser?.id ?? ""}"
-                     data-damage="${finalDamage}"
-                     style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
-                            border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
-               结算结果
-             </button>
-             ${isGM ? `<button class="clash-btn-redo lc-btn dim"
-                       style="height:30px;padding:0 14px;background:#241B12;color:#9A8462;
-                              border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
-           </div>`;
-
-    // 【不可摧毁】反击：结论行下面接触发行 + 结算说明，伤害并入下面的【结算结果】
-    const ubBlock = !ubCounter ? "" : `
-        <div style="margin:8px 0 4px;font-size:.82rem;color:#E8C9A2;">
-          <strong>${ubCounter.itemName}</strong>（不可摧毁骰）触发，对
-          <strong>${ubCounter.targetActor?.name ?? "?"}</strong> 发起反击
-          ${ubCounter.breatheCrit ? `<span style="color:#FFD066;font-weight:bold;">　暴击！</span>` : ""}
-        </div>
-        <div style="font-size:.78rem;color:#9A8462;line-height:1.7;margin:0 0 4px;">
-          <div style="color:#C9A84C;">结算说明</div>
-          ${ubCounter.calcNotes.map(n => `<div>${ClashManager._hlDamage(n)}</div>`).join("")}
-        </div>`;
-
-    const content = `
-      <div class="limbus-clash-card" data-clash-type="resolve">
-        ${ClashManager._chatHeader(atkActor ?? { img: "", name: "?" }, resolveTitle)}
-        ${ClashManager._goldDivider()}
-        <div style="display:flex;align-items:flex-start;gap:12px;margin:8px 0;">
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${atkActor?.name ?? "?"}</div>
-            <img src="${atkItemImg ?? ""}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="">
-            <div style="font-size:12px;color:#E8C9A2;margin-top:4px;">${atkItemName ?? ""}</div>
-            <div style="font-size:11px;color:#EBBD68;">${atkFormula ?? ""}</div>
-          </div>
-          <div style="align-self:center;font-size:1.6rem;font-weight:bold;color:#C9A84C;padding:0 4px;">${isClashCounterWin ? "⚔️" : "VS"}</div>
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${defActor?.name ?? "?"}</div>
-            <img src="${defItemImg ?? ""}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="">
-            <div style="font-size:12px;color:#E8C9A2;margin-top:4px;">${defItemName ?? ""}</div>
-            <div style="font-size:11px;color:#EBBD68;">${defFormula ?? ""}</div>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        <div style="text-align:center;margin:8px 0;">
-          <div style="font-size:14px;color:#C9A84C;margin-bottom:6px;">拼点结算</div>
-          <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
-            <span style="${atkTotalStyle}">${atkTotal}</span>
-            <span style="font-size:1.5rem;color:#C9A84C;">${cmp}</span>
-            <span style="${defTotalStyle}">${defTotal}</span>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        ${ClashManager._buildScoreTable(res.scoreRows)}
-        ${ClashManager._buildDetailsFold(actMsgs)}
-        <div style="height:30px;"></div>
-        ${sanityNotes.length ? `
-        <div class="limbus-sanity-toggle-row"
-             style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:4px 0 0;user-select:none;">
-          <div style="flex:1;height:1px;background:linear-gradient(to right,transparent,#C9A84C);"></div>
-          <span class="limbus-sanity-toggle"
-                style="font-size:.72rem;color:#C9A84C;padding:0 4px;line-height:1;">▼ 理智</span>
-          <div style="flex:1;height:1px;background:linear-gradient(to left,transparent,#C9A84C);"></div>
-        </div>
-        <div class="limbus-sanity-section"
-             style="display:none;font-size:.8rem;line-height:1.8;padding:4px 6px;
-                    background:rgba(0,0,0,.25);border-radius:3px;margin-bottom:4px;">
-          ${sanityNotes.map(n => `<div>${n}</div>`).join("")}
-        </div>` : ""}
-        <div style="height:30px;"></div>
-        ${notes.length ? `
-        <div style="font-size:.8rem;color:#9A8462;line-height:1.7;margin:0 0 4px;">
-          ${notes.map(n => `<div>${ClashManager._hlDamage(n)}</div>`).join("")}
-        </div>` : ""}
-        ${ubBlock}
-        ${takeSection}
-      </div>`;
+    const outcomes = [];
+    if (!res.noDamage && !isDodgeWin && !isClashBlockWin) {
+      outcomes.push({ name: loser?.name ?? "?", label: res.breatheCrit ? "受到暴击伤害" : "受到伤害", amount: finalDamage });
+    }
+    if (ubCounter) outcomes.push({
+      counter: true, name: "不可摧毁反击", label: "→ " + (ubCounter.targetActor?.name ?? "?"), amount: ubDmg,
+    });
+    const content = attackReport({
+      type: "resolve", title: resolveTitle, actor: atkActor, target: defActor,
+      skill: ClashManager._reportSkill(null, atkFormula, { ...initFlags, itemName: atkItemName, itemImg: atkItemImg }),
+      defense: ClashManager._reportSkill(defItem, res.defFormula ?? defFormula),
+      atkTotal, defTotal, atkWins, outcomes, noTake, counter: ubCounter,
+      noDamage: res.noDamage ? "本骰不造成伤害" : isDodgeWin || isClashBlockWin ? "防守成功，无伤害" : "",
+      scoreRows: res.scoreRows, calcNotes: notes, sanity: sanityNotes,
+      groups: groupTriggers(actMsgs, ClashManager.TRIGGER_ORDER),
+    });
 
     if (noTake) await ClashManager.settleBleedNow(_bleedResolve);
 
@@ -4722,26 +4548,14 @@ export class ClashManager {
   static _buildDetailsFold(actMsgs, { label = "详细信息", color = "#C9A84C", labelTrigger = null } = {}) {
     if (!actMsgs?.length) return "";
 
-    const order = ClashManager.TRIGGER_ORDER;
-    const rank  = (t) => { const i = order.indexOf(t); return i < 0 ? order.length : i; };
-
-    // 同一触发时机的多条合并到一组，组间按卡面顺序排
-    const groups = new Map();
-    for (const e of actMsgs) {
-      if (!groups.has(e.trigger)) groups.set(e.trigger, []);
-      for (const m of (e.msgs ?? [])) {
-        const src = `${e.ownerName && e.ownerName !== e.itemName ? `${e.ownerName}·` : ""}${e.itemName ?? ""}`;
-        groups.get(e.trigger).push({ m, src });
-      }
-    }
-    const n = [...groups.values()].reduce((a, v) => a + v.length, 0);
+    const groups = groupTriggers(actMsgs, ClashManager.TRIGGER_ORDER);
+    const n = groups.reduce((a, [, rows]) => a + rows.length, 0);
     if (!n) return "";
 
-    const body = [...groups.entries()]
-      .sort((a, b) => rank(a[0]) - rank(b[0]))
+    const body = groups
       .map(([trigger, rows]) => `
         <div class="lc-trig-g">
-          ${groups.size === 1 && trigger === labelTrigger ? "" : `<div class="k">${trigger}</div>`}
+          ${groups.length === 1 && trigger === labelTrigger ? "" : `<div class="k">${trigger}</div>`}
           ${rows.map(r => `<div class="v">${r.m}${r.src ? ` <span class="src">· ${r.src}</span>` : ""}</div>`).join("")}
         </div>`).join("");
 
@@ -5151,7 +4965,7 @@ export class ClashManager {
 
   /* ─── 阶段六：直接承受（跳过对抗，玩家B点聊天框承受） ────────────────── */
 
-  static async handleDirectTake(initFlags) {
+  static async handleDirectTake(initFlags, initMsgId = "") {
     const selActor =
       game.user.character ??
       canvas.tokens?.controlled?.[0]?.actor ??
@@ -5245,6 +5059,7 @@ export class ClashManager {
 
     // [攻击时] 可能修改骰子公式（diceAdj/diceFacesAdj/baseValue），检测并重投
     let finalRollTotal = rollTotal;
+    let finalFormula = initFlags.formula;
     {
       const newAtkBase = atkItem2?.system?.diceFormula ?? atkBaseFormulaOrig2;
       if (newAtkBase !== atkBaseFormulaOrig2) {
@@ -5254,6 +5069,7 @@ export class ClashManager {
         await rerollAtk.evaluate();
         ClashManager.applyDiceRollMods(atkActor, rerollAtk, { item: atkItem2, isDefense: false });
         finalRollTotal = rerollAtk.total;
+        finalFormula = newAtkFull;
         // 重投同样走单条 TOTAL 演出，带【公式重投】标记
         totalFxId = await ClashTotalFX.playSolo({
           panel: skillPanel(TokenActions.tokenOf(atkActor), atkItem2, newAtkBase, initFlags),
@@ -5401,7 +5217,8 @@ export class ClashManager {
     // 单方面攻击卡：与拼点对抗卡同一套流程——先把结果摆出来，
     // 扣血、破裂/沉沦/震颤引爆等等都等【结算结果】按下去才发生。
     ClashManager._armReactionCheck({ lastSkillUuid: atkItem2?.uuid ?? null, attacker: atkActor, defender: defActor });
-    await ClashManager._sendDirectTakeMsg({
+    const result = await ClashManager._sendDirectTakeMsg({
+      finalFormula,
       actMsgs: _actMsgs2, takeEffects: _takeEffectRows2,
       scoreRows: { atkLv, defLv, roll: finalRollTotal, lvBonus, mod: atkDiceMod },
       atkActor, defActor: baseActor, item: atkItem2,
@@ -5420,42 +5237,13 @@ export class ClashManager {
       } : null,
     });
 
+    await ClashManager._linkReport(initMsgId, result);
     // 结算过程中的零散承受排在【单方面攻击】之后
     await ClashManager._flushExtraDmg();
     await ClashManager._flushTakeAgg();
     await ClashManager._flushPanicAgg();
     await ClashManager._flushSkillLaunches();
     await ClashManager._flushReactionCheck();
-  }
-
-  /**
-   * 单方面攻击的骰掷结果表。
-   * 只有一方出手，所以除了「等级」（左攻击等级 / 右防御等级）之外都是单值。
-   * 不列「总和」——总和就是下面那个大大的结算数字，重复一次没意义。
-   */
-  static _buildSoloScoreTable({ atkLv, defLv, roll, lvBonus, mod }) {
-    const sign = (v) => {
-      const n = Number(v) || 0;
-      if (n > 0) return `<span style="color:#7FB6D6;">+${n}</span>`;
-      if (n < 0) return `<span style="color:#E84444;">${n}</span>`;
-      return `<span style="color:#6A5A48;">0</span>`;
-    };
-    const row = (label, left, right = "") => `
-      <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;
-                  gap:10px;padding:2px 0;">
-        <div style="text-align:right;font-variant-numeric:tabular-nums;">${left}</div>
-        <div style="color:#9A8462;font-size:.72rem;min-width:34px;text-align:center;">${label}</div>
-        <div style="text-align:left;font-variant-numeric:tabular-nums;">${right}</div>
-      </div>`;
-
-    return `
-      <div style="margin:6px 0;font-size:.86rem;">
-        ${row("等级", `<span style="color:#E8C9A2;">${atkLv}</span>`,
-                      `<span style="color:#E8C9A2;">${defLv}</span>`)}
-        ${row("骰掷", `<span style="color:#E8C9A2;">${roll}</span>`)}
-        ${row("等差", sign(lvBonus))}
-        ${row("加成", sign(mod))}
-      </div>`;
   }
 
   // 单方面攻击、反击共用。没有主伤害时，独立的追加伤害仍需结算。
@@ -5476,63 +5264,16 @@ export class ClashManager {
     };
   }
 
-  /**
-   * 单方面攻击卡：在【发起对抗】阶段直接点【承受】走的就是这条路。
-   * 结构与拼点对抗卡一致，只是没有对手那一侧，也没有胜负——
-   * 头像标题 → 技能 → 结算数字 → 详细信息 → 结算结果 / 重新骰掷。
-   */
-  static async _sendDirectTakeMsg({ atkActor, defActor, item, finalDamage, noDamage = false,
+  static async _sendDirectTakeMsg({ atkActor, defActor, item, finalFormula, finalDamage, noDamage = false,
                                     calcNotes = [], initFlags = {}, weightSpread = null,
                                     actMsgs = [], takeEffects = [], scoreRows = null }) {
-    const isGM = game.user?.isGM ?? false;
     const settlement = await ClashManager._directSettlement(noDamage);
-    const img  = item?.img ?? initFlags.itemImg ?? "";
-    const name = item?.name ?? initFlags.itemName ?? "技能";
-    const sys  = item?.system ?? {};
-    const meta = [ClashManager._catLabel(sys.category), sys.diceFormula]
-      .filter(Boolean).join(" · ");
-
-    const content = `
-      <div class="limbus-clash-card" data-clash-type="direct-take">
-        ${ClashManager._chatHeader(atkActor ?? { img: "", name: "?" }, "单方面攻击")}
-        ${ClashManager._goldDivider()}
-
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="${img}" style="width:50px;height:50px;object-fit:cover;flex-shrink:0;" alt="">
-          <div style="min-width:0;">
-            <div style="font-size:13px;color:#E8C9A2;">${defActor?.name ?? "?"}</div>
-            <div style="font-size:12px;color:#9A8462;">${name}${meta ? `　<span style="color:#EBBD68;">${meta}</span>` : ""}</div>
-          </div>
-        </div>
-
-        ${ClashManager._goldDivider()}
-        ${scoreRows ? ClashManager._buildSoloScoreTable(scoreRows) : ""}
-        <div style="text-align:center;margin:8px 0;">
-          <div style="font-size:14px;color:#C9A84C;margin-bottom:6px;">结算</div>
-          <div style="font-size:2rem;font-weight:bold;color:#B84444;">${finalDamage}</div>
-        </div>
-
-        ${ClashManager._goldDivider()}
-        ${ClashManager._buildDetailsFold(actMsgs)}
-        ${calcNotes.length ? `
-        <div style="font-size:.8rem;color:#9A8462;line-height:1.7;margin:4px 0 8px;">
-          ${calcNotes.map(n => `<div>${n}</div>`).join("")}
-        </div>` : ""}
-
-        ${ClashManager._goldDivider()}
-        <div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-          ${settlement.noTake ? '<span>本骰不造成伤害</span>' : `<button class="clash-btn-settle lc-btn primary"
-                  data-target-actor-id="${defActor?.id ?? ""}"
-                  data-damage="${finalDamage}"
-                  style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
-                         border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
-            结算结果
-          </button>`}
-          ${isGM ? `<button class="clash-btn-redo lc-btn dim"
-                    style="height:30px;padding:0 14px;background:#241B12;color:#9A8462;
-                           border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
-        </div>
-      </div>`;
+    const content = attackReport({
+      type: "direct-take", title: "单方面攻击", actor: atkActor, target: defActor,
+      skill: ClashManager._reportSkill(item, finalFormula, initFlags), damage: finalDamage,
+      noTake: settlement.noTake, noDamage: noDamage ? "本骰不造成伤害" : "",
+      scoreRows, calcNotes, groups: groupTriggers(actMsgs, ClashManager.TRIGGER_ORDER),
+    });
 
     return await ClashManager._safeChatCreate({
       speaker: ChatMessage.getSpeaker({ actor: atkActor }),
@@ -6264,42 +6005,30 @@ export class ClashManager {
 
     for (const rec of agg.values()) {
       if (!rec.actor) continue;
-      const content = `
-        <div class="limbus-clash-card limbus-take-card"
-             style="background:linear-gradient(180deg,#2D0509 0%,#1A0305 100%);"
-             data-clash-type="take">
-          ${ClashManager._chatHeader(rec.actor, "承受结算")}
-          ${ClashManager._goldDivider()}
-          ${ClashManager._hpBlock({
-            actor: rec.actor, oldHp: rec.oldHp, newHp: rec.newHp,
-            maxHp: rec.maxHp, shield: rec.shield, triggers: rec.triggers })}
-        </div>`;
-      await ClashManager._safeChatCreate({
-        speaker: ChatMessage.getSpeaker({ actor: rec.actor }),
-        content,
-        flags: { limbusCompany_FVTT: { type: "clash-take" } },
-      });
+      const msg = await ClashManager._sendTakeMsg(rec);
+      rec.receiptId = msg?.id;
     }
     return agg; // 容量扩散复用首击血量，避免再次读取已经变化的角色数据
   }
 
-  /** 把一次承受记进聚合表 */
-  static _recordTake(actor, res, { takeLabel = "", shieldBefore = 0, hookMsgs = null, extraRows = [] } = {}) {
+  /** 单发与聚合共用快照。triggers 仍供容量扩散读取，hits 保存各段的数值来源。 */
+  static _recordTake(actor, res, { takeLabel = "", shieldBefore = 0, absorbed = 0,
+      hookMsgs = null, extraRows = [], calcNotes = [], source = "" } = {}) {
     const agg = ClashManager._takeAgg;
-    if (!agg) return;
     const key = actor?.id ?? "";
-    let rec = agg.get(key);
-    if (!rec) {
-      rec = { actor, oldHp: res.oldHp, newHp: res.finalHp, maxHp: res.maxHp,
-              shield: shieldBefore, triggers: [] };
-      agg.set(key, rec);
-    } else {
-      rec.newHp = res.finalHp;          // 先前取第一次、现在取最后一次
-    }
-    // 主伤害（takeLabel 就是默认的「承受结算」）那一行叫「承受」；
-    // 其余带来源的（追加伤害·XXX、容量扩散-承受…）原样用它自己的名字
+    const rec = agg?.get(key) ?? {
+      actor, oldHp: res.oldHp, maxHp: res.maxHp, shield: shieldBefore, triggers: [], hits: [],
+      title: agg ? "承受结算" : takeLabel || "承受结算",
+    };
+    rec.newHp = res.finalHp;
+    // 流血先记账，不消耗护盾。血条上的初始护盾取第一次常规承受前的值。
+    if (rec.hits.every(hit => hit.bleed != null)) rec.shield = shieldBefore;
+    rec.hits.push({ damage: res.damage, absorbed, bleed: res.bleed, ruptureDmg: res.ruptureDmg,
+      sinkingGloomDmg: res.sinkingGloomDmg, extra: takeLabel.startsWith("追加伤害"), source, calcNotes });
     const label = takeLabel && takeLabel !== "承受结算" ? takeLabel : "承受";
     rec.triggers.push(...ClashManager._takeRows(res, res.damage > 0 ? label : "", hookMsgs, extraRows));
+    agg?.set(key, rec);
+    return rec;
   }
 
   /** 承受卡和容量扩散按同一顺序列出每段伤害及其触发。 */
@@ -6355,13 +6084,13 @@ export class ClashManager {
 
     let ruptureDmg = 0, sinkingIntensity = 0, tremorTriggered = false;
     let tremorMsgs = [];
-    let shieldBefore = 0;
+    let shieldBefore = 0, absorbed = 0;
     if (hpLockValue == null) {
       // 【护盾】：每层抵挡 1 点伤害，先于其他伤害结算，剩余伤害再穿透
       const shieldBuff = ClashManager._getBuff(actor, "shield");
       shieldBefore = shieldBuff?.stacks ?? 0;   // 供承受卡显示「50+8」的那个 +8
       if (shieldBuff && (shieldBuff.stacks ?? 0) > 0 && damage > 0) {
-        const absorbed   = Math.min(shieldBuff.stacks, damage);
+        absorbed = Math.min(shieldBuff.stacks, damage);
         const remaining  = shieldBuff.stacks - absorbed;
         damage = damage - absorbed;
         const buffs = foundry.utils.deepClone(actor.system?.buffs ?? []);
@@ -6460,53 +6189,20 @@ export class ClashManager {
       return { ..._res, shieldBefore,
         triggers: ClashManager._takeRows(_res, takeLabel, hookMsgs, [...takeEffects, ..._chaosRows]) };
     }
-    if (ClashManager._takeAgg) {
-      // 聚合中：只记账，最后合并成一张卡
-      ClashManager._recordTake(actor, _res, { takeLabel, shieldBefore, hookMsgs,
-        extraRows: _chaosRows });
-    } else {
-      await ClashManager._sendTakeMsg(actor, damage, oldHp, finalHp, maxHp, chaosTriggered,
-        { ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs, chaosName, calcNotes, takeLabel,
-          shieldBefore, hookMsgs, takeEffects: [...takeEffects, ..._chaosRows] });
-    }
+    const rows = [...takeEffects, ..._chaosRows];
+    if (!hookMsgs && absorbed) rows.push({ k: "护盾", v: `吸收 ${absorbed} 点伤害（剩余 ${shieldBefore - absorbed} 层）` });
+    const rec = ClashManager._recordTake(actor, _res, {
+      takeLabel, shieldBefore, absorbed, hookMsgs: hookMsgs ?? _hookLines, extraRows: rows, calcNotes,
+      source: [attacker?.name, item?.name].filter(Boolean).join(" · "),
+    });
+    if (!ClashManager._takeAgg) await ClashManager._sendTakeMsg(rec);
     return _res;
   }
 
-  /**
-   * 承受结算卡。
-   * 卡头（50px 圆头像 + 标题 + 角色名）与金色分割线沿用原有美术；
-   * 主体换成「生命值一行 + 带混乱阈值刻度的血条 + 触发行」。
-   *
-   * 「伤害超过混乱阈值」不再写成文字——阈值刻度在血条上看得见，
-   * 击穿的演出交给 VFX。
-   */
-  static async _sendTakeMsg(actor, damage, oldHp, newHp, maxHp, chaosTriggered,
-      { ruptureDmg = 0, sanityDmg = 0, sinkingGloomDmg = 0, tremorTriggered = false, tremorMsgs = [],
-        chaosName = "陷入混乱", calcNotes = [], takeLabel = "承受结算",
-        shieldBefore = 0, hookMsgs = null, takeEffects = [] } = {}) {
-
-    const triggers = ClashManager._takeRows(
-      { damage, ruptureDmg, sanityDmg, sinkingGloomDmg, tremorTriggered, tremorMsgs },
-      takeLabel.includes("追加伤害") ? takeLabel : "", hookMsgs, takeEffects,
-    );
-
-    const content = `
-      <div class="limbus-clash-card limbus-take-card"
-           style="background:linear-gradient(180deg,#2D0509 0%,#1A0305 100%);"
-           data-clash-type="take">
-        ${ClashManager._chatHeader(actor, takeLabel)}
-        ${ClashManager._goldDivider()}
-        ${ClashManager._hpBlock({ actor, oldHp, newHp, maxHp, shield: shieldBefore, triggers })}
-        ${calcNotes.length ? `
-        <div style="margin:8px 0 0;padding:5px 7px;background:rgba(0,0,0,.25);border-radius:3px;">
-          <div style="font-size:.65rem;font-weight:bold;color:#C9A84C;margin-bottom:3px;letter-spacing:.05em;">结算说明</div>
-          ${calcNotes.map(n => `<div style="font-size:.72rem;color:#9A8462;line-height:1.55;">${n}</div>`).join("")}
-        </div>` : ""}
-      </div>`;
-
-    await ClashManager._safeChatCreate({
-      speaker: ChatMessage.getSpeaker({ actor }),
-      content,
+  static async _sendTakeMsg(rec) {
+    return ClashManager._safeChatCreate({
+      speaker: ChatMessage.getSpeaker({ actor: rec.actor }),
+      content: takeReport(rec),
       flags: { limbusCompany_FVTT: { type: "clash-take" } },
     });
   }
@@ -6620,60 +6316,22 @@ export class ClashManager {
     if (atkLvBonus > 0) noteLines.push(`（攻击方等级 ${atkLv} vs 防守方等级 ${defLv}，等级差 ${atkLv - defLv}，+${atkLvBonus}）`);
     if (defLvBonus > 0) noteLines.push(`（防守方等级 ${defLv} vs 攻击方等级 ${atkLv}，等级差 ${defLv - atkLv}，反击+${defLvBonus}）`);
 
-    const atkItemImg = initFlags.itemImg ?? "";
+    const content = attackReport({
+      type: "counter", title: "反击", atkWins: atkEffective >= defEffective,
+      actor: atkActor, target: defActor, skill: ClashManager._reportSkill(null, initFlags.formula, initFlags),
+      defense: ClashManager._reportSkill(defItem, defFormula), atkTotal: atkEffective, defTotal: defEffective,
+      scoreRows: { atkLv, defLv, atkRoll: initFlags.rollTotal ?? 0, defRoll: defRoll.total ?? 0,
+        atkLvBonus, defLvBonus, atkMod: atkDiceMod, defMod: defDiceMod },
+      groups: groupTriggers(actMsgs, ClashManager.TRIGGER_ORDER),
+      noTake: settlement.noTake, noDamage: noDamageBySide.atk && noDamageBySide.def ? "本骰不造成伤害" : "",
+      outcomes: [
+        { name: defActor?.name ?? "?", label: "受到伤害", amount: damageToDefActor },
+        { name: atkActor?.name ?? "?", label: "受到反击", amount: damageToAtkActor },
+      ],
+      calcNotes: noteLines,
+    });
 
-    const content = `
-      <div class="limbus-clash-card" data-clash-type="counter">
-        ${ClashManager._chatHeader(defActor, "反击")}
-        ${ClashManager._goldDivider()}
-        <div style="display:flex;align-items:flex-start;gap:12px;margin:8px 0;">
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${atkActor?.name ?? "?"}</div>
-            <img src="${atkItemImg}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="">
-            <div style="font-size:12px;color:#EBBD68;">${initFlags.formula?.toUpperCase() ?? ""}=${atkEffective}</div>
-          </div>
-          <div style="align-self:center;font-size:1.6rem;font-weight:bold;color:#E84444;padding:0 4px;">⚔️</div>
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${defActor?.name ?? "?"}</div>
-            <img src="${defItem.img ?? ""}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="${defItem.name}">
-            <div style="font-size:12px;color:#EBBD68;">${defFormula?.toUpperCase() ?? ""}=${defEffective}</div>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        <div style="text-align:center;margin:8px 0;">
-          <div style="font-size:14px;color:#C9A84C;margin-bottom:6px;">拼点结算</div>
-          <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
-            <span style="font-size:2rem;font-weight:bold;color:${atkEffective >= defEffective ? "#E8C9A2" : "#B84444"};">${atkEffective}</span>
-            <span style="font-size:1.5rem;color:#C9A84C;">${atkEffective === defEffective ? "=" : (atkEffective > defEffective ? ">" : "<")}</span>
-            <span style="font-size:2rem;font-weight:bold;color:${defEffective > atkEffective ? "#E8C9A2" : "#B84444"};">${defEffective}</span>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        ${ClashManager._buildScoreTable({
-          atkLv, defLv,
-          atkRoll: atkEffective - atkLvBonus, defRoll: defEffective - defLvBonus,
-          atkLvBonus, defLvBonus, atkMod: 0, defMod: 0,
-        })}
-        ${ClashManager._buildDetailsFold(actMsgs)}
-        <div style="height:30px;"></div>
-        ${noteLines.length ? `
-        <div style="font-size:.8rem;color:#9A8462;line-height:1.7;margin:0 0 4px;">
-          ${noteLines.map(n => `<div>${ClashManager._hlDamage(n)}</div>`).join("")}
-        </div>` : ""}
-        ${ClashManager._goldDivider()}
-        <div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-          ${settlement.noTake ? '<span>本骰不造成伤害</span>' : `<button class="clash-btn-settle lc-btn primary"
-                  style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
-                         border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
-            结算结果
-          </button>`}
-          ${(game.user?.isGM ?? false) ? `<button class="clash-btn-redo lc-btn dim"
-                    style="height:30px;padding:0 14px;background:#241B12;color:#9A8462;
-                           border:1px solid #5A3A1A;border-radius:2px;cursor:pointer;font-size:.85rem;">重新骰掷</button>` : ""}
-        </div>
-      </div>`;
-
-    await ClashManager._safeChatCreate({
+    return await ClashManager._safeChatCreate({
       speaker: ChatMessage.getSpeaker({ actor: defActor }),
       content,
       flags: {
@@ -6794,65 +6452,25 @@ export class ClashManager {
     if (atkLvBonus > 0) notes.push(`（攻击方等级 ${atkLv} vs 防守方等级 ${defLv}，等级差 ${atkLv - defLv}，+${atkLvBonus}）`);
     if (defLvBonus > 0) notes.push(`（防守方等级 ${defLv} vs 攻击方等级 ${atkLv}，等级差 ${defLv - atkLv}，格挡+${defLvBonus}）`);
 
-    const atkItemImg = initFlags.itemImg ?? "";
+    const content = attackReport({
+      type: "block", title: "防御（格挡）", atkWins: atkEffective > defEffective,
+      actor: atkActor, target: defActor, skill: ClashManager._reportSkill(null, initFlags.formula, initFlags),
+      defense: ClashManager._reportSkill(defItem, defFormula), atkTotal: atkEffective, defTotal: defEffective,
+      scoreRows: { atkLv, defLv, atkRoll: initFlags.rollTotal ?? 0, defRoll: defRoll.total ?? 0,
+        atkLvBonus, defLvBonus, atkMod: atkDiceMod, defMod: defDiceMod },
+      groups: groupTriggers(actMsgs, ClashManager.TRIGGER_ORDER),
+      noTake: finalDamage <= 0,
+      noDamage: noDamage ? "本骰不造成伤害，护盾保留" : finalDamage <= 0 ? "格挡成功，无伤害"
+        : defEffective >= rawDamage ? "护盾足以挡下本次伤害" : "",
+      outcomes: [
+        { name: defActor?.name ?? "?", label: "抵挡前伤害", amount: finalDamage },
+        { name: defActor?.name ?? "?", label: "获得护盾", amount: defEffective, shield: true },
+      ],
+      calcNotes: notes,
+    });
 
-    const content = `
-      <div class="limbus-clash-card" data-clash-type="block">
-        ${ClashManager._chatHeader(defActor, "防御（格挡）")}
-        ${ClashManager._goldDivider()}
-        <div style="display:flex;align-items:flex-start;gap:12px;margin:8px 0;">
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${atkActor?.name ?? "?"}</div>
-            <img src="${atkItemImg}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="">
-            <div style="font-size:12px;color:#EBBD68;">${initFlags.formula?.toUpperCase() ?? ""}=${atkEffective}</div>
-          </div>
-          <div style="align-self:center;font-size:1.6rem;font-weight:bold;color:#6699CC;padding:0 4px;">🛡️</div>
-          <div style="flex:1;text-align:center;">
-            <div style="font-size:12px;color:#9A8462;margin-bottom:4px;">${defActor?.name ?? "?"}</div>
-            <img src="${defItem.img ?? ""}" style="width:50px;height:50px;object-fit:cover;display:block;margin:0 auto;" alt="${defItem.name}">
-            <div style="font-size:12px;color:#EBBD68;">${defFormula?.toUpperCase() ?? ""}=${defEffective}</div>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        <div style="text-align:center;margin:8px 0;">
-          <div style="font-size:14px;color:#C9A84C;margin-bottom:6px;">拼点结算</div>
-          <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
-            <span style="font-size:2rem;font-weight:bold;color:${atkEffective > defEffective ? "#E8C9A2" : "#B84444"};">${atkEffective}</span>
-            <span style="font-size:1.5rem;color:#C9A84C;">${atkEffective === defEffective ? "=" : (atkEffective > defEffective ? ">" : "<")}</span>
-            <span style="font-size:2rem;font-weight:bold;color:${defEffective >= atkEffective ? "#E8C9A2" : "#B84444"};">${defEffective}</span>
-          </div>
-        </div>
-        ${ClashManager._goldDivider()}
-        ${ClashManager._buildScoreTable({
-          atkLv, defLv,
-          atkRoll: initFlags.rollTotal ?? 0, defRoll: defRoll.total ?? 0,
-          atkLvBonus, defLvBonus, atkMod: atkDiceMod, defMod: defDiceMod,
-        })}
-        ${ClashManager._buildDetailsFold(actMsgs)}
-        <div style="height:30px;"></div>
-        <div style="font-size:.8rem;color:#9A8462;line-height:1.7;margin:0 0 4px;">
-          ${notes.map(n => `<div>${ClashManager._hlDamage(n)}</div>`).join("")}
-          ${!noDamage && defEffective >= rawDamage ? `<div style="color:#6EE06E;font-weight:bold;">✓ 护盾足以挡下本次伤害！</div>` : ""}
-        </div>
-        ${ClashManager._goldDivider()}
-        ${finalDamage > 0
-          ? `<div class="lc-btn-row" style="display:flex;gap:8px;align-items:stretch;">
-               <button class="clash-btn-apply-damage"
-                       data-target-actor-id="${defActor?.id ?? ""}"
-                       data-damage="${finalDamage}"
-                       style="flex:1;height:30px;padding:0 14px;background:#5F3E22;color:#E8C9A2;
-                              border:1px solid #C9A84C;border-radius:2px;cursor:pointer;font-size:.85rem;">
-                 结算结果
-               </button>
-             </div>`
-          : `<div style="padding:4px 0;">
-               <span style="font-size:.85rem;color:#6EE06E;font-weight:bold;">${noDamage ? "护盾保留" : "✓ 格挡成功，无伤害"}</span>
-             </div>`}
-      </div>`;
-
-    // 格挡成功（无伤害）时卡上没有【结算结果】按钮，攒下的流血没人来发，当场公示
     const _bleed = ClashManager._takeBleedBuf();
-    await ClashManager._safeChatCreate({
+    const result = await ClashManager._safeChatCreate({
       speaker: ChatMessage.getSpeaker({ actor: defActor }),
       content,
       flags: {
@@ -6871,6 +6489,7 @@ export class ClashManager {
       },
     });
     if (!(finalDamage > 0)) await ClashManager.settleBleedNow(_bleed);
+    return result;
   }
 
   /* ─── 反应系统 ─────────────────────────────────────────────────────────── */

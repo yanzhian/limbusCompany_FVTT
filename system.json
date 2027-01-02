@@ -2,7 +2,7 @@
   "id": "limbusCompany_FVTT",
   "title": "边狱巴士都市规则",
   "description": "灵感源自《边狱公司》（Limbus Company）宇宙的 Foundry VTT 自定义游戏系统。",
-  "version": "1.0.26",
+  "version": "1.0.27",
   "compatibility": {
     "minimum": "13",
     "verified": "13"
@@ -26,7 +26,8 @@
     "styles/inventory-box.css",
     "styles/item-sheet.css",
     "styles/gm-tools.css",
-    "styles/secondary-dialog.css"
+    "styles/secondary-dialog.css",
+    "styles/clash-report.css"
   ],
   "languages": [
     {

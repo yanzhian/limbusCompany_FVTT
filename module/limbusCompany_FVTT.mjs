@@ -10,6 +10,7 @@ import { confirmAction } from "./helpers/system-dialog.mjs";
  */
 
 import { chatClicks, coreGeneration, isPrimaryGM, toggleChatSection } from "./helpers/foundry-compat.mjs";
+import { bindClashReport, settleReport } from "./helpers/clash-report.mjs";
 import { renderInitiative, stampInitiative, openingContext, initiativeReport } from "./helpers/initiative-chat.mjs";
 import { SANITY } from "./helpers/sanity.mjs";
 import { LIMBUSCOMPANY }   from "./config.mjs";
@@ -585,6 +586,11 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
   const flags = _message.flags?.limbusCompany_FVTT;
   if (!flags?.type) return;
 
+  const report = bindClashReport(_message, root, onClick);
+  const onSettle = (selector, handler) => onClick(selector, event =>
+    settleReport(report, _message, record => handler(event, record), ids =>
+      ClashManager._safeDocUpdate(_message, { "flags.limbusCompany_FVTT.receiptIds": ids })));
+
   // ── 发起对抗聊天框：对抗 / 承受 ──
   if (flags.type === "clash-initiate") {
     onClick(".clash-btn-clash", () => {
@@ -596,7 +602,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       return ClashManager.showRespondDialog(_message.id, flags);
     });
     onClick(".clash-btn-take", () => {
-      return ClashManager.handleDirectTake(flags);
+      return ClashManager.handleDirectTake(flags, _message.id);
     });
   }
 
@@ -623,7 +629,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       if (flags.directRedo) await ClashManager.redoDirectTake(flags.directRedo);
       else                  await ClashManager.redoClash(flags.redoData);
     });
-    onClick(".clash-btn-settle", async (e) => {
+    onSettle(".clash-btn-settle", async (e, record) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       // 本场对抗的全部承受合并成一张卡：【流血】要排在拼点伤害之前记账，
@@ -646,6 +652,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       // [追加伤害]：时间上在主伤害之后，排在最后记账
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       const takes = await ClashManager._flushTakeAgg();
+      await record(takes);
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
@@ -662,7 +669,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
   if (flags.type === "clash-counter") {
     // 反击是一次交锋两边同时挨打，结算就该是一下——和拼点对抗一样，
     // 一个【结算结果】把双方的伤害一起落地，不再拆成两个按钮各点各的
-    onClick(".clash-btn-settle", async () => {
+    onSettle(".clash-btn-settle", async (_event, record) => {
       ClashManager._beginTakeAgg();
       // 沉沦降理智可能把人打进【士气低落】——聚合成一张【恐慌鉴定】卡
       ClashManager._beginPanicAgg();
@@ -672,6 +679,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       await ClashManager.handleApplyDamage(flags.atkActorId, flags.damageToAtkActor ?? 0, [], flags.defActorId ?? "", flags.hitAtk);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       const takes = await ClashManager._flushTakeAgg();
+      await record(takes);
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
@@ -693,7 +701,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
 
   // ── 格挡聊天框：承受按钮 ──
   if (flags.type === "clash-block") {
-    onClick(".clash-btn-apply-damage", async (e) => {
+    onSettle(".clash-btn-apply-damage", async (e, record) => {
       const targetActorId = e.currentTarget.dataset.targetActorId ?? flags.targetActorId;
       const damage        = parseInt(e.currentTarget.dataset.damage ?? flags.damage) || 0;
       ClashManager._beginTakeAgg();
@@ -703,6 +711,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       await ClashManager.handleApplyDamage(targetActorId, damage, [], flags.atkActorId ?? "", flags);
       await ClashManager.runExtraDamage(flags.extraDmg ?? []);
       const takes = await ClashManager._flushTakeAgg();
+      await record(takes);
       await ClashManager._flushPanicAgg();
       // [拼点失败] 之类的效果发起的新对抗：排到这里，伤害落地之后再弹
       if (flags.skillLaunches) await ClashManager.runSkillLaunches(flags.skillLaunches);
